@@ -22,6 +22,7 @@ import {
   setDoc,
   Unsubscribe,
   where,
+  Timestamp,
   writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -416,4 +417,27 @@ export function subscribeEntregaTurbo(
       console.error('Erro ao sincronizar Entrega Turbo:', error);
     }
   );
+}
+
+
+export interface ActiveImpulsionamento {
+  lojaId: string;
+  tipo: 'banner_topo' | 'fome_20m' | 'entrega_gratis';
+  expiraEm: Timestamp;
+}
+
+export function subscribeActiveImpulsionamentos(
+  callback: (items: ActiveImpulsionamento[]) => void
+): Unsubscribe {
+  const activeQuery = query(
+    collection(db, 'impulsionamentos'),
+    where('status', '==', 'ativo'),
+    where('expiraEm', '>', Timestamp.now())
+  );
+  return onSnapshot(activeQuery, (snapshot) => {
+    callback(snapshot.docs.map((entry) => entry.data() as ActiveImpulsionamento));
+  }, (error) => {
+    console.error('Falha ao sincronizar impulsionamentos ativos:', error);
+    callback([]);
+  });
 }

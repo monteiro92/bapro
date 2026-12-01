@@ -38,7 +38,18 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
   useEffect(() => {
     const unsubscribeBoosts = onSnapshot(
       query(collection(db, 'impulsionamentos'), where('status', '==', 'ativo')),
-      (snapshot) => setCampanhasBanner(snapshot.docs.filter((entry) => entry.data().tipo === 'banner_topo' && entry.data().expiraEm?.toMillis).map((entry) => ({ lojaId: String(entry.data().lojaId || ''), expiraEm: entry.data().expiraEm }))),
+      (snapshot) => {
+        const agora = Date.now();
+        setCampanhasBanner(snapshot.docs
+          .filter((entry) => {
+            const data = entry.data();
+            const inicio = data.dataInicio?.toMillis?.() ?? 0;
+            const fim = data.dataExpiracao?.toMillis?.() ?? 0;
+            return data.tipo === 'banner_topo' && data.status === 'ativo' &&
+              data.aprovadoPorMaster === true && inicio > 0 && agora >= inicio && agora < fim;
+          })
+          .map((entry) => ({ lojaId: String(entry.data().lojaId || ''), expiraEm: entry.data().dataExpiracao })));
+      },
       (error) => {
         console.error('Erro ao validar campanhas de banner:', error);
         setCampanhasBanner([]);

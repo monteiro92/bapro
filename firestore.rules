@@ -387,6 +387,47 @@ service cloud.firestore {
         incoming().lojaId == existing().lojaId &&
         incoming().diff(existing()).affectedKeys().hasOnly(['ativo', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(lojaId);
+
+    // Paid promotion requests: owners can request only their own store; only Master can approve.
+    // Public reads are limited to approved, non-expired campaigns.
+    match /impulsionamentos/{boostId} {
+      function validBoostKind(kind) {
+        return kind in ['banner_topo', 'fome_20m', 'entrega_gratis'];
+      }
+      function validBoostRequest(data) {
+        return data.keys().hasAll(['lojaId', 'lojaNome', 'cidade', 'tipo', 'valor', 'status', 'criadoPorUid', 'criadoEm', 'atualizadoEm']) &&
+          data.keys().hasOnly(['lojaId', 'lojaNome', 'cidade', 'tipo', 'valor', 'status', 'criadoPorUid', 'criadoEm', 'atualizadoEm', 'expiraEm', 'aprovadoPorUid', 'diasGratis']) &&
+          isValidId(data.lojaId) &&
+          isNonEmptyString(data.lojaNome, 120) &&
+          isNonEmptyString(data.cidade, 100) &&
+          validBoostKind(data.tipo) &&
+          (data.valor is int || data.valor is float) &&
+          data.valor >= 0 && data.valor <= 1000 &&
+          data.criadoPorUid is string &&
+          data.criadoEm == request.time &&
+          data.atualizadoEm == request.time;
+      }
+      allow get: if isAdmin() ||
+        (isSignedIn() && resource.data.lojaId == request.auth.uid) ||
+        (resource.data.status == 'ativo' && resource.data.expiraEm is timestamp && resource.data.expiraEm > request.time);
+      allow list: if isAdmin() ||
+        (isSignedIn() && resource.data.lojaId == request.auth.uid) ||
+        (resource.data.status == 'ativo' && resource.data.expiraEm is timestamp && resource.data.expiraEm > request.time);
+      allow create: if isVerifiedUser() &&
+        isOwnStore(incoming().lojaId) &&
+        incoming().lojaId == request.auth.uid &&
+        incoming().criadoPorUid == request.auth.uid &&
+        incoming().status == 'aguardando_aprovacao' &&
+        validBoostRequest(incoming());
+      allow update: if isAdmin() &&
+        existing().lojaId == incoming().lojaId &&
+        existing().tipo == incoming().tipo &&
+        existing().criadoPorUid == incoming().criadoPorUid &&
+        incoming().status in ['ativo', 'pausado', 'rejeitado'] &&
+        incoming().atualizadoEm == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'expiraEm', 'aprovadoPorUid', 'atualizadoEm', 'diasGratis']);
+      allow delete: if isAdmin();
+    }
     }
   }
 }

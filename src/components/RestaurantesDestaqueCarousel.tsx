@@ -63,8 +63,6 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
           if (daCidade.length > 0) lista = daCidade;
         }
 
-        const ids = new Set(lista.map((item) => item.id));
-        const fallback = BANNERS_FALLBACK.filter((item) => !ids.has(item.id));
         setBanners(lista.slice(0, 3));
         setIndiceAtivo(0);
         if (scrollRef.current) scrollRef.current.scrollTo({ left: 0, behavior: 'auto' });
@@ -144,8 +142,6 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
             </div>
           </button>
         ))}
-      </div>
-
       </div> : <div className="flex h-[128px] w-full items-center justify-center rounded-2xl border border-dashed border-[var(--saboro-border)] bg-[var(--saboro-surface-alt)] px-4 text-center text-xs font-semibold text-[var(--saboro-muted)]">Nenhum banner patrocinado ativo nesta cidade.</div>}
 
       {banners.length > 1 && <div className="flex items-center justify-center gap-1.5 pt-0.5">

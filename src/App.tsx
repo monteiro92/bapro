@@ -18,6 +18,7 @@ import { VitrineEntregaGratis } from './components/VitrineEntregaGratis';
 import { ListaLojasSaboro } from './components/ListaLojasSaboro';
 import { BotaoFomeAgora } from './components/BotaoFomeAgora';
 import { EntregaTurboModal } from './components/EntregaTurboModal';
+import { StoriesPromocionais } from './components/StoriesPromocionais';
 import { HeaderSaboro } from './components/HeaderSaboro';
 import { AvatarBadge, SeletorAvatarPerfil } from './components/SeletorAvatarPerfil';
 import { SplashScreen } from './components/SplashScreen';
@@ -43,6 +44,7 @@ import {
   signInWithGoogle,
   signOutFirebase,
   subscribeAuthState,
+  subscribeActiveImpulsionamentos,
   subscribeEntregaTurbo,
   subscribeOrdersForUser,
   syncStoreTurboDelivery,
@@ -182,6 +184,11 @@ export default function App() {
     return 'light';
   });
   const lojasSectionRef = useRef<HTMLDivElement | null>(null);
+  const [activeBoosts, setActiveBoosts] = useState<{ lojaId: string; tipo: 'banner_topo' | 'fome_20m' | 'entrega_gratis'; status: string; aprovadoPorMaster: boolean; dataInicio: { toMillis: () => number }; dataExpiracao: { toMillis: () => number }; isBonusGratuito?: boolean }[]>([]);
+
+  useEffect(() => subscribeActiveImpulsionamentos(setActiveBoosts), []);
+  const [campaignClock, setCampaignClock] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setCampaignClock(Date.now()), 60000); return () => window.clearInterval(timer); }, []);
 
   useEffect(() => {
     try {
@@ -782,13 +789,13 @@ export default function App() {
   }, [stores, selectedCategory, homeSearch]);
 
   const turboStoresCount = useMemo(
-    () => stores.filter((s) => s.isOpen && isStoreTurboDelivery(s)).length,
-    [stores]
+    () => stores.filter((s) => s.isOpen && activeBoosts.some((boost) => boost.lojaId === s.id && boost.tipo === 'fome_20m' && boost.aprovadoPorMaster === true && boost.status === 'ativo' && boost.dataInicio.toMillis() <= campaignClock && campaignClock < boost.dataExpiracao.toMillis())).length,
+    [stores, activeBoosts, campaignClock]
   );
 
   const ofertasEntregaGratis = useMemo(() => {
     const elegiveis = stores.filter((store) => {
-      if (!store.isOpen) return false;
+      if (!store.isOpen || !activeBoosts.some((boost) => boost.lojaId === store.id && boost.tipo === 'entrega_gratis' && boost.aprovadoPorMaster === true && boost.status === 'ativo' && boost.dataInicio.toMillis() <= campaignClock && campaignClock < boost.dataExpiracao.toMillis())) return false;
       if (hasChosenNeighborhood) {
         return (
           store.city === currentNeighborhood.cityState &&
@@ -827,7 +834,7 @@ export default function App() {
           };
         });
     });
-  }, [stores, currentNeighborhood, hasChosenNeighborhood]);
+  }, [stores, currentNeighborhood, hasChosenNeighborhood, activeBoosts, campaignClock]);
 
   const searchTabResults = useMemo(() => {
     const q = tabSearch.trim().toLowerCase();
@@ -1554,6 +1561,11 @@ export default function App() {
                 </div>
               </div>
             )}
+
+            <StoriesPromocionais
+              stores={stores.filter((store) => normalizeGeoText(store.city) === normalizeGeoText(currentNeighborhood.cityState) || normalizeGeoText(currentNeighborhood.cityState).includes(normalizeGeoText(store.city)))}
+              onSelectStore={(storeId) => setOpenMenuRestaurantId(storeId)}
+            />
 
             {/* Carrossel horizontal de categorias */}
             <div className="px-4 mt-2">
@@ -2452,7 +2464,7 @@ export default function App() {
       {/* Pop-up Exclusivo de Entrega Turbo (até 20 min) */}
       <EntregaTurboModal
         isOpen={isTurboModalOpen}
-        stores={stores}
+        stores={stores.map((store) => ({ ...store, turboDelivery: activeBoosts.some((boost) => boost.lojaId === store.id && boost.tipo === 'fome_20m' && boost.aprovadoPorMaster === true && boost.status === 'ativo' && boost.dataInicio.toMillis() <= campaignClock && campaignClock < boost.dataExpiracao.toMillis()) }))}
         currentNeighborhood={currentNeighborhood}
         hasChosenNeighborhood={hasChosenNeighborhood}
         onClose={() => setIsTurboModalOpen(false)}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Zap } from 'lucide-react';
 
 type BotaoFomeAgoraProps = {
@@ -12,30 +12,10 @@ export function BotaoFomeAgora({
   onAbrirPopup,
   quantidadeLojas,
 }: BotaoFomeAgoraProps) {
-  const [ocultoAoRolar, setOcultoAoRolar] = useState(false);
-
-  useEffect(() => {
-    let ultimaPosicao = window.scrollY;
-    const aoRolar = () => {
-      const posicaoAtual = window.scrollY;
-      if (posicaoAtual > 80 && posicaoAtual > ultimaPosicao + 4) {
-        setOcultoAoRolar(true);
-      } else if (posicaoAtual < ultimaPosicao - 4) {
-        setOcultoAoRolar(false);
-      }
-      ultimaPosicao = posicaoAtual;
-    };
-    window.addEventListener('scroll', aoRolar, { passive: true });
-    return () => window.removeEventListener('scroll', aoRolar);
-  }, []);
-
-  const estadoRolagem = ocultoAoRolar
-    ? 'translate-x-8 opacity-0 pointer-events-none'
-    : 'translate-x-0 opacity-100';
 
   return (
     <div
-      className={`fixed bottom-24 right-4 z-40 mb-[env(safe-area-inset-bottom,0px)] w-[58px] h-[58px] transition-all duration-200 ${estadoRolagem}`}
+      className={`fixed bottom-24 right-4 z-40 mb-[env(safe-area-inset-bottom,0px)] w-[58px] h-[58px] transition-all duration-200`}
     >
       <span
         aria-hidden="true"

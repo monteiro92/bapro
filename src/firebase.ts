@@ -22,6 +22,7 @@ import {
   setDoc,
   Unsubscribe,
   where,
+  Timestamp,
   writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -416,4 +417,61 @@ export function subscribeEntregaTurbo(
       console.error('Erro ao sincronizar Entrega Turbo:', error);
     }
   );
+}
+
+
+export interface ActiveImpulsionamento {
+  lojaId: string;
+  tipo: 'banner_topo' | 'fome_20m' | 'entrega_gratis';
+  status: string;
+  aprovadoPorMaster: boolean;
+  dataInicio: Timestamp;
+  dataExpiracao: Timestamp;
+  isBonusGratuito?: boolean;
+  valorPago?: number;
+}
+
+function campaignDateMillis(value: unknown): number {
+  if (value instanceof Timestamp) return value.toMillis();
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string' || typeof value === 'number') {
+    const parsed = typeof value === 'number' ? value : Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (value && typeof value === 'object' && 'toMillis' in value &&
+      typeof (value as { toMillis?: unknown }).toMillis === 'function') {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  return 0;
+}
+
+export function isImpulsionamentoVigente(
+  campaign: Partial<ActiveImpulsionamento> | null | undefined,
+  agora = Date.now()
+): campaign is ActiveImpulsionamento {
+  if (!campaign || campaign.status !== 'ativo' || campaign.aprovadoPorMaster !== true) return false;
+  const inicio = campaignDateMillis(campaign.dataInicio);
+  const expiracao = campaignDateMillis(campaign.dataExpiracao);
+  return inicio > 0 && expiracao > inicio && agora >= inicio && agora < expiracao;
+}
+
+export function subscribeActiveImpulsionamentos(
+  callback: (items: ActiveImpulsionamento[]) => void
+): Unsubscribe {
+  const agora = Timestamp.now();
+  const activeQuery = query(
+    collection(db, 'impulsionamentos'),
+    where('status', '==', 'ativo'),
+    where('aprovadoPorMaster', '==', true),
+    where('dataInicio', '<=', agora),
+    where('dataExpiracao', '>', agora)
+  );
+  return onSnapshot(activeQuery, (snapshot) => {
+    callback(snapshot.docs
+      .map((entry) => entry.data() as ActiveImpulsionamento)
+      .filter((campaign) => isImpulsionamentoVigente(campaign)));
+  }, (error) => {
+    console.error('Falha ao sincronizar impulsionamentos ativos:', error);
+    callback([]);
+  });
 }

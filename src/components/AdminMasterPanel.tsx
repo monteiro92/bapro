@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { collection, onSnapshot } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import {
   formatBRL,
@@ -6,7 +7,7 @@ import {
   resolveMenuItemImage,
   STORE_ICON_OPTIONS,
 } from '../data/saboroData';
-import { isVerifiedAdminUser, syncStoreTurboDelivery } from '../firebase';
+import { db, isVerifiedAdminUser, syncStoreTurboDelivery } from '../firebase';
 import {
   AdminOrderLifecycleStatus,
   CategoryKey,
@@ -18,6 +19,7 @@ import {
 } from '../types/saboro';
 import { AdminMasterCidades } from './AdminMasterCidades';
 import { AdminMasterDestaques } from './AdminMasterDestaques';
+import { ImpulsionamentosPainel } from './ImpulsionamentosPainel';
 import { OwnerIsolatedPanel } from './OwnerIsolatedPanel';
 import { OwnerCouponInput } from './OwnerMenuAndCoupons';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
@@ -55,7 +57,7 @@ interface AdminMasterPanelProps {
   onToast: (msg: string) => void;
 }
 
-type MasterSubTab = 'stores' | 'popup' | 'settings';
+type MasterSubTab = 'stores' | 'popup' | 'promotions' | 'settings';
 
 const CATEGORY_GRADIENTS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Lanches: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
@@ -96,6 +98,25 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
 }) => {
   const [masterSubTab, setMasterSubTab] = useState<MasterSubTab>('stores');
   const [inspectedStoreId, setInspectedStoreId] = useState<string | null>(null);
+  const [confirmedBoostRevenue, setConfirmedBoostRevenue] = useState(0);
+
+  useEffect(() => {
+    if (!isVerifiedAdminUser(authUser)) {
+      setConfirmedBoostRevenue(0);
+      return;
+    }
+    return onSnapshot(collection(db, 'impulsionamentos'), (snapshot) => {
+      const total = snapshot.docs.reduce((sum, entry) => {
+        const data = entry.data();
+        if (data.aprovadoPorMaster !== true || data.isBonusGratuito === true) return sum;
+        return sum + (Number(data.valorConfirmado) || 0);
+      }, 0);
+      setConfirmedBoostRevenue(total);
+    }, (error) => {
+      console.error('Falha ao calcular receita confirmada de impulsionamentos:', error);
+      setConfirmedBoostRevenue(0);
+    });
+  }, [authUser]);
 
   // Form States (Master Pop-up Coupon)
   const [mcCode, setMcCode] = useState('');
@@ -116,8 +137,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
 
   const totalGmv = useMemo(() => stores.reduce((sum, s) => sum + s.revenue, 0), [stores]);
   const masterEarnings = useMemo(
-    () => totalGmv * (commissionPct / 100),
-    [totalGmv, commissionPct]
+    () => totalGmv * (commissionPct / 100) + confirmedBoostRevenue,
+    [totalGmv, commissionPct, confirmedBoostRevenue]
   );
   const openStoresCount = useMemo(() => stores.filter((s) => s.isOpen).length, [stores]);
 
@@ -431,7 +452,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
 
       <main className="max-w-5xl mx-auto px-3 sm:px-4 pt-5 space-y-5">
         {/* KPIs Globais da Plataforma em grade 2x2 (sem cortes) */}
-        <section aria-label="Indicadores da plataforma" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums">
+        <section aria-label="Indicadores da plataforma" className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 tabular-nums">
           <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
             <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
               Volume Total (GMV)
@@ -442,11 +463,20 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           </div>
           <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
             <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
-              Seu Lucro Master ({commissionPct}%)
+              Lucro Master (Comissões + Ads)
             </p>
             <p className="text-lg sm:text-2xl font-extrabold text-[#D92027] mt-1">
               {formatBRL(masterEarnings)}
             </p>
+          </div>
+          <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
+            <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
+              Receita Impulsionamentos (R$)
+            </p>
+            <p className="text-lg sm:text-2xl font-extrabold text-emerald-700 mt-1">
+              {formatBRL(confirmedBoostRevenue)}
+            </p>
+            <p className="mt-1 text-[10px] text-gray-500">PIX confirmado pelo Master · bônus excluídos</p>
           </div>
           <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
             <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
@@ -471,6 +501,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           {[
             { id: 'stores' as const, label: '🏪 Rede de Lojas' },
             { id: 'popup' as const, label: '🎟️ Cupons Pop-up Central' },
+            { id: 'promotions' as const, label: '🚀 Impulsionamentos & Ads' },
             { id: 'settings' as const, label: '⚙️ Configurações & Taxas' },
           ].map((tab) => (
             <button
@@ -706,6 +737,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               })}
             </div>
           </section>
+        )}
+
+        {masterSubTab === 'promotions' && (
+          <ImpulsionamentosPainel mode="master" onToast={onToast} />
         )}
 
         {/* ABA 3: CONFIGURAÇÕES & TAXAS */}

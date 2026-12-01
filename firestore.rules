@@ -387,6 +387,64 @@ service cloud.firestore {
         incoming().lojaId == existing().lojaId &&
         incoming().diff(existing()).affectedKeys().hasOnly(['ativo', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(lojaId);
+
+    // Paid promotion requests: owner submits proof; only Master confirms PIX or grants bonus.
+    // Public visibility requires explicit Master approval and a valid active period.
+    match /impulsionamentos/{boostId} {
+      function validBoostKind(kind) {
+        return kind in ['banner_topo', 'fome_20m', 'entrega_gratis'];
+      }
+      function validBoostRequest(data) {
+        return data.keys().hasAll(['lojaId', 'lojaNome', 'cidade', 'tipo', 'valor', 'status', 'aprovadoPorMaster', 'isBonusGratuito', 'comprovantePix', 'criadoPorUid', 'criadoEm', 'atualizadoEm']) &&
+          data.keys().hasOnly(['lojaId', 'lojaNome', 'cidade', 'tipo', 'valor', 'status', 'aprovadoPorMaster', 'isBonusGratuito', 'comprovantePix', 'criadoPorUid', 'criadoEm', 'atualizadoEm', 'dataInicio', 'dataExpiracao', 'valorConfirmado', 'confirmadoPorUid', 'encerradoPorUid']) &&
+          isValidId(data.lojaId) && isNonEmptyString(data.lojaNome, 120) &&
+          isNonEmptyString(data.cidade, 100) && validBoostKind(data.tipo) &&
+          (data.valor is int || data.valor is float) && data.valor >= 0 && data.valor <= 1000 &&
+          data.status == 'aguardando_validacao' && data.aprovadoPorMaster == false &&
+          data.isBonusGratuito == false && isNonEmptyString(data.comprovantePix, 2000) &&
+          data.comprovantePix.size() <= 2000 &&
+          data.criadoPorUid == request.auth.uid && data.criadoEm == request.time &&
+          data.atualizadoEm == request.time;
+      }
+      allow get: if isAdmin() ||
+        (isSignedIn() && resource.data.lojaId == request.auth.uid) ||
+        (resource.data.status == 'ativo' && resource.data.aprovadoPorMaster == true &&
+          resource.data.dataInicio is timestamp && resource.data.dataInicio <= request.time &&
+          resource.data.dataExpiracao is timestamp && resource.data.dataExpiracao > request.time);
+      allow list: if isAdmin() ||
+        (isSignedIn() && resource.data.lojaId == request.auth.uid) ||
+        (resource.data.status == 'ativo' && resource.data.aprovadoPorMaster == true &&
+          resource.data.dataInicio is timestamp && resource.data.dataInicio <= request.time &&
+          resource.data.dataExpiracao is timestamp && resource.data.dataExpiracao > request.time);
+      allow create: if isVerifiedUser() &&
+        isOwnStore(incoming().lojaId) && incoming().lojaId == request.auth.uid &&
+        validBoostRequest(incoming());
+      allow update: if (
+        isAdmin() &&
+        existing().lojaId == incoming().lojaId &&
+        existing().tipo == incoming().tipo &&
+        existing().criadoPorUid == incoming().criadoPorUid &&
+        incoming().atualizadoEm == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'aprovadoPorMaster', 'isBonusGratuito', 'dataInicio',
+          'dataExpiracao', 'valorConfirmado', 'confirmadoPorUid', 'encerradoPorUid', 'atualizadoEm'
+        ]) &&
+        incoming().status in ['ativo', 'pausado', 'encerrado', 'rejeitado'] &&
+        (incoming().status != 'ativo' ||
+          (incoming().aprovadoPorMaster == true && incoming().dataInicio is timestamp &&
+           incoming().dataExpiracao is timestamp && incoming().dataExpiracao > incoming().dataInicio &&
+           incoming().isBonusGratuito is bool &&
+           (incoming().isBonusGratuito == true || incoming().valorConfirmado == existing().valor)))
+      ) || (
+        isVerifiedUser() && existing().lojaId == request.auth.uid &&
+        existing().status == 'aguardando_validacao' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['comprovantePix', 'atualizadoEm']) &&
+        isNonEmptyString(incoming().comprovantePix, 2000) &&
+        incoming().comprovantePix.size() <= 2000 &&
+        incoming().atualizadoEm == request.time
+      );
+      allow delete: if isAdmin();
+    }
     }
   }
 }

@@ -12,7 +12,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { LogOut, Plus, Store, Rocket } from 'lucide-react';
-import { ImpulsionarTab } from './ImpulsionarTab';
+import { ImpulsionamentosPainel } from './ImpulsionamentosPainel';
 import {
   OwnerCouponInput,
   OwnerCouponsSection,
@@ -884,18 +884,9 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         </div>
 
         {storeSubTab === 'boost' && (
-          <ImpulsionarTab
-            loja={{
-              id: user.uid,
-              nome: storeName,
-              cidade: remoteStoreExtended?.cidade || 'Balsas - MA',
-              email: user.email || '',
-              emDestaque: Boolean(remoteStoreExtended?.emDestaque),
-              destaqueAte: remoteStoreExtended?.destaqueAte,
-              saldoCupons: Number(remoteStoreExtended?.saldoCupons || 0),
-              bannerUrl: remoteStoreExtended?.bannerUrl,
-            }}
-            onIrParaCupons={() => setStoreSubTab('coupons')}
+          <ImpulsionamentosPainel
+            mode="owner"
+            loja={{ id: user.uid, nome: storeName, cidade: remoteStoreExtended?.cidade || 'Balsas - MA' }}
             onToast={notify}
           />
         )}

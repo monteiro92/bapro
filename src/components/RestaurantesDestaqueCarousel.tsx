@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, where, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 
 type BannerDestaque = {
@@ -20,35 +20,7 @@ type Props = {
   dadosLoja?: Record<string, { nota: string; tempo: string; taxa: string }>;
 };
 
-const BANNERS_FALLBACK: BannerDestaque[] = [
-  {
-    id: 'default-1',
-    lojaId: 'brasa',
-    lojaNome: 'Brasa & Pão',
-    cidade: 'Balsas',
-    descontoTexto: '60%',
-    icone: '🔥',
-    bannerUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=80',
-  },
-  {
-    id: 'default-2',
-    lojaId: 'top-sabor',
-    lojaNome: 'Pizzaria Top Sabor',
-    cidade: 'Balsas',
-    descontoTexto: '30%',
-    icone: '🍕',
-    bannerUrl: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=800&q=80',
-  },
-  {
-    id: 'default-3',
-    lojaId: 'saboro-express',
-    lojaNome: 'Saborô Express',
-    cidade: 'Balsas',
-    descontoTexto: '50%',
-    icone: '🔥',
-    bannerUrl: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=800&q=80',
-  },
-];
+const BANNERS_FALLBACK: BannerDestaque[] = [];
 
 function normalizarCidade(valor?: string) {
   return (valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(' - ')[0].trim().toLowerCase();
@@ -57,7 +29,34 @@ function normalizarCidade(valor?: string) {
 export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {} }: Props) {
   const [banners, setBanners] = useState<BannerDestaque[]>(BANNERS_FALLBACK);
   const [indiceAtivo, setIndiceAtivo] = useState(0);
+  const [campanhasBanner, setCampanhasBanner] = useState<{ lojaId: string; expiraEm: { toMillis: () => number } }[]>([]);
+  const [campaignClock, setCampaignClock] = useState(Date.now());
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { const timer = window.setInterval(() => setCampaignClock(Date.now()), 60000); return () => window.clearInterval(timer); }, []);
+
+  useEffect(() => {
+    const unsubscribeBoosts = onSnapshot(
+      query(collection(db, 'impulsionamentos'), where('status', '==', 'ativo'), where('aprovadoPorMaster', '==', true), where('dataInicio', '<=', Timestamp.now()), where('dataExpiracao', '>', Timestamp.now())),
+      (snapshot) => {
+        const agora = Date.now();
+        setCampanhasBanner(snapshot.docs
+          .filter((entry) => {
+            const data = entry.data();
+            const inicio = data.dataInicio?.toMillis?.() ?? 0;
+            const fim = data.dataExpiracao?.toMillis?.() ?? 0;
+            return data.tipo === 'banner_topo' && data.status === 'ativo' &&
+              data.aprovadoPorMaster === true && inicio > 0 && agora >= inicio && agora < fim;
+          })
+          .map((entry) => ({ lojaId: String(entry.data().lojaId || ''), expiraEm: entry.data().dataExpiracao })));
+      },
+      (error) => {
+        console.error('Erro ao validar campanhas de banner:', error);
+        setCampanhasBanner([]);
+      }
+    );
+    return () => unsubscribeBoosts();
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
@@ -67,6 +66,8 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
         let lista = snapshot.docs
           .map((item) => ({ id: item.id, ...item.data() } as BannerDestaque))
           .filter((item) => {
+            const campanha = campanhasBanner.find((entry) => entry.lojaId === item.lojaId);
+            if (!campanha || campanha.expiraEm.toMillis() <= campaignClock) return false;
             const expiracao = Date.parse(item.expiraEm || '');
             return Boolean(item.lojaId && item.bannerUrl && Number.isFinite(expiracao) && expiracao > agora);
           })
@@ -77,19 +78,17 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
           if (daCidade.length > 0) lista = daCidade;
         }
 
-        const ids = new Set(lista.map((item) => item.id));
-        const fallback = BANNERS_FALLBACK.filter((item) => !ids.has(item.id));
-        setBanners([...lista, ...fallback].slice(0, 3));
+        setBanners(lista.slice(0, 3));
         setIndiceAtivo(0);
         if (scrollRef.current) scrollRef.current.scrollTo({ left: 0, behavior: 'auto' });
       },
       (error) => {
         console.error('Erro ao carregar banners em destaque:', error);
-        setBanners(BANNERS_FALLBACK);
+        setBanners([]);
       }
     );
     return () => unsubscribe();
-  }, [cidadeFiltro]);
+  }, [cidadeFiltro, campanhasBanner, campaignClock]);
 
   useEffect(() => {
     if (banners.length <= 1) return;
@@ -132,7 +131,7 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
         <h2 className="text-[17px] font-extrabold tracking-tight text-[var(--saboro-text)]">Restaurantes em destaque</h2>
       </div>
 
-      <div
+      {banners.length > 0 ? <div
         ref={scrollRef}
         onScroll={handleScroll}
         className="w-full h-[128px] rounded-2xl overflow-hidden shadow-md bg-[#14110F] scrollbar-none flex snap-x snap-mandatory overflow-x-auto"
@@ -158,9 +157,9 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
             </div>
           </button>
         ))}
-      </div>
+      </div> : <div className="flex h-[128px] w-full items-center justify-center rounded-2xl border border-dashed border-[var(--saboro-border)] bg-[var(--saboro-surface-alt)] px-4 text-center text-xs font-semibold text-[var(--saboro-muted)]">Nenhum banner patrocinado ativo nesta cidade.</div>}
 
-      <div className="flex items-center justify-center gap-1.5 pt-0.5">
+      {banners.length > 1 && <div className="flex items-center justify-center gap-1.5 pt-0.5">
         {banners.map((item, index) => (
           <button
             key={item.id}
@@ -171,7 +170,7 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
             className={`h-1.5 rounded-full transition-all duration-300 ${indiceAtivo === index ? 'w-6 bg-[var(--saboro-red)]' : 'w-1.5 bg-[var(--saboro-border)]'}`}
           />
         ))}
-      </div>
+      </div>}
     </section>
   );
 }

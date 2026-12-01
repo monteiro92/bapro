@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, where, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 
 type BannerDestaque = {
@@ -37,7 +37,7 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
 
   useEffect(() => {
     const unsubscribeBoosts = onSnapshot(
-      query(collection(db, 'impulsionamentos'), where('status', '==', 'ativo')),
+      query(collection(db, 'impulsionamentos'), where('status', '==', 'ativo'), where('aprovadoPorMaster', '==', true), where('dataInicio', '<=', Timestamp.now()), where('dataExpiracao', '>', Timestamp.now())),
       (snapshot) => {
         const agora = Date.now();
         setCampanhasBanner(snapshot.docs

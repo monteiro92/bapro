@@ -458,9 +458,13 @@ export function isImpulsionamentoVigente(
 export function subscribeActiveImpulsionamentos(
   callback: (items: ActiveImpulsionamento[]) => void
 ): Unsubscribe {
+  const agora = Timestamp.now();
   const activeQuery = query(
     collection(db, 'impulsionamentos'),
-    where('status', '==', 'ativo')
+    where('status', '==', 'ativo'),
+    where('aprovadoPorMaster', '==', true),
+    where('dataInicio', '<=', agora),
+    where('dataExpiracao', '>', agora)
   );
   return onSnapshot(activeQuery, (snapshot) => {
     callback(snapshot.docs

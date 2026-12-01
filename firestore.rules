@@ -409,7 +409,7 @@ service cloud.firestore {
       }
       allow get: if isAdmin() ||
         (isSignedIn() && resource.data.lojaId == request.auth.uid) ||
-        (resource.data.status == 'ativo' && resource.data.expiraEm is timestamp && resource.data.expiraEm > request.time);
+        (resource.data.status == 'ativo');
       allow list: if isAdmin() ||
         (isSignedIn() && resource.data.lojaId == request.auth.uid) ||
         (resource.data.status == 'ativo' && resource.data.expiraEm is timestamp && resource.data.expiraEm > request.time);

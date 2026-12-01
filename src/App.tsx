@@ -44,6 +44,7 @@ import {
   signInWithGoogle,
   signOutFirebase,
   subscribeAuthState,
+  subscribeActiveImpulsionamentos,
   subscribeEntregaTurbo,
   subscribeOrdersForUser,
   syncStoreTurboDelivery,
@@ -183,6 +184,9 @@ export default function App() {
     return 'light';
   });
   const lojasSectionRef = useRef<HTMLDivElement | null>(null);
+  const [activeBoosts, setActiveBoosts] = useState<{ lojaId: string; tipo: 'banner_topo' | 'fome_20m' | 'entrega_gratis' }[]>([]);
+
+  useEffect(() => subscribeActiveImpulsionamentos(setActiveBoosts), []);
 
   useEffect(() => {
     try {
@@ -783,13 +787,13 @@ export default function App() {
   }, [stores, selectedCategory, homeSearch]);
 
   const turboStoresCount = useMemo(
-    () => stores.filter((s) => s.isOpen && isStoreTurboDelivery(s)).length,
-    [stores]
+    () => stores.filter((s) => s.isOpen && activeBoosts.some((boost) => boost.lojaId === s.id && boost.tipo === 'fome_20m')).length,
+    [stores, activeBoosts]
   );
 
   const ofertasEntregaGratis = useMemo(() => {
     const elegiveis = stores.filter((store) => {
-      if (!store.isOpen) return false;
+      if (!store.isOpen || !activeBoosts.some((boost) => boost.lojaId === store.id && boost.tipo === 'entrega_gratis')) return false;
       if (hasChosenNeighborhood) {
         return (
           store.city === currentNeighborhood.cityState &&
@@ -828,7 +832,7 @@ export default function App() {
           };
         });
     });
-  }, [stores, currentNeighborhood, hasChosenNeighborhood]);
+  }, [stores, currentNeighborhood, hasChosenNeighborhood, activeBoosts]);
 
   const searchTabResults = useMemo(() => {
     const q = tabSearch.trim().toLowerCase();
@@ -2458,7 +2462,7 @@ export default function App() {
       {/* Pop-up Exclusivo de Entrega Turbo (até 20 min) */}
       <EntregaTurboModal
         isOpen={isTurboModalOpen}
-        stores={stores}
+        stores={stores.map((store) => ({ ...store, turboDelivery: activeBoosts.some((boost) => boost.lojaId === store.id && boost.tipo === 'fome_20m') }))}
         currentNeighborhood={currentNeighborhood}
         hasChosenNeighborhood={hasChosenNeighborhood}
         onClose={() => setIsTurboModalOpen(false)}

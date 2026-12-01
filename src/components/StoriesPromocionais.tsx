@@ -39,6 +39,9 @@ function buildSlides(stores: Restaurant[]): StorySlide[] {
 export function StoriesPromocionais({ stores, onSelectStore }: Props) {
   const slides = useMemo(() => buildSlides(stores), [stores]);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [seenStories, setSeenStories] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('saboro_stories_vistos') || '[]') as string[]; } catch { return []; }
+  });
   const [paused, setPaused] = useState(false);
   const [progress, setProgress] = useState(0);
   const touchStartY = useRef<number | null>(null);
@@ -109,11 +112,16 @@ export function StoriesPromocionais({ stores, onSelectStore }: Props) {
                   setProgress(0);
                   elapsedBeforePause.current = 0;
                   setActiveIndex(index);
+                  setSeenStories((current) => {
+                    const next = current.includes(slide.id) ? current : [...current, slide.id];
+                    try { localStorage.setItem('saboro_stories_vistos', JSON.stringify(next)); } catch { /* storage indisponível */ }
+                    return next;
+                  });
                 }}
-                className="w-[68px] shrink-0 flex flex-col items-center gap-1.5"
+                className="w-16 shrink-0 flex flex-col items-center gap-1.5"
                 aria-label={`Abrir oferta de ${slide.store.name}`}
               >
-                <span className="h-[68px] w-[68px] rounded-full p-[3px] bg-gradient-to-br from-[#D92027] via-[#F36A32] to-[#FFB52E]">
+                <span className={`h-16 w-16 rounded-full p-[3px] ${seenStories.includes(slide.id) ? 'bg-gray-300' : 'bg-gradient-to-br from-[#D92027] via-[#F36A32] to-[#FFB52E]'}`}>
                   <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full border-[2px] border-white bg-[#FFF4E8]">
                     {slide.imageUrl ? (
                       <img src={slide.imageUrl} alt="" className="h-full w-full object-cover" />

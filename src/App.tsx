@@ -184,9 +184,11 @@ export default function App() {
     return 'light';
   });
   const lojasSectionRef = useRef<HTMLDivElement | null>(null);
-  const [activeBoosts, setActiveBoosts] = useState<{ lojaId: string; tipo: 'banner_topo' | 'fome_20m' | 'entrega_gratis' }[]>([]);
+  const [activeBoosts, setActiveBoosts] = useState<{ lojaId: string; tipo: 'banner_topo' | 'fome_20m' | 'entrega_gratis'; expiraEm: { toMillis: () => number } }[]>([]);
 
   useEffect(() => subscribeActiveImpulsionamentos(setActiveBoosts), []);
+  const [campaignClock, setCampaignClock] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setCampaignClock(Date.now()), 60000); return () => window.clearInterval(timer); }, []);
 
   useEffect(() => {
     try {
@@ -787,13 +789,13 @@ export default function App() {
   }, [stores, selectedCategory, homeSearch]);
 
   const turboStoresCount = useMemo(
-    () => stores.filter((s) => s.isOpen && activeBoosts.some((boost) => boost.lojaId === s.id && boost.tipo === 'fome_20m')).length,
-    [stores, activeBoosts]
+    () => stores.filter((s) => s.isOpen && activeBoosts.some((boost) => boost.lojaId === s.id && boost.tipo === 'fome_20m' && boost.expiraEm.toMillis() > campaignClock)).length,
+    [stores, activeBoosts, campaignClock]
   );
 
   const ofertasEntregaGratis = useMemo(() => {
     const elegiveis = stores.filter((store) => {
-      if (!store.isOpen || !activeBoosts.some((boost) => boost.lojaId === store.id && boost.tipo === 'entrega_gratis')) return false;
+      if (!store.isOpen || !activeBoosts.some((boost) => boost.lojaId === store.id && boost.tipo === 'entrega_gratis' && boost.expiraEm.toMillis() > campaignClock)) return false;
       if (hasChosenNeighborhood) {
         return (
           store.city === currentNeighborhood.cityState &&
@@ -832,7 +834,7 @@ export default function App() {
           };
         });
     });
-  }, [stores, currentNeighborhood, hasChosenNeighborhood, activeBoosts]);
+  }, [stores, currentNeighborhood, hasChosenNeighborhood, activeBoosts, campaignClock]);
 
   const searchTabResults = useMemo(() => {
     const q = tabSearch.trim().toLowerCase();
@@ -2462,7 +2464,7 @@ export default function App() {
       {/* Pop-up Exclusivo de Entrega Turbo (até 20 min) */}
       <EntregaTurboModal
         isOpen={isTurboModalOpen}
-        stores={stores.map((store) => ({ ...store, turboDelivery: activeBoosts.some((boost) => boost.lojaId === store.id && boost.tipo === 'fome_20m') }))}
+        stores={stores.map((store) => ({ ...store, turboDelivery: activeBoosts.some((boost) => boost.lojaId === store.id && boost.tipo === 'fome_20m' && boost.expiraEm.toMillis() > campaignClock) }))}
         currentNeighborhood={currentNeighborhood}
         hasChosenNeighborhood={hasChosenNeighborhood}
         onClose={() => setIsTurboModalOpen(false)}

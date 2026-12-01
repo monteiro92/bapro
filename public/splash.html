@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#FAFAFA" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#1D1210" media="(prefers-color-scheme: dark)">
+  <title>Saborô</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@900;1000&display=swap" rel="stylesheet">
+  <style>
+    :root{color-scheme:light;--bg:#FFF8EC;--ink:#D3171E;--dot:#F2A20C;--skeleton:#F0E7D9;--shine:rgba(255,255,255,.75)}
+    @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1D1210;--ink:#FF4A43;--dot:#F2A20C;--skeleton:#352522;--shine:rgba(255,255,255,.07)}}
+    *{box-sizing:border-box}
+    html,body{width:100%;height:100%;margin:0}
+    body{overflow:hidden;background:var(--bg);font-family:'Nunito',system-ui,sans-serif;color:var(--ink);-webkit-tap-highlight-color:transparent}
+    .stage{position:fixed;inset:0;display:grid;place-items:center;padding:env(safe-area-inset-top) 20px env(safe-area-inset-bottom);background:var(--bg);transform-origin:center;z-index:2;cursor:pointer}
+    .brand{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:190px}
+    .word{display:flex;align-items:baseline;font-size:clamp(54px,16vw,76px);font-weight:1000;letter-spacing:-.075em;line-height:1}
+    .letter{display:inline-block;opacity:0;transform:translateY(34px) scale(.92)}
+    .stage.play .letter{animation:letter-in .55s cubic-bezier(.2,1.5,.4,1) forwards}
+    .stage.play .letter:nth-child(1){animation-delay:.05s}.stage.play .letter:nth-child(2){animation-delay:.13s}.stage.play .letter:nth-child(3){animation-delay:.21s}.stage.play .letter:nth-child(4){animation-delay:.29s}.stage.play .letter:nth-child(5){animation-delay:.37s}.stage.play .letter:nth-child(6){animation-delay:.45s}
+    .food-slot{position:relative;display:inline-grid;place-items:center;width:.66em;height:.9em;letter-spacing:0}
+    .glyph{position:absolute;inset:0;display:grid;place-items:center;transform-origin:center;transition:transform .28s cubic-bezier(.2,1.4,.4,1),opacity .2s ease}
+    .glyph.text-glyph{font:inherit;color:var(--ink);opacity:1;transform:scale(1)}
+    .glyph.food{opacity:0;transform:scale(.15) rotate(-24deg);pointer-events:none}
+    .glyph.food.alt{opacity:0;transform:scale(.15) rotate(24deg)}
+    .food-slot.show-food .text-glyph{opacity:0;transform:scale(.15) rotate(18deg)}
+    .food-slot.show-food .glyph.food:not(.alt){opacity:1;transform:scale(1) rotate(0)}
+    .food-slot.show-food.alt-food .glyph.food:not(.alt){opacity:0;transform:scale(.15) rotate(-24deg)}
+    .food-slot.show-food.alt-food .glyph.food.alt{opacity:1;transform:scale(1) rotate(0)}
+    .food-svg{width:.68em;height:.68em;overflow:visible}
+    .period{display:inline-block;color:var(--dot);opacity:0;transform:scale(0)}
+    .stage.play .period{animation:period-pop .5s cubic-bezier(.15,1.7,.35,1) 3.18s forwards}
+    .smile{width:164px;height:27px;margin-top:9px;overflow:visible}
+    .smile path{stroke:var(--dot);stroke-width:8;stroke-linecap:round;stroke-dasharray:190;stroke-dashoffset:190}
+    .stage.play .smile path{animation:draw-smile .72s ease-out 2.48s forwards}
+    .tagline{margin:16px 0 0;color:var(--ink);font-size:14px;font-weight:900;letter-spacing:.01em;opacity:0}
+    .stage.play .tagline{animation:fade-in .35s ease 2.85s forwards}
+    .stage.leaving{animation:leave .48s ease-in forwards;pointer-events:none}
+    .skeleton{position:fixed;inset:0;z-index:1;padding:calc(env(safe-area-inset-top) + 22px) 18px calc(env(safe-area-inset-bottom) + 18px);background:var(--bg);opacity:0;transition:opacity .35s ease;overflow:hidden}
+    .skeleton.visible{opacity:1}
+    .sk{position:relative;overflow:hidden;background:var(--skeleton);border-radius:14px}
+    .sk:after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,var(--shine),transparent);animation:shimmer 1.25s infinite}
+    .sk-title{height:27px;width:48%;margin:3px 0 20px}.sk-search{height:48px;width:100%;border-radius:15px;margin-bottom:22px}
+    .categories{display:flex;justify-content:space-between;gap:10px;margin-bottom:22px}
+    .category{width:52px;flex:0 0 52px;display:flex;align-items:center;flex-direction:column;gap:8px}
+    .circle{width:48px;height:48px;border-radius:50%}.caption{height:8px;width:42px;border-radius:8px}
+    .sk-banner{height:150px;width:100%;border-radius:20px;margin-bottom:24px}
+    .sk-heading{height:18px;width:42%;margin-bottom:13px}
+    .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .card{height:148px;border-radius:16px}
+    @keyframes letter-in{to{opacity:1;transform:translateY(0) scale(1)}}
+    @keyframes period-pop{0%{opacity:0;transform:scale(0)}65%{opacity:1;transform:scale(1.45)}100%{opacity:1;transform:scale(1)}}
+    @keyframes draw-smile{to{stroke-dashoffset:0}}
+    @keyframes fade-in{to{opacity:1}}
+    @keyframes leave{to{opacity:0;transform:scale(1.055)}}
+    @keyframes shimmer{to{transform:translateX(100%)}}
+    @media(prefers-reduced-motion:reduce){
+      *,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+      .letter{opacity:1;transform:none}.period{opacity:1;transform:none}.smile path{stroke-dashoffset:0}
+      .tagline{opacity:1}.skeleton{opacity:0}
+    }
+  </style>
+</head>
+<body>
+  <main class="skeleton" id="skeleton" aria-hidden="true">
+    <div class="sk sk-title"></div><div class="sk sk-search"></div>
+    <div class="categories">
+      <div class="category"><div class="sk circle"></div><div class="sk caption"></div></div>
+      <div class="category"><div class="sk circle"></div><div class="sk caption"></div></div>
+      <div class="category"><div class="sk circle"></div><div class="sk caption"></div></div>
+      <div class="category"><div class="sk circle"></div><div class="sk caption"></div></div>
+      <div class="category"><div class="sk circle"></div><div class="sk caption"></div></div>
+    </div>
+    <div class="sk sk-banner"></div><div class="sk sk-heading"></div>
+    <div class="cards"><div class="sk card"></div><div class="sk card"></div></div>
+  </main>
+  <section class="stage" id="stage" role="button" tabindex="0" aria-label="Saborô. Toque para repetir a animação">
+    <div class="brand">
+      <div class="word" aria-label="Saborô">
+        <span class="letter">S</span><span class="letter">a</span><span class="letter">b</span>
+        <span class="food-slot letter" id="slotBurger"><span class="glyph text-glyph">o</span><span class="glyph food">
+          <svg class="food-svg" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 28C8 16 18 8 32 8s24 8 24 20H8Z" fill="#E9A23B" stroke="#783D22" stroke-width="2.5"/><path d="M10 30h44" stroke="#783D22" stroke-width="3" stroke-linecap="round"/><path d="M9 34q5-5 10 0t10 0t10 0t10 0t6 0v8H9Z" fill="#5C9D42" stroke="#315B2C" stroke-width="2"/><path d="M9 43h46v5q0 8-9 8H18q-9 0-9-8Z" fill="#D98232" stroke="#783D22" stroke-width="2.5"/><path d="M22 18h2m10-4h2m9 7h2" stroke="#FFF0B9" stroke-width="3" stroke-linecap="round"/></svg>
+        </span><span class="glyph food alt">
+          <svg class="food-svg" viewBox="0 0 64 64" aria-hidden="true"><path d="M24 7 31 7 34 21" fill="none" stroke="#A84B2B" stroke-width="4" stroke-linecap="round"/><path d="M15 22h34l-4 35H19Z" fill="#F3C85B" stroke="#8A4C28" stroke-width="2.5" stroke-linejoin="round"/><path d="M19 34h27" stroke="#E58A35" stroke-width="5"/><path d="M23 40h19" stroke="#FFF0B9" stroke-width="2.5" stroke-linecap="round"/><path d="M22 22 18 12m13 10-1-13m12 13 4-10" stroke="#D94B32" stroke-width="4" stroke-linecap="round"/></svg>
+        </span></span>
+        <span class="letter">r</span>
+        <span class="food-slot letter" id="slotPizza"><span class="glyph text-glyph">ô</span><span class="glyph food">
+          <svg class="food-svg" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 12 56 20 30 57 8 12Z" fill="#E7B34B" stroke="#8A4C28" stroke-width="2.5" stroke-linejoin="round"/><path d="m13 18 37 6-20 27Z" fill="#F5D46E"/><path d="M17 23q10-7 19 0t12 1" fill="none" stroke="#D94B32" stroke-width="5" stroke-linecap="round"/><circle cx="27" cy="30" r="3.5" fill="#C94B35"/><circle cx="37" cy="39" r="3" fill="#C94B35"/><circle cx="22" cy="39" r="2.5" fill="#C94B35"/></svg>
+        </span><span class="glyph food alt">
+          <svg class="food-svg" viewBox="0 0 64 64" aria-hidden="true"><path d="M13 24 21 8l6 16m2 0 7-17 6 17m2 0 7-12 3 13" fill="#F4C84F" stroke="#8A4C28" stroke-width="2.5" stroke-linejoin="round"/><path d="M13 24h40l-5 33H18Z" fill="#D94B32" stroke="#8A3528" stroke-width="2.5" stroke-linejoin="round"/><path d="M20 31h26" stroke="#F7D76B" stroke-width="3" stroke-linecap="round"/><path d="M24 39h18" stroke="#FFF0B9" stroke-width="2.5" stroke-linecap="round"/></svg>
+        </span></span>
+        <span class="period" id="period">.</span>
+      </div>
+      <svg class="smile" viewBox="0 0 180 28" aria-hidden="true"><path d="M10 5Q90 45 170 5" fill="none"/></svg>
+      <p class="tagline">Sabor que vai até você</p>
+    </div>
+  </section>
+  <script>
+    (() => {
+      const stage=document.getElementById('stage');
+      const skeleton=document.getElementById('skeleton');
+      const burger=document.getElementById('slotBurger');
+      const pizza=document.getElementById('slotPizza');
+      const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let timers=[];
+      let generation=0;
+      let completed=false;
+      const later=(fn,ms,run)=>{const id=window.setTimeout(()=>{if(run===generation)fn()},ms);timers.push(id)};
+      function emitDone(){
+        if(completed)return;
+        completed=true;
+        window.dispatchEvent(new CustomEvent('splash:done'));
+        if(window.parent!==window)window.parent.postMessage({type:'splash:done'},'*');
+      }
+      function replay(){
+        generation++;
+        const run=generation;
+        timers.forEach(clearTimeout);timers=[];
+        completed=false;
+        stage.classList.remove('leaving','play');
+        void stage.offsetWidth;
+        stage.classList.add('play');
+        skeleton.classList.remove('visible');
+        burger.classList.remove('show-food');pizza.classList.remove('show-food');
+        if(reduced){
+          // Mantém a marca no estado final, sem movimento, antes de revelar o skeleton.
+          later(()=>{skeleton.classList.add('visible');stage.style.visibility='hidden'},1200,run);
+          later(emitDone,1650,run);
+          return;
+        }
+        // Duas trocas de ilustrações; os caracteres retornam antes do sorriso.
+        later(()=>{burger.classList.add('show-food');pizza.classList.add('show-food')},760,run);
+        later(()=>{burger.classList.remove('show-food');pizza.classList.remove('show-food')},1450,run);
+        later(()=>{burger.classList.add('show-food','alt-food');pizza.classList.add('show-food','alt-food')},1570,run);
+        later(()=>{burger.classList.remove('show-food','alt-food');pizza.classList.remove('show-food','alt-food')},2240,run);
+        later(()=>{skeleton.classList.add('visible')},3520,run);
+        later(()=>{stage.classList.add('leaving')},3750,run);
+        later(emitDone,4230,run);
+      }
+      stage.addEventListener('click',replay);
+      stage.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();replay()}});
+      replay();
+    })();
+  </script>
+</body>
+</html>

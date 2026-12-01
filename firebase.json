@@ -1,0 +1,10 @@
+{
+  "firestore": {
+    "database": "ai-studio-sabor-6729e332-063d-42e7-96c2-6fa1262cde73",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  }
+}

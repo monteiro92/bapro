@@ -1,0 +1,392 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'kaciodev@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwnStore(restaurantId) {
+      return isSignedIn() &&
+        restaurantId == request.auth.uid &&
+        exists(/databases/$(database)/documents/stores/$(request.auth.uid));
+    }
+
+    function isValidStatus(status) {
+      return status in ['aguardando_pix', 'pix_recebido', 'em_rota', 'concluido', 'recusado'];
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isValidOrder(data, orderId) {
+      return data.id is string &&
+        data.id == orderId &&
+        isValidId(data.id) &&
+        isNonEmptyString(data.codigo, 64) &&
+        isValidId(data.restaurantId) &&
+        isNonEmptyString(data.lojaNome, 120) &&
+        (!('lojaWhatsapp' in data) || (data.lojaWhatsapp is string && data.lojaWhatsapp.size() >= 8 && data.lojaWhatsapp.size() <= 30)) &&
+        isNonEmptyString(data.clienteNome, 120) &&
+        data.clienteTelefone is string &&
+        data.clienteTelefone.size() >= 8 &&
+        data.clienteTelefone.size() <= 30 &&
+        data.endereco is string &&
+        data.endereco.size() >= 3 &&
+        data.endereco.size() <= 240 &&
+        isNonEmptyString(data.resumoItens, 600) &&
+        isNonEmptyString(data.formaPagamento, 160) &&
+        (data.total is int || data.total is float) &&
+        data.total >= 0 &&
+        data.total <= 100000 &&
+        isValidStatus(data.status) &&
+        isNonEmptyString(data.horario, 40) &&
+        isNonEmptyString(data.ownerUid, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('pixConfirmedAt' in data) || data.pixConfirmedAt is timestamp) &&
+        (!('dispatchedAt' in data) || data.dispatchedAt is timestamp) &&
+        (!('completedAt' in data) || data.completedAt is timestamp);
+    }
+
+    function isValidOrderTracking(data, orderId) {
+      return data.id is string &&
+        data.id == orderId &&
+        isValidId(data.id) &&
+        isNonEmptyString(data.codigo, 64) &&
+        isValidId(data.restaurantId) &&
+        isNonEmptyString(data.lojaNome, 120) &&
+        (!('lojaWhatsapp' in data) || (data.lojaWhatsapp is string && data.lojaWhatsapp.size() >= 8 && data.lojaWhatsapp.size() <= 30)) &&
+        isNonEmptyString(data.resumoItens, 600) &&
+        (data.total is int || data.total is float) &&
+        data.total >= 0 &&
+        data.total <= 100000 &&
+        isValidStatus(data.status) &&
+        isNonEmptyString(data.horario, 40) &&
+        isNonEmptyString(data.ownerUid, 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStore(data, storeId) {
+      return data.ownerId is string &&
+        data.ownerId == storeId &&
+        isValidId(storeId) &&
+        isNonEmptyString(data.nome, 120) &&
+        data.whatsapp is string &&
+        data.whatsapp.size() >= 8 &&
+        data.whatsapp.size() <= 30 &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 160 &&
+        data.aberta is bool &&
+        (!('categoria' in data) || data.categoria in ['Lanches', 'Pizzas', 'Restaurantes', 'Bebidas']) &&
+        (!('icone' in data) || isNonEmptyString(data.icone, 16)) &&
+        (!('logoUrl' in data) || (
+          data.logoUrl is string &&
+          data.logoUrl.size() <= 500 &&
+          (data.logoUrl == '' || data.logoUrl.matches('^https?://.*') || data.logoUrl.matches('^/.*'))
+        )) &&
+        (!('turboDelivery' in data) || data.turboDelivery is bool) &&
+        (!('neighborhoodFees' in data) || (
+          data.neighborhoodFees is list &&
+          data.neighborhoodFees.size() <= 50 &&
+          (
+            data.neighborhoodFees.size() == 0 ||
+            (
+              data.neighborhoodFees[0] is map &&
+              isNonEmptyString(data.neighborhoodFees[0].neighborhood, 80) &&
+              (data.neighborhoodFees[0].fee is int || data.neighborhoodFees[0].fee is float) &&
+              data.neighborhoodFees[0].fee >= 0 &&
+              data.neighborhoodFees[0].fee <= 1000 &&
+              data.neighborhoodFees[0].isFree is bool
+            )
+          )
+        )) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidEntregaTurbo(data, lojaId) {
+      return isValidId(lojaId) &&
+        data.keys().hasAll(['lojaId', 'ativo', 'updatedAt']) &&
+        data.keys().hasOnly(['lojaId', 'ativo', 'updatedAt']) &&
+        data.lojaId is string &&
+        data.lojaId == lojaId &&
+        data.ativo is bool &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidDestaque(data, lojaId) {
+      return isValidId(lojaId) &&
+        data.keys().hasAll(['lojaId', 'lojaNome', 'cidade', 'descontoTexto', 'bannerUrl', 'ativo', 'expiraEm', 'updatedAt']) &&
+        data.keys().hasOnly(['lojaId', 'lojaNome', 'cidade', 'descontoTexto', 'bannerUrl', 'icone', 'ativo', 'expiraEm', 'criadoPorMaster', 'updatedAt']) &&
+        data.lojaId is string &&
+        data.lojaId == lojaId &&
+        isNonEmptyString(data.lojaNome, 120) &&
+        isNonEmptyString(data.cidade, 100) &&
+        isNonEmptyString(data.descontoTexto, 20) &&
+        isNonEmptyString(data.bannerUrl, 500) &&
+        data.bannerUrl.matches('^https://.*') &&
+        (!('icone' in data) || isNonEmptyString(data.icone, 16)) &&
+        data.ativo is bool &&
+        isNonEmptyString(data.expiraEm, 64) &&
+        (!('criadoPorMaster' in data) || data.criadoPorMaster is bool) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCidade(data, cidadeId) {
+      return isValidId(cidadeId) &&
+        data.keys().hasAll(['nome', 'uf', 'ativa']) &&
+        data.keys().hasOnly(['id', 'nome', 'uf', 'ativa', 'createdAt', 'updatedAt']) &&
+        (!('id' in data) || data.id == cidadeId) &&
+        isNonEmptyString(data.nome, 100) &&
+        data.uf is string &&
+        data.uf.matches('^[A-Z]{2}$') &&
+        data.ativa is bool &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // 3. Admins Collection (Read-only self lookup; never client-writable)
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+
+    // Customer profile: each authenticated user can read and update only their own avatar.
+    match /users/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        request.auth.uid == userId &&
+        incoming().keys().hasAll(['uid', 'avatarId', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'avatarId', 'updatedAt']) &&
+        incoming().uid == request.auth.uid &&
+        incoming().avatarId in ['chef-laranja', 'burger-lover', 'pizza-fan', 'motoboy-turbo', 'cliente-vip', 'acai-energy', 'sorriso-sabor', 'churras-brasa'] &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        request.auth.uid == userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['avatarId', 'updatedAt']) &&
+        incoming().avatarId in ['chef-laranja', 'burger-lover', 'pizza-fan', 'motoboy-turbo', 'cliente-vip', 'acai-energy', 'sorriso-sabor', 'churras-brasa'] &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 4. Partner Stores Collection (PII isolated to owner & admin)
+    match /stores/{storeId} {
+      allow get: if isSignedIn() && isValidId(storeId) && (
+        isAdmin() || storeId == request.auth.uid || existing().ownerId == request.auth.uid
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(storeId) &&
+        storeId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'createdAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'createdAt']) &&
+        isValidStore(incoming(), storeId) &&
+        (
+          request.auth.token.firebase.sign_in_provider == 'anonymous' ||
+          !('email' in request.auth.token) ||
+          incoming().email == request.auth.token.email
+        ) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(storeId) &&
+        isValidStore(incoming(), storeId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || existing().ownerId == request.auth.uid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl', 'neighborhoodFees', 'turboDelivery', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 5. Orders Collection (Contains customer PII)
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        isAdmin() ||
+        isOwnStore(existing().restaurantId) ||
+        (isVerifiedUser() && existing().ownerUid == request.auth.uid)
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.restaurantId == request.auth.uid ||
+        (isVerifiedUser() && resource.data.ownerUid == request.auth.uid)
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        incoming().keys().hasAll([
+          'id', 'codigo', 'restaurantId', 'lojaNome', 'clienteNome',
+          'clienteTelefone', 'endereco', 'resumoItens', 'formaPagamento',
+          'total', 'status', 'horario', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'codigo', 'restaurantId', 'lojaNome', 'lojaWhatsapp', 'clienteNome',
+          'clienteTelefone', 'endereco', 'resumoItens', 'formaPagamento',
+          'total', 'status', 'horario', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'aguardando_pix' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if (isAdmin() || isOwnStore(existing().restaurantId)) &&
+        isValidId(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        !(existing().status in ['concluido', 'recusado']) &&
+        (
+          (
+            existing().status == 'aguardando_pix' &&
+            incoming().status == 'pix_recebido' &&
+            incoming().pixConfirmedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'pixConfirmedAt'])
+          ) ||
+          (
+            existing().status == 'aguardando_pix' &&
+            incoming().status == 'recusado' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'pix_recebido' &&
+            incoming().status == 'em_rota' &&
+            incoming().dispatchedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'dispatchedAt'])
+          ) ||
+          (
+            existing().status == 'em_rota' &&
+            incoming().status == 'concluido' &&
+            incoming().completedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'completedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 5. Public Non-PII Live Tracking Mirror (/acompanhar/:orderId)
+    match /order_tracking/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        incoming().keys().hasAll([
+          'id', 'codigo', 'restaurantId', 'lojaNome',
+          'resumoItens', 'total', 'status', 'horario', 'ownerUid', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'codigo', 'restaurantId', 'lojaNome', 'lojaWhatsapp',
+          'resumoItens', 'total', 'status', 'horario', 'ownerUid', 'updatedAt'
+        ]) &&
+        isValidOrderTracking(incoming(), orderId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'aguardando_pix' &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/orders/$(orderId)) &&
+        getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status == incoming().status;
+
+      allow update: if (isAdmin() || isOwnStore(existing().restaurantId)) &&
+        isValidId(orderId) &&
+        isValidOrderTracking(incoming(), orderId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().updatedAt == request.time &&
+        !(existing().status in ['concluido', 'recusado']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        existsAfter(/databases/$(database)/documents/orders/$(orderId)) &&
+        getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status == incoming().status;
+
+      allow delete: if false;
+    }
+
+    // Public carousel: reads only non-sensitive active highlight cards.
+    // Writes are performed by verified Master admins or the backend Admin SDK.
+    match /destaques_ativos/{lojaId} {
+      allow get: if isValidId(lojaId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidDestaque(incoming(), lojaId);
+      allow update: if isAdmin() &&
+        isValidDestaque(incoming(), lojaId) &&
+        incoming().lojaId == existing().lojaId &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'lojaNome', 'cidade', 'descontoTexto', 'bannerUrl', 'icone',
+          'ativo', 'expiraEm', 'criadoPorMaster', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(lojaId);
+    }
+
+    // Public city directory: clients can list active service cities.
+    // Only verified Master administrators can create, update or delete.
+    match /cidades_atendidas/{cidadeId} {
+      allow get: if isValidId(cidadeId);
+      allow list: if true;
+      allow create: if isAdmin() &&
+        isValidCidade(incoming(), cidadeId) &&
+        (
+          incoming().get('createdAt', null) == request.time ||
+          incoming().get('updatedAt', null) == request.time
+        );
+      allow update: if isAdmin() &&
+        isValidCidade(incoming(), cidadeId) &&
+        incoming().updatedAt == request.time &&
+        (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['id', 'nome', 'uf', 'ativa', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(cidadeId);
+    }
+
+    // Public fast-delivery directory: clients listen for Entrega Turbo (20 min) stores in real time.
+    // Writes are restricted to verified Master admins or the verified store owner.
+    match /entrega_turbo/{lojaId} {
+      allow get: if isValidId(lojaId);
+      allow list: if true;
+      allow create: if (isAdmin() || isOwnStore(lojaId)) && isValidEntregaTurbo(incoming(), lojaId);
+      allow update: if (isAdmin() || isOwnStore(lojaId)) &&
+        isValidEntregaTurbo(incoming(), lojaId) &&
+        incoming().lojaId == existing().lojaId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['ativo', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(lojaId);
+    }
+  }
+}

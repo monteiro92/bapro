@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Saborô. - Delivery de Comida</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        /* =========================================================
+           1. RESET E LAYOUT MOBILE-FIRST RESPONSIVO
+        ========================================================== */
+        *, *::before, *::after {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #E5E7EB;
+            color: #111827;
+            user-select: none;
+        }
+
+        #app-shell {
+            position: relative;
+            width: 100%;
+            max-width: 480px;
+            height: 100dvh;
+            margin: 0 auto;
+            background-color: #F8F9FA;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.14);
+        }
+
+        #main-scroll-area {
+            flex: 1;
+            overflow-y: auto;
+            padding-bottom: 124px;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* =========================================================
+           2. BARRA INFERIOR FIXA E BOTÃO CENTRAL ELEVADO 'CUPONS'
+        ========================================================== */
+        #bottom-nav-bar {
+            position: fixed;
+            bottom: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 100%;
+            max-width: 480px;
+            z-index: 40;
+            background-color: #FFFFFF;
+            border-top: 1px solid #F1F5F9;
+            box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.07);
+            padding-bottom: env(safe-area-inset-bottom, 6px);
+        }
+
+        @keyframes breathingGlow {
+            0%, 100% {
+                box-shadow: 0 8px 22px rgba(249, 115, 22, 0.48), 0 0 0 0 rgba(220, 38, 38, 0.4);
+            }
+            50% {
+                box-shadow: 0 12px 28px rgba(220, 38, 38, 0.65), 0 0 18px 5px rgba(249, 115, 22, 0.35);
+            }
+        }
+
+        @keyframes pulseRing {
+            0% {
+                transform: scale(0.95);
+                opacity: 0.8;
+            }
+            75% {
+                transform: scale(1.42);
+                opacity: 0;
+            }
+            100% {
+                transform: scale(1.42);
+                opacity: 0;
+            }
+        }
+
+        @keyframes shimmerSweep {
+            0%, 58% {
+                transform: translateX(-165%) rotate(25deg);
+            }
+            100% {
+                transform: translateX(265%) rotate(25deg);
+            }
+        }
+
+        @keyframes elasticBounce {
+            0% { transform: scale(1); }
+            25% { transform: scale(0.8); }
+            55% { transform: scale(1.2); }
+            78% { transform: scale(0.94); }
+            100% { transform: scale(1); }
+        }
+
+        @keyframes radialWave {
+            0% {
+                transform: scale(0.85);
+                opacity: 0.94;
+            }
+            100% {
+                transform: scale(2.6);
+                opacity: 0;
+            }
+        }
+
+        @keyframes confettiFly {
+            0% {
+                transform: translate(0, 0) scale(1) rotate(0deg);
+                opacity: 1;
+            }
+            100% {
+                transform: translate(var(--tx), var(--ty)) scale(0.32) rotate(var(--rot));
+                opacity: 0;
+            }
+        }
+
+        .center-coupon-btn {
+            width: 62px;
+            height: 62px;
+            margin-top: -26px;
+            border: 4px solid #FFFFFF;
+            background: linear-gradient(135deg, #F97316 0%, #DC2626 100%);
+            animation: breathingGlow 2.8s infinite ease-in-out;
+        }
+
+        .center-coupon-ring {
+            animation: pulseRing 2.8s infinite cubic-bezier(0.24, 0, 0.38, 1);
+        }
+
+        .center-coupon-shimmer {
+            position: absolute;
+            top: -20%;
+            left: 0;
+            width: 45%;
+            height: 140%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.58), transparent);
+            animation: shimmerSweep 3.4s infinite ease-in-out;
+            pointer-events: none;
+        }
+
+        .animate-elastic {
+            animation: elasticBounce 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        .radial-wave-burst {
+            position: fixed;
+            border-radius: 9999px;
+            border: 3px solid #F97316;
+            background: radial-gradient(circle, rgba(249, 115, 22, 0.38) 0%, transparent 70%);
+            pointer-events: none;
+            z-index: 9999;
+            animation: radialWave 0.65s ease-out forwards;
+        }
+
+        .confetti-particle {
+            position: fixed;
+            pointer-events: none;
+            z-index: 9999;
+            border-radius: 3px;
+            animation: confettiFly 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* =========================================================
+           3. ANIMAÇÕES DO POP-UP MODAL CENTRAL DE CUPONS
+        ========================================================== */
+        @keyframes backdropFadeIn {
+            from { opacity: 0; backdrop-filter: blur(0px); }
+            to { opacity: 1; backdrop-filter: blur(3px); }
+        }
+
+        @keyframes backdropFadeOut {
+            from { opacity: 1; backdrop-filter: blur(3px); }
+            to { opacity: 0; backdrop-filter: blur(0px); }
+        }
+
+        @keyframes popupSpringIn {
+            0% { opacity: 0; transform: scale(0.74) translateY(30px); }
+            65% { opacity: 1; transform: scale(1.03) translateY(-3px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        @keyframes popupSpringOut {
+            0% { opacity: 1; transform: scale(1) translateY(0); }
+            100% { opacity: 0; transform: scale(0.84) translateY(18px); }
+        }
+
+        @keyframes ticketIconBounceWiggle {
+            0% { opacity: 0; transform: rotate(-28deg) scale(0.4); }
+            55% { opacity: 1; transform: rotate(-7deg) scale(1.12); }
+            78% { transform: rotate(-15deg) scale(0.96); }
+            100% { opacity: 1; transform: rotate(-12deg) scale(1); }
+        }
+
+        @keyframes ticketIdleFloat {
+            0%, 100% { transform: rotate(-12deg) translateY(0px); }
+            50% { transform: rotate(-9deg) translateY(-3px); }
+        }
+
+        @keyframes sparkPulseGlow {
+            0%, 100% {
+                filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.35));
+                opacity: 0.88;
+            }
+            50% {
+                filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.95));
+                opacity: 1;
+            }
+        }
+
+        @keyframes ticketShinePass {
+            0%, 45% { transform: translateX(-150%) skewX(-22deg); }
+            100% { transform: translateX(260%) skewX(-22deg); }
+        }
+
+        .popup-backdrop-opening { animation: backdropFadeIn 0.28s ease-out forwards; }
+        .popup-backdrop-closing { animation: backdropFadeOut 0.22s ease-in forwards; }
+        .popup-card-opening { animation: popupSpringIn 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+        .popup-card-closing { animation: popupSpringOut 0.22s cubic-bezier(0.4, 0, 1, 1) forwards; }
+
+        .popup-ticket-badge-anim {
+            animation:
+                ticketIconBounceWiggle 0.58s cubic-bezier(0.34, 1.56, 0.64, 1) 0.08s both,
+                ticketIdleFloat 3.2s ease-in-out 0.7s infinite;
+        }
+
+        .spark-ray-1 { transform: rotate(-42deg); animation: sparkPulseGlow 1.9s ease-in-out 0.3s infinite; }
+        .spark-ray-2 { transform: rotate(-12deg); animation: sparkPulseGlow 1.9s ease-in-out 0.6s infinite; }
+        .spark-ray-3 { transform: rotate(8deg); animation: sparkPulseGlow 1.9s ease-in-out 0.9s infinite; }
+
+        .ticket-shine-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 38%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.26), transparent);
+            animation: ticketShinePass 3.4s infinite ease-in-out;
+            pointer-events: none;
+        }
+
+        .cta-btn-shimmer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 34%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
+            animation: shimmerSweep 3.2s infinite ease-in-out;
+            pointer-events: none;
+        }
+
+        .ticket-dots-line {
+            background-image: radial-gradient(circle, #FFFFFF 3.4px, transparent 3.8px);
+            background-size: 10px 12px;
+            background-repeat: repeat-y;
+            background-position: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="app-shell">
+        <!-- Toast Flutuante Silencioso -->
+        <div id="toast-banner" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[90%] max-w-[420px] bg-gray-900/95 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center justify-between gap-3 text-sm font-medium transition-all duration-200">
+            <div class="flex items-center gap-2.5">
+                <span class="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-bold">✓</span>
+                <span id="toast-message">Ação realizada com sucesso!</span>
+            </div>
+        </div>
+
+        <!-- ÁREA PRINCIPAL ROLÁVEL -->
+        <main id="main-scroll-area" class="no-scrollbar">
+            
+            <!-- =========================================================
+                 TELA 1: INÍCIO (HOME) - ABRE LIMPA POR PADRÃO
+            ========================================================== -->
+            <section id="view-inicio" class="block">
+                <!-- Cabeçalho Superior Limpo -->
+                <header class="px-4 pt-3 pb-2 flex items-center justify-between gap-2 bg-[#F8F9FA] sticky top-0 z-20">
+                    <!-- Logo Saborô. (#D92027) com sorriso amarelo (#F59E0B) -->
+                    <button onclick="navigateTo('inicio')" class="relative flex flex-col items-start text-left focus:outline-none shrink-0">
+                        <span class="text-[28px] font-black tracking-tight leading-none text-[#D92027]">Saborô<span class="text-[#D92027]">.</span></span>
+                        <svg class="w-24 h-2.5 -mt-0.5 ml-1" viewBox="0 0 110 12" fill="none">
+                            <path d="M4 4.5C34 10.5 74 10.5 106 4.5" stroke="#F59E0B" stroke-width="4.2" stroke-linecap="round"/>
+                        </svg>
+                    </button>
+
+                    <!-- Seletor de Bairro Interativo (Balsas / Riachão - MA) -->
+                    <button onclick="openNeighborhoodModal()" class="flex-1 max-w-[172px] bg-[#EAECEF] hover:bg-gray-200/80 active:scale-95 transition px-3 py-2 rounded-full flex items-center justify-center gap-1.5 text-xs font-semibold text-gray-800 shadow-inner">
+                        <svg class="w-3.5 h-3.5 text-gray-900 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 010-5 2.5 2.5 0 010 5z"/>
+                        </svg>
+                        <span id="selected-neighborhood-label" class="truncate">Selecionar bairro</span>
+                        <svg class="w-3.5 h-3.5 text-gray-600 shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/>
+                        </svg>
+                    </button>
+
+                    <!-- Sino de Notificações com Badge '2' e Avatar Circular 'K' -->
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button onclick="showNotificationsToast()" class="relative p-1.5 rounded-full hover:bg-gray-200/70 active:scale-90 transition" aria-label="Notificações">
+                            <svg class="w-6 h-6 text-gray-900" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"/>
+                            </svg>
+                            <span id="notif-badge" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-[#D92027] text-white text-[10px] font-extrabold flex items-center justify-center shadow">2</span>
+                        </button>
+
+                        <button onclick="navigateTo('perfil')" class="w-9 h-9 rounded-full bg-[#D92027] text-white font-bold text-sm flex items-center justify-center shadow-sm active:scale-90 transition">
+                            K
+                        </button>
+                    </div>
+                </header>
+
+                <!-- Banner de Cupom Ativo na Home -->
+                <div id="active-coupon-home-banner" class="hidden mx-4 mt-2 mb-1 bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-3.5 py-2.5 rounded-2xl shadow-md flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="w-7 h-7 rounded-xl bg-white/20 flex items-center justify-center text-sm font-black shrink-0">🎟️</span>
+                        <div class="truncate">
+                            <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-100 leading-tight">Cupom Ativo no App</p>
+                            <p id="active-coupon-home-text" class="text-xs font-extrabold truncate">Brasa &amp; Pão Balsas • 60% OFF</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="navigateTo('cupons')" class="px-2.5 py-1 rounded-xl bg-white text-emerald-700 text-[11px] font-extrabold active:scale-95 transition">Ver</button>
+                        <button onclick="deactivateCurrentCoupon()" class="px-2 py-1 rounded-xl bg-black/20 hover:bg-black/30 text-white text-[11px] font-bold active:scale-95 transition">Sair</button>
+                    </div>
+                </div>
+
+                <!-- Barra de Pesquisa em Tempo Real -->
+                <div class="px-4 mt-2">
+                    <div class="relative flex items-center bg-[#EAECEF] rounded-full px-4 py-3 shadow-inner focus-within:ring-2 focus-within:ring-[#D92027]/30 transition">
+                        <svg class="w-5 h-5 text-gray-700 mr-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <circle cx="11" cy="11" r="7"/>
+                            <path stroke-linecap="round" d="M20 20l-3.5-3.5"/>
+                        </svg>
+                        <input id="home-search-input" type="text" oninput="handleHomeSearch(this.value)" placeholder="Qual comida ou restaurante você procura?" class="w-full bg-transparent text-sm text-gray-800 placeholder-gray-500 focus:outline-none font-medium">
+                        <button id="home-search-clear" onclick="clearHomeSearch()" class="hidden text-xs font-bold text-gray-500 hover:text-gray-800 px-1.5">✕</button>
+                    </div>
+                </div>
+
+                <!-- 5 Categorias Grandes dentro de Círculos Suaves de 62px -->
+                <div class="px-4 mt-4">
+                    <div id="categories-row" class="flex items-start justify-between gap-1.5">
+                        <!-- Lanches -->
+                        <button onclick="selectCategory('Lanches')" data-cat="Lanches" class="cat-btn flex flex-col items-center gap-1.5 group focus:outline-none">
+                            <div class="cat-circle w-[62px] h-[62px] rounded-full bg-[#EFECE6] border-2 border-transparent flex items-center justify-center transition-all duration-200 group-active:scale-90 shadow-sm">
+                                <span class="text-[36px] leading-none">🍔</span>
+                            </div>
+                            <span class="cat-label text-xs font-semibold text-gray-800">Lanches</span>
+                        </button>
+
+                        <!-- Pizzas -->
+                        <button onclick="selectCategory('Pizzas')" data-cat="Pizzas" class="cat-btn flex flex-col items-center gap-1.5 group focus:outline-none">
+                            <div class="cat-circle w-[62px] h-[62px] rounded-full bg-[#EFECE6] border-2 border-transparent flex items-center justify-center transition-all duration-200 group-active:scale-90 shadow-sm">
+                                <span class="text-[36px] leading-none">🍕</span>
+                            </div>
+                            <span class="cat-label text-xs font-semibold text-gray-800">Pizzas</span>
+                        </button>
+
+                        <!-- Restaurantes -->
+                        <button onclick="selectCategory('Restaurantes')" data-cat="Restaurantes" class="cat-btn flex flex-col items-center gap-1.5 group focus:outline-none">
+                            <div class="cat-circle w-[62px] h-[62px] rounded-full bg-[#E5EAE7] border-2 border-transparent flex items-center justify-center transition-all duration-200 group-active:scale-90 shadow-sm">
+                                <span class="text-[35px] leading-none">🍴</span>
+                            </div>
+                            <span class="cat-label text-xs font-semibold text-gray-800">Restaurantes</span>
+                        </button>
+
+                        <!-- Bebidas -->
+                        <button onclick="selectCategory('Bebidas')" data-cat="Bebidas" class="cat-btn flex flex-col items-center gap-1.5 group focus:outline-none">
+                            <div class="cat-circle w-[62px] h-[62px] rounded-full bg-[#EFE9E9] border-2 border-transparent flex items-center justify-center transition-all duration-200 group-active:scale-90 shadow-sm">
+                                <span class="text-[36px] leading-none">🥤</span>
+                            </div>
+                            <span class="cat-label text-xs font-semibold text-gray-800">Bebidas</span>
+                        </button>
+
+                        <!-- Todos (Ativo por padrão em #D92027) -->
+                        <button onclick="selectCategory('Todos')" data-cat="Todos" class="cat-btn flex flex-col items-center gap-1.5 group focus:outline-none">
+                            <div class="cat-circle w-[62px] h-[62px] rounded-full bg-[#F5E8E8] border-2 border-[#D92027] flex items-center justify-center transition-all duration-200 group-active:scale-90 shadow-sm">
+                                <span class="text-[36px] leading-none">🏪</span>
+                            </div>
+                            <span class="cat-label text-xs font-bold text-[#D92027]">Todos</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Carrossel Promocional de 3 Banners com 3 Indicadores ••• -->
+                <div class="px-4 mt-5">
+                    <div id="promo-banner-wrapper" class="relative overflow-hidden rounded-3xl shadow-md bg-white">
+                        <div id="promo-banner-track" class="flex transition-transform duration-500 ease-out">
+                            <!-- Banner 1 -->
+                            <div onclick="openRestaurantMenu('acai-vale')" class="w-full shrink-0 bg-gradient-to-r from-[#D92027] via-[#E11D2A] to-[#F97316] p-5 text-white flex items-center justify-between cursor-pointer">
+                                <div class="max-w-[66%]">
+                                    <span class="inline-block bg-yellow-400 text-gray-950 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-1.5">Entrega Rápida</span>
+                                    <h3 class="text-lg font-black leading-tight">Frete Grátis em Balsas e Riachão</h3>
+                                    <p class="text-xs text-white/90 mt-1 font-medium">Peça agora nos parceiros selecionados</p>
+                                </div>
+                                <div class="text-5xl drop-shadow-md transform -rotate-6">🛵</div>
+                            </div>
+
+                            <!-- Banner 2 -->
+                            <div onclick="openRestaurantMenu('brasa')" class="w-full shrink-0 bg-gradient-to-r from-[#18181B] via-[#27272A] to-[#991B1B] p-5 text-white flex items-center justify-between cursor-pointer">
+                                <div class="max-w-[66%]">
+                                    <span class="inline-block bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-1.5">Oferta Relâmpago</span>
+                                    <h3 class="text-lg font-black leading-tight">Combo Smash Duplo na Brasa</h3>
+                                    <p class="text-xs text-amber-300 mt-1 font-bold">2 Burgers + Batata + Refri por R$ 34,90</p>
+                                </div>
+                                <div class="text-5xl drop-shadow-md transform rotate-6">🍔</div>
+                            </div>
+
+                            <!-- Banner 3 -->
+                            <div onclick="openRestaurantMenu('top-sabor')" class="w-full shrink-0 bg-gradient-to-r from-[#7F1D1D] via-[#B91C1C] to-[#D97706] p-5 text-white flex items-center justify-between cursor-pointer">
+                                <div class="max-w-[66%]">
+                                    <span class="inline-block bg-white text-[#B91C1C] text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-1.5">Especial da Noite</span>
+                                    <h3 class="text-lg font-black leading-tight">Noite da Pizza Top Sabor 30% OFF</h3>
+                                    <p class="text-xs text-white/90 mt-1 font-medium">Massa artesanal assada no forno a lenha</p>
+                                </div>
+                                <div class="text-5xl drop-shadow-md transform -rotate-6">🍕</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3 Indicadores ••• -->
+                    <div class="flex items-center justify-center gap-2 mt-2.5">
+                        <button onclick="goToBanner(0)" aria-label="Banner 1" class="banner-dot w-5 h-2 rounded-full bg-[#D92027] transition-all duration-300"></button>
+                        <button onclick="goToBanner(1)" aria-label="Banner 2" class="banner-dot w-2 h-2 rounded-full bg-gray-300 transition-all duration-300"></button>
+                        <button onclick="goToBanner(2)" aria-label="Banner 3" class="banner-dot w-2 h-2 rounded-full bg-gray-300 transition-all duration-300"></button>
+                    </div>
+                </div>
+
+                <!-- Seção: Restaurantes em destaque -->
+                <div class="px-4 mt-5">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-[19px] font-extrabold text-gray-950 tracking-tight">Restaurantes em destaque</h2>
+                        <button onclick="selectCategory('Todos')" class="text-xs font-bold text-[#D92027] hover:underline flex items-center gap-1">
+                            <span>Ver todos</span>
+                            <span>-&gt;</span>
+                        </button>
+                    </div>
+
+                    <!-- Grid 2 Colunas com Ilustrações Vetoriais Realistas -->
+                    <div id="featured-restaurants-grid" class="grid grid-cols-2 gap-3">
+                        <!-- Renderizado via JS -->
+                    </div>
+                </div>
+            </section>
+
+            <!-- =========================================================
+                 TELA 2: BUSCAR
+            ========================================================== -->
+            <section id="view-buscar" class="hidden px-4 pt-4">
+                <h1 class="text-2xl font-black text-gray-950 mb-3">Buscar no Saborô.</h1>
+
+                <div class="relative flex items-center bg-[#EAECEF] rounded-full px-4 py-3 mb-4">
+                    <svg class="w-5 h-5 text-gray-700 mr-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <circle cx="11" cy="11" r="7"/>
+                        <path stroke-linecap="round" d="M20 20l-3.5-3.5"/>
+                    </svg>
+                    <input id="tab-search-input" type="text" oninput="renderSearchTabResults(this.value)" placeholder="Digite prato, pizza, lanche ou loja..." class="w-full bg-transparent text-sm text-gray-800 placeholder-gray-500 focus:outline-none font-medium">
+                </div>
+
+                <div class="flex flex-wrap gap-2 mb-5">
+                    <button onclick="quickSearchTag('Hambúrguer')" class="px-3.5 py-1.5 rounded-full bg-white border border-gray-200 text-xs font-bold text-gray-700 hover:border-[#D92027] hover:text-[#D92027] transition">🍔 Hambúrguer</button>
+                    <button onclick="quickSearchTag('Pizza')" class="px-3.5 py-1.5 rounded-full bg-white border border-gray-200 text-xs font-bold text-gray-700 hover:border-[#D92027] hover:text-[#D92027] transition">🍕 Pizza</button>
+                    <button onclick="quickSearchTag('Açaí')" class="px-3.5 py-1.5 rounded-full bg-white border border-gray-200 text-xs font-bold text-gray-700 hover:border-[#D92027] hover:text-[#D92027] transition">🥤 Açaí</button>
+                    <button onclick="quickSearchTag('Grátis')" class="px-3.5 py-1.5 rounded-full bg-white border border-gray-200 text-xs font-bold text-gray-700 hover:border-[#D92027] hover:text-[#D92027] transition">🛵 Entrega Grátis</button>
+                </div>
+
+                <div id="search-tab-results" class="space-y-3">
+                    <!-- Renderizado via JS -->
+                </div>
+            </section>
+
+            <!-- =========================================================
+                 TELA 3: CUPONS ATIVOS
+            ========================================================== -->
+            <section id="view-cupons" class="hidden px-4 pt-4">
+                <div class="flex items-center justify-between mb-1">
+                    <h1 class="text-2xl font-black text-gray-950">Cupons Ativos</h1>
+                    <span class="px-3 py-1 rounded-full bg-red-50 text-[#D92027] text-xs font-extrabold">3 disponíveis</span>
+                </div>
+                <p class="text-xs text-gray-500 font-medium mb-4">Ative um cupom abaixo para aplicar o desconto automaticamente na sua sacola</p>
+
+                <div id="full-coupons-list" class="space-y-3.5">
+                    <!-- Renderizado via JS -->
+                </div>
+            </section>
+
+            <!-- =========================================================
+                 TELA 4: PEDIDOS (PEDIDOS EM ANDAMENTO + ATALHO SACOLA)
+            ========================================================== -->
+            <section id="view-pedidos" class="hidden px-4 pt-4">
+                <div class="flex items-center justify-between mb-1">
+                    <h1 class="text-2xl font-black text-gray-950">Meus Pedidos</h1>
+                    <button onclick="openCheckoutScreen()" class="px-3.5 py-1.5 rounded-full bg-[#D92027] text-white text-xs font-extrabold shadow-sm active:scale-95 transition">
+                        🛍️ Abrir Sacola (<span id="pedidos-header-cart-qty">0</span>)
+                    </button>
+                </div>
+                <p class="text-xs text-gray-500 font-medium mb-4">Acompanhe seus pedidos enviados pelo WhatsApp em tempo real</p>
+
+                <div id="active-orders-list" class="space-y-3">
+                    <!-- Renderizado via JS -->
+                </div>
+            </section>
+
+            <!-- =========================================================
+                 TELA 5: PERFIL
+            ========================================================== -->
+            <section id="view-perfil" class="hidden px-4 pt-4">
+                <div class="bg-white rounded-3xl p-5 shadow-sm border border-gray-100 flex items-center gap-4">
+                    <div class="w-16 h-16 rounded-full bg-[#D92027] text-white text-2xl font-black flex items-center justify-center shadow">
+                        K
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-black text-gray-900">Kacio Monteiro</h2>
+                        <p class="text-xs text-gray-500 font-medium">Balsas &amp; Riachão • Maranhão</p>
+                        <span class="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold">Cliente Saborô VIP</span>
+                    </div>
+                </div>
+
+                <div class="mt-4 bg-white rounded-3xl overflow-hidden shadow-sm border border-gray-100 divide-y divide-gray-100">
+                    <button onclick="openNeighborhoodModal()" class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-gray-50 transition">
+                        <div class="flex items-center gap-3">
+                            <span class="text-lg">📍</span>
+                            <div>
+                                <p class="text-sm font-bold text-gray-900">Endereços de entrega</p>
+                                <p class="text-xs text-gray-500">Balsas - MA e Riachão - MA</p>
+                            </div>
+                        </div>
+                        <span class="text-gray-400 font-bold">&gt;</span>
+                    </button>
+
+                    <button onclick="openCouponsPopup()" class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-gray-50 transition">
+                        <div class="flex items-center gap-3">
+                            <span class="text-lg">🎟️</span>
+                            <div>
+                                <p class="text-sm font-bold text-gray-900">Abrir Pop-up de Cupons</p>
+                                <p class="text-xs text-gray-500">Visualizar promoções relâmpago</p>
+                            </div>
+                        </div>
+                        <span class="text-gray-400 font-bold">&gt;</span>
+                    </button>
+
+                    <button onclick="navigateTo('pedidos')" class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-gray-50 transition">
+                        <div class="flex items-center gap-3">
+                            <span class="text-lg">🧾</span>
+                            <div>
+                                <p class="text-sm font-bold text-gray-900">Histórico de pedidos</p>
+                                <p class="text-xs text-gray-500">Pedidos enviados pelo WhatsApp</p>
+                            </div>
+                        </div>
+                        <span class="text-gray-400 font-bold">&gt;</span>
+                    </button>
+                </div>
+            </section>
+        </main>
+
+        <!-- BOTÃO FLUTUANTE 'VER SACOLA & COMPRAR' ACIMA DA BARRA INFERIOR -->
+        <div id="floating-cart-pill" class="hidden fixed bottom-[88px] left-1/2 -translate-x-1/2 w-full max-w-[480px] px-4 z-35 pointer-events-none">
+            <button onclick="openCheckoutScreen()" class="pointer-events-auto w-full py-3.5 px-4 rounded-2xl bg-[#111827] hover:bg-gray-900 text-white shadow-xl border border-white/10 flex items-center justify-between active:scale-[0.98] transition">
+                <div class="flex items-center gap-2.5">
+                    <span id="floating-cart-badge" class="w-6 h-6 rounded-full bg-[#D92027] text-white text-xs font-black flex items-center justify-center">1</span>
+                    <span class="text-xs font-extrabold">Ver Sacola &amp; Comprar</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span id="floating-cart-total" class="text-xs font-black text-emerald-400">R$ 0,00</span>
+                    <span class="text-xs font-bold text-gray-400">&gt;</span>
+                </div>
+            </button>
+        </div>
+
+        <!-- =========================================================
+             BARRA DE NAVEGAÇÃO INFERIOR SEMPRE FIXA E VISÍVEL NA BASE
+        ========================================================== -->
+        <nav id="bottom-nav-bar" aria-label="Navegação principal">
+            <div class="grid grid-cols-5 items-end pt-2 pb-1.5 px-1">
+                <!-- 1. Início -->
+                <button onclick="navigateTo('inicio')" data-tab="inicio" class="nav-tab-btn flex flex-col items-center justify-center gap-1 text-[#D92027] focus:outline-none py-1">
+                    <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z"/>
+                    </svg>
+                    <span class="text-[11px] font-extrabold">Início</span>
+                </button>
+
+                <!-- 2. Buscar -->
+                <button onclick="navigateTo('buscar')" data-tab="buscar" class="nav-tab-btn flex flex-col items-center justify-center gap-1 text-gray-600 focus:outline-none py-1">
+                    <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                        <circle cx="11" cy="11" r="7"/>
+                        <path stroke-linecap="round" d="M20 20l-3.5-3.5"/>
+                    </svg>
+                    <span class="text-[11px] font-bold">Buscar</span>
+                </button>
+
+                <!-- 3. Botão Central Circular Elevado Flutuante 'Cupons' (62px x 62px) -->
+                <div class="flex flex-col items-center justify-end relative">
+                    <div class="relative flex items-center justify-center">
+                        <span class="center-coupon-ring absolute inset-0 rounded-full bg-orange-500/40 pointer-events-none" style="margin-top: -26px;"></span>
+                        <button id="center-coupons-button" onclick="handleCenterCouponsClick(event)" aria-label="Abrir Cupons" class="center-coupon-btn relative overflow-hidden rounded-full flex items-center justify-center text-white focus:outline-none">
+                            <span class="center-coupon-shimmer"></span>
+                            <!-- Ícone Ticket Branco Centralizado -->
+                            <svg class="w-7 h-7 relative z-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z"/>
+                            </svg>
+                        </button>
+                        <span id="center-coupon-active-badge" class="hidden absolute -top-7 -right-1.5 bg-emerald-500 text-white text-[9px] font-black px-1.5 py-0.5 rounded-full border-2 border-white shadow">ON</span>
+                    </div>
+                    <span class="text-[11px] font-extrabold text-[#D97706] mt-1">Cupons</span>
+                </div>
+
+                <!-- 4. Pedidos (Com Badge Circular Vermelho/Laranja '1') -->
+                <button onclick="navigateTo('pedidos')" data-tab="pedidos" class="nav-tab-btn relative flex flex-col items-center justify-center gap-1 text-gray-600 focus:outline-none py-1">
+                    <div class="relative">
+                        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/>
+                        </svg>
+                        <span id="orders-nav-badge" class="absolute -top-1.5 -right-2 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-[#F97316] to-[#D92027] text-white text-[10px] font-black flex items-center justify-center shadow">1</span>
+                    </div>
+                    <span class="text-[11px] font-bold">Pedidos</span>
+                </button>
+
+                <!-- 5. Perfil -->
+                <button onclick="navigateTo('perfil')" data-tab="perfil" class="nav-tab-btn flex flex-col items-center justify-center gap-1 text-gray-600 focus:outline-none py-1">
+                    <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/>
+                    </svg>
+                    <span class="text-[11px] font-bold">Perfil</span>
+                </button>
+            </div>
+        </nav>
+
+        <!-- =========================================================
+             POP-UP MODAL CENTRAL DE CUPONS (SEM BOTÃO 'X', FECHA AO TOCAR FORA)
+        ========================================================== -->
+        <div id="coupons-popup-backdrop" onclick="handleBackdropClose(event)" class="hidden fixed inset-0 z-50 bg-black/60 flex flex-col items-center justify-center px-5">
+            <div id="coupons-popup-card" onclick="event.stopPropagation()" class="w-full max-w-[390px] bg-white rounded-[30px] p-5 shadow-2xl relative overflow-hidden">
+                
+                <!-- Cabeçalho do Pop-up com Ticket Inclinado % e 3 Raios Amarelos -->
+                <div class="flex items-center gap-3.5 mb-4">
+                    <div class="relative shrink-0">
+                        <div id="popup-ticket-icon" class="popup-ticket-badge-anim w-20 h-14 rounded-2xl bg-[#D92027] text-white flex items-center justify-center shadow-lg relative">
+                            <span class="absolute -left-2 w-4 h-4 rounded-full bg-white"></span>
+                            <span class="absolute -right-2 w-4 h-4 rounded-full bg-white"></span>
+                            <span class="text-3xl font-black">%</span>
+                        </div>
+                        <span class="spark-ray-1 absolute -top-2 -right-3 w-3.5 h-1.5 rounded-full bg-[#F59E0B]"></span>
+                        <span class="spark-ray-2 absolute top-3 -right-4 w-4 h-1.5 rounded-full bg-[#F59E0B]"></span>
+                        <span class="spark-ray-3 absolute bottom-0 -right-3 w-3.5 h-1.5 rounded-full bg-[#F59E0B]"></span>
+                    </div>
+
+                    <div>
+                        <h2 class="text-[26px] font-black text-[#D92027] leading-none tracking-tight">Cupons</h2>
+                        <p class="text-xs font-semibold text-gray-700 mt-1 leading-snug">Descontos imperdíveis<br>para você!</p>
+                    </div>
+                </div>
+
+                <!-- Carrossel Horizontal Deslizável de 3 Cupons Serrilhados -->
+                <div id="popup-coupons-carousel" onscroll="syncPopupCarouselDots()" class="flex overflow-x-auto snap-x snap-mandatory no-scrollbar rounded-2xl">
+                    <!-- Slide 1: Brasa & Pão Balsas -->
+                    <div onclick="activateCouponFromPopup('brasa60', event)" class="w-full shrink-0 snap-center cursor-pointer active:scale-[0.98] transition">
+                        <div class="h-28 rounded-2xl overflow-hidden flex shadow-md relative">
+                            <span class="ticket-shine-overlay"></span>
+                            <div class="w-[48%] bg-[#141414] text-white p-3 flex flex-col items-center justify-center text-center">
+                                <span class="text-2xl mb-0.5">🔥</span>
+                                <p class="text-base font-black leading-none">Brasa<span class="text-orange-400">&amp;Pão</span></p>
+                                <p class="text-[11px] text-gray-300 font-semibold mt-1">Balsas</p>
+                            </div>
+                            <div class="w-[10px] bg-[#D92027] ticket-dots-line"></div>
+                            <div class="flex-1 bg-[#D92027] text-white p-3 flex flex-col items-center justify-center text-center">
+                                <p class="text-[28px] font-black leading-none">60% <span class="text-base">OFF</span></p>
+                                <span class="mt-2 bg-[#FACC15] text-gray-950 text-[10px] font-black px-2.5 py-1 rounded-full">em todo o cardápio</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Slide 2: Pizzaria Top Sabor -->
+                    <div onclick="activateCouponFromPopup('pizza30', event)" class="w-full shrink-0 snap-center cursor-pointer active:scale-[0.98] transition">
+                        <div class="h-28 rounded-2xl overflow-hidden flex shadow-md relative">
+                            <span class="ticket-shine-overlay"></span>
+                            <div class="w-[48%] bg-[#1E293B] text-white p-3 flex flex-col items-center justify-center text-center">
+                                <span class="text-2xl mb-0.5">🍕</span>
+                                <p class="text-sm font-black leading-tight">Pizzaria<br><span class="text-amber-400">Top Sabor</span></p>
+                                <p class="text-[11px] text-gray-300 font-semibold mt-0.5">Balsas</p>
+                            </div>
+                            <div class="w-[10px] bg-[#D92027] ticket-dots-line"></div>
+                            <div class="flex-1 bg-[#D92027] text-white p-3 flex flex-col items-center justify-center text-center">
+                                <p class="text-[28px] font-black leading-none">30% <span class="text-base">OFF</span></p>
+                                <span class="mt-2 bg-[#FACC15] text-gray-950 text-[10px] font-black px-2.5 py-1 rounded-full">em pizzas grandes</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Slide 3: Saborô Express -->
+                    <div onclick="activateCouponFromPopup('saboro15', event)" class="w-full shrink-0 snap-center cursor-pointer active:scale-[0.98] transition">
+                        <div class="h-28 rounded-2xl overflow-hidden flex shadow-md relative">
+                            <span class="ticket-shine-overlay"></span>
+                            <div class="w-[48%] bg-[#450A0A] text-white p-3 flex flex-col items-center justify-center text-center">
+                                <span class="text-2xl mb-0.5">🛍️</span>
+                                <p class="text-sm font-black leading-tight">Saborô<br><span class="text-amber-400">Express</span></p>
+                                <p class="text-[11px] text-gray-300 font-semibold mt-0.5">Todo o App</p>
+                            </div>
+                            <div class="w-[10px] bg-[#D92027] ticket-dots-line"></div>
+                            <div class="flex-1 bg-[#D92027] text-white p-3 flex flex-col items-center justify-center text-center">
+                                <p class="text-[26px] font-black leading-none">R$ 15 <span class="text-base">OFF</span></p>
+                                <span class="mt-2 bg-[#FACC15] text-gray-950 text-[10px] font-black px-2.5 py-1 rounded-full">acima de R$ 40</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3 Indicadores ••• -->
+                <div class="flex items-center justify-center gap-2 my-3.5">
+                    <button onclick="scrollPopupCouponTo(0)" aria-label="Cupom 1" class="popup-dot w-5 h-2.5 rounded-full bg-[#D92027] transition-all"></button>
+                    <button onclick="scrollPopupCouponTo(1)" aria-label="Cupom 2" class="popup-dot w-2.5 h-2.5 rounded-full bg-gray-300 transition-all"></button>
+                    <button onclick="scrollPopupCouponTo(2)" aria-label="Cupom 3" class="popup-dot w-2.5 h-2.5 rounded-full bg-gray-300 transition-all"></button>
+                </div>
+
+                <!-- Botão Vermelho Arredondado 'Ver todos os cupons >' -->
+                <button onclick="openAllCouponsFromPopup()" class="w-full py-3.5 px-5 rounded-full bg-[#D92027] hover:bg-[#B91C1C] active:scale-[0.98] transition text-white font-black text-sm shadow-lg relative overflow-hidden flex items-center justify-center gap-2">
+                    <span class="cta-btn-shimmer"></span>
+                    <span>Ver todos os cupons</span>
+                    <span class="text-base leading-none">&gt;</span>
+                </button>
+            </div>
+
+            <p class="text-white/85 text-[11px] font-semibold mt-3 pointer-events-none">Toque fora para fechar</p>
+        </div>
+
+        <!-- =========================================================
+             MODAL SELETOR DE BAIRROS (BALSAS E RIACHÃO - MA)
+        ========================================================== -->
+        <div id="neighborhood-modal" onclick="if(event.target === this) closeNeighborhoodModal()" class="hidden fixed inset-0 z-50 bg-black/55 flex items-end justify-center">
+            <div class="w-full max-w-[480px] bg-white rounded-t-3xl p-5 shadow-2xl">
+                <div class="w-10 h-1.5 bg-gray-300 rounded-full mx-auto mb-4"></div>
+                <h3 class="text-lg font-black text-gray-950 mb-1">Onde vamos entregar?</h3>
+                <p class="text-xs text-gray-500 mb-4">Selecione seu bairro em Balsas ou Riachão - MA</p>
+
+                <div class="space-y-2 max-h-64 overflow-y-auto no-scrollbar">
+                    <button onclick="selectNeighborhood('Centro, Balsas')" class="w-full p-3.5 rounded-2xl bg-gray-50 hover:bg-red-50 text-left flex items-center justify-between font-bold text-sm text-gray-900 transition">
+                        <span>📍 Centro, Balsas - MA</span>
+                        <span class="text-xs text-[#D92027]">Grátis</span>
+                    </button>
+                    <button onclick="selectNeighborhood('Trizidela, Balsas')" class="w-full p-3.5 rounded-2xl bg-gray-50 hover:bg-red-50 text-left flex items-center justify-between font-bold text-sm text-gray-900 transition">
+                        <span>📍 Trizidela, Balsas - MA</span>
+                        <span class="text-xs text-[#D92027]">Grátis</span>
+                    </button>
+                    <button onclick="selectNeighborhood('Potengi, Balsas')" class="w-full p-3.5 rounded-2xl bg-gray-50 hover:bg-red-50 text-left flex items-center justify-between font-bold text-sm text-gray-900 transition">
+                        <span>📍 Potengi, Balsas - MA</span>
+                        <span class="text-xs text-gray-500">R$ 3,00</span>
+                    </button>
+                    <button onclick="selectNeighborhood('Centro, Riachão')" class="w-full p-3.5 rounded-2xl bg-gray-50 hover:bg-red-50 text-left flex items-center justify-between font-bold text-sm text-gray-900 transition">
+                        <span>📍 Centro, Riachão - MA</span>
+                        <span class="text-xs text-[#D92027]">Grátis</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- =========================================================
+             MODAL CARDÁPIO RÁPIDO DO RESTAURANTE
+        ========================================================== -->
+        <div id="restaurant-menu-modal" onclick="if(event.target === this) closeRestaurantMenu()" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end justify-center">
+            <div class="w-full max-w-[480px] bg-white rounded-t-3xl p-5 shadow-2xl max-h-[85dvh] overflow-y-auto no-scrollbar">
+                <div class="w-10 h-1.5 bg-gray-300 rounded-full mx-auto mb-3"></div>
+                <div id="restaurant-menu-content">
+                    <!-- Preenchido via JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- =========================================================
+             TELA DEDICADA DE CHECKOUT: COMPRAR -> PAGAMENTO -> WHATSAPP
+        ========================================================== -->
+        <div id="checkout-screen-overlay" class="hidden fixed inset-0 mx-auto w-full max-w-[480px] bg-[#F8F9FA] z-50 flex flex-col overflow-hidden">
+            <!-- Cabeçalho Fixo do Checkout -->
+            <header class="bg-white px-4 py-3.5 border-b border-gray-200/80 flex items-center justify-between shrink-0">
+                <button onclick="closeCheckoutScreen()" class="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-800 flex items-center justify-center font-black text-sm active:scale-90 transition" aria-label="Voltar">
+                    &lt;
+                </button>
+                <div class="text-center">
+                    <h2 class="text-base font-black text-gray-950 leading-none">Finalizar Compra</h2>
+                    <p id="checkout-restaurant-subtitle" class="text-[11px] text-gray-500 font-semibold mt-0.5">Saborô. Delivery</p>
+                </div>
+                <button onclick="navigateTo('cupons'); closeCheckoutScreen();" class="px-2.5 py-1.5 rounded-full bg-red-50 text-[#D92027] text-[11px] font-extrabold active:scale-95 transition">
+                    🎟️ Cupom
+                </button>
+            </header>
+
+            <!-- Conteúdo Rolável do Checkout -->
+            <div class="flex-1 overflow-y-auto no-scrollbar px-4 pt-4 pb-32 space-y-4">
+                <!-- 1. Resumo da Sacola -->
+                <div class="bg-white rounded-3xl p-4 shadow-sm border border-gray-100">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-black text-gray-900 flex items-center gap-1.5">
+                            <span>🛍️</span>
+                            <span>Resumo da Sacola</span>
+                        </h3>
+                        <button onclick="closeCheckoutScreen()" class="text-xs font-extrabold text-[#D92027] hover:underline">+ Adicionar itens</button>
+                    </div>
+                    <div id="checkout-items-container" class="space-y-2.5"></div>
+                </div>
+
+                <!-- 2. Entrega e Dados do Cliente -->
+                <div class="bg-white rounded-3xl p-4 shadow-sm border border-gray-100">
+                    <h3 class="text-sm font-black text-gray-900 flex items-center gap-1.5 mb-3">
+                        <span>📍</span>
+                        <span>Entrega e Seus Dados</span>
+                    </h3>
+
+                    <div class="space-y-3">
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-[11px] font-bold text-gray-600 mb-1">Seu Nome *</label>
+                                <input id="checkout-name" type="text" oninput="updateLiveWhatsAppPreview()" value="Kacio Monteiro" placeholder="Ex: Maria Silva" class="w-full px-3.5 py-2.5 rounded-2xl bg-gray-50 border border-gray-200 text-xs font-semibold text-gray-900 focus:outline-none focus:border-[#D92027]">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-gray-600 mb-1">WhatsApp *</label>
+                                <input id="checkout-phone" type="tel" maxlength="15" oninput="maskPhoneInput(this); updateLiveWhatsAppPreview();" value="(99) 99999-9999" placeholder="(99) 99999-9999" class="w-full px-3.5 py-2.5 rounded-2xl bg-gray-50 border border-gray-200 text-xs font-semibold text-gray-900 focus:outline-none focus:border-[#D92027]">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] font-bold text-gray-600 mb-1">Bairro / Cidade</label>
+                            <button type="button" onclick="openNeighborhoodModal()" class="w-full px-3.5 py-2.5 rounded-2xl bg-gray-50 border border-gray-200 text-xs font-bold text-gray-800 flex items-center justify-between">
+                                <span id="checkout-neighborhood-display">Centro, Balsas</span>
+                                <span class="text-[#D92027] text-[11px] font-extrabold">Alterar bairro</span>
+                            </button>
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] font-bold text-gray-600 mb-1">Endereço Completo e Referência *</label>
+                            <input id="checkout-address" type="text" oninput="updateLiveWhatsAppPreview()" value="Rua Coelho Neto, 412 - Próximo à Praça" placeholder="Rua, número, complemento" class="w-full px-3.5 py-2.5 rounded-2xl bg-gray-50 border border-gray-200 text-xs font-semibold text-gray-900 focus:outline-none focus:border-[#D92027]">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Forma de Pagamento (PIX, Dinheiro, Cartão) -->
+                <div class="bg-white rounded-3xl p-4 shadow-sm border border-gray-100">
+                    <h3 class="text-sm font-black text-gray-900 flex items-center gap-1.5 mb-3">
+                        <span>💳</span>
+                        <span>Forma de Pagamento</span>
+                    </h3>
+
+                    <div class="space-y-2.5">
+                        <!-- Opção 1: PIX -->
+                        <div onclick="selectPaymentMethod('PIX')" id="pay-card-PIX" class="p-3.5 rounded-2xl border-2 border-[#D92027] bg-red-50/40 cursor-pointer transition">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-lg font-black shrink-0">❖</div>
+                                    <div>
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            <p class="text-xs font-extrabold text-gray-900">PIX</p>
+                                            <span class="bg-emerald-500 text-white text-[9px] font-black px-2 py-0.5 rounded-full uppercase">Aprovação rápida</span>
+                                        </div>
+                                        <p class="text-[11px] text-gray-500 mt-0.5">Copie a chave PIX agora ou receba no WhatsApp</p>
+                                    </div>
+                                </div>
+                                <div id="pay-radio-PIX" class="w-5 h-5 rounded-full border-2 border-[#D92027] flex items-center justify-center shrink-0">
+                                    <div class="w-2.5 h-2.5 rounded-full bg-[#D92027]"></div>
+                                </div>
+                            </div>
+
+                            <div id="pix-key-preview-box" onclick="event.stopPropagation()" class="mt-3 pt-2.5 border-t border-red-100 flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-gray-200/80">
+                                <div class="truncate">
+                                    <p class="text-[10px] font-bold text-gray-400 uppercase">Chave PIX Oficial</p>
+                                    <p class="text-xs font-extrabold text-gray-900 truncate">pagamento@saboro.app</p>
+                                </div>
+                                <button type="button" onclick="copyCouponCode('pagamento@saboro.app')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold shrink-0 active:scale-95 transition">
+                                    Copiar Chave
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Opção 2: Dinheiro -->
+                        <div onclick="selectPaymentMethod('Dinheiro')" id="pay-card-Dinheiro" class="p-3.5 rounded-2xl border-2 border-gray-200 bg-white hover:border-gray-300 cursor-pointer transition">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-lg shrink-0">💵</div>
+                                    <div>
+                                        <p class="text-xs font-extrabold text-gray-900">Dinheiro</p>
+                                        <p class="text-[11px] text-gray-500 mt-0.5">Pagamento em espécie na entrega</p>
+                                    </div>
+                                </div>
+                                <div id="pay-radio-Dinheiro" class="w-5 h-5 rounded-full border-2 border-gray-300 flex items-center justify-center shrink-0">
+                                    <div class="w-2.5 h-2.5 rounded-full bg-transparent"></div>
+                                </div>
+                            </div>
+
+                            <div id="cash-change-box" onclick="event.stopPropagation()" class="hidden mt-3 pt-3 border-t border-gray-100 space-y-2.5">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-xs font-extrabold text-gray-800">Precisa de troco?</span>
+                                    <div class="flex items-center gap-1.5 bg-gray-100 p-1 rounded-xl">
+                                        <button type="button" id="btn-change-no" onclick="toggleNeedChange(false)" class="px-2.5 py-1 rounded-lg bg-white text-gray-900 shadow-xs text-[11px] font-extrabold transition">Não preciso</button>
+                                        <button type="button" id="btn-change-yes" onclick="toggleNeedChange(true)" class="px-2.5 py-1 rounded-lg text-gray-500 text-[11px] font-bold transition">Sim, troco</button>
+                                    </div>
+                                </div>
+
+                                <div id="cash-change-input-area" class="hidden">
+                                    <label class="block text-[11px] font-bold text-gray-600 mb-1">Vai pagar com qual nota/valor?</label>
+                                    <input id="checkout-change" type="text" oninput="maskCurrencyInput(this); updateChangeReturnDisplay(); updateLiveWhatsAppPreview();" placeholder="R$ 50,00" class="w-full px-3.5 py-2 rounded-xl bg-amber-50/70 border border-amber-300 text-xs font-black text-gray-900 focus:outline-none focus:border-[#D92027]">
+                                    <p id="cash-change-calculated" class="text-[11px] font-extrabold text-emerald-700 mt-1.5">Informe um valor maior que o total do pedido</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Opção 3: Cartão na Entrega -->
+                        <div onclick="selectPaymentMethod('Cartão')" id="pay-card-Cartão" class="p-3.5 rounded-2xl border-2 border-gray-200 bg-white hover:border-gray-300 cursor-pointer transition">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-lg shrink-0">💳</div>
+                                    <div>
+                                        <p class="text-xs font-extrabold text-gray-900">Cartão na Entrega</p>
+                                        <p class="text-[11px] text-gray-500 mt-0.5">Maquininha levada pelo entregador</p>
+                                    </div>
+                                </div>
+                                <div id="pay-radio-Cartão" class="w-5 h-5 rounded-full border-2 border-gray-300 flex items-center justify-center shrink-0">
+                                    <div class="w-2.5 h-2.5 rounded-full bg-transparent"></div>
+                                </div>
+                            </div>
+
+                            <div id="card-type-box" onclick="event.stopPropagation()" class="hidden mt-3 pt-3 border-t border-gray-100 flex items-center gap-2">
+                                <button type="button" id="card-sub-Crédito" onclick="selectCardSubType('Crédito')" class="flex-1 py-2 rounded-xl border-2 border-[#D92027] bg-red-50 text-[#D92027] text-xs font-extrabold transition">
+                                    💳 Crédito
+                                </button>
+                                <button type="button" id="card-sub-Débito" onclick="selectCardSubType('Débito')" class="flex-1 py-2 rounded-xl border-2 border-gray-200 bg-gray-50 text-gray-700 text-xs font-bold transition">
+                                    💳 Débito
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. Pré-visualização ao Vivo da Mensagem do WhatsApp -->
+                <div class="bg-white rounded-3xl p-4 shadow-sm border border-gray-100">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="text-xs font-black text-gray-900 flex items-center gap-1.5">
+                            <span>💬</span>
+                            <span>Prévia da Mensagem no WhatsApp</span>
+                        </h3>
+                        <span class="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">Pronta para envio</span>
+                    </div>
+                    <div class="bg-[#ECE5DD] p-3 rounded-2xl">
+                        <div id="live-whatsapp-preview-box" class="bg-[#DCF8C6] text-gray-900 p-3 rounded-2xl rounded-tr-none text-[11px] leading-relaxed whitespace-pre-line font-medium shadow-xs"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Barra Inferior Fixa do Checkout com Botão Verde WhatsApp (#25D366) -->
+            <div class="bg-white border-t border-gray-200 px-4 py-3.5 shrink-0 shadow-[0_-6px_20px_rgba(0,0,0,0.06)]">
+                <button onclick="submitOrderToWhatsApp()" class="w-full py-3.5 px-5 rounded-2xl bg-[#25D366] hover:bg-[#1EBE5D] active:scale-[0.98] transition text-white font-black text-sm shadow-lg shadow-emerald-500/30 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <svg class="w-5 h-5 fill-current shrink-0" viewBox="0 0 24 24">
+                            <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824z"/>
+                        </svg>
+                        <span>Enviar Pedido no WhatsApp</span>
+                    </div>
+                    <span id="checkout-cta-total" class="bg-black/15 px-2.5 py-1 rounded-xl text-xs font-black">R$ 0,00</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- =========================================================
+             TELA DE CONFIRMAÇÃO: PEDIDO ENVIADO VIA WHATSAPP!
+        ========================================================== -->
+        <div id="order-sent-confirmation-overlay" class="hidden fixed inset-0 mx-auto w-full max-w-[480px] bg-white z-50 flex flex-col overflow-y-auto no-scrollbar px-5 pt-8 pb-8">
+ 

@@ -1,0 +1,469 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --saboro-red: #D92027;
+  --saboro-yellow: #FFB52E;
+  --saboro-green: #1E8E4E;
+  --saboro-bg: #FAF7F2;
+  --saboro-surface: #FFFFFF;
+  --saboro-surface-alt: #F4EFEA;
+  --saboro-text: #241B19;
+  --saboro-muted: #756B67;
+  --saboro-border: #E9E1DC;
+  --saboro-placeholder: #F4E9E3;
+  --saboro-ios-top-pad: 0px;
+  color-scheme: light;
+}
+
+@supports (-webkit-touch-callout: none) {
+  @media (pointer: coarse) {
+    :root {
+      --saboro-ios-top-pad: 22px;
+    }
+  }
+}
+
+:root.dark {
+  --saboro-red: #E23A34;
+  --saboro-yellow: #F5B027;
+  --saboro-green: #22A559;
+  --saboro-bg: #150D0B;
+  --saboro-surface: #211613;
+  --saboro-surface-alt: #2A1C18;
+  --saboro-text: #FFF7F2;
+  --saboro-muted: #B9A9A2;
+  --saboro-border: #3A2924;
+  --saboro-placeholder: #2D1D18;
+  color-scheme: dark;
+}
+
+ :focus-visible {
+  outline: 2px solid var(--saboro-yellow) !important;
+  outline-offset: 3px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--saboro-bg);
+    color: var(--saboro-text);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar,
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================
+   BOTÃO CENTRAL ELEVADO 'CUPONS'
+========================================================== */
+@keyframes breathingGlow {
+  0%, 100% {
+    box-shadow: 0 8px 22px rgba(249, 115, 22, 0.48), 0 0 0 0 rgba(220, 38, 38, 0.4);
+  }
+  50% {
+    box-shadow: 0 12px 28px rgba(220, 38, 38, 0.65), 0 0 18px 5px rgba(249, 115, 22, 0.35);
+  }
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.8;
+  }
+  75% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes shimmerSweep {
+  0%, 58% {
+    transform: translateX(-165%) rotate(25deg);
+  }
+  100% {
+    transform: translateX(265%) rotate(25deg);
+  }
+}
+
+@keyframes elasticBounce {
+  0% { transform: scale(1); }
+  25% { transform: scale(0.8); }
+  55% { transform: scale(1.2); }
+  78% { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+
+@keyframes radialWave {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.94;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes confettiFly {
+  0% {
+    transform: translate(0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) scale(0.32) rotate(var(--rot));
+    opacity: 0;
+  }
+}
+
+.center-coupon-btn {
+  width: 64px;
+  height: 64px;
+  min-width: 64px;
+  min-height: 64px;
+  aspect-ratio: 1 / 1;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  top: -18px;
+  z-index: 42;
+  border: 4px solid var(--saboro-surface);
+  background: var(--saboro-red);
+  box-shadow: 0 5px 12px rgba(80, 20, 20, 0.28);
+}
+
+.center-coupon-ring {
+  width: 64px;
+  height: 64px;
+  top: -18px;
+  display: none;
+}
+
+.center-coupon-shimmer {
+  position: absolute;
+  top: -20%;
+  left: 0;
+  width: 45%;
+  height: 140%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.58), transparent);
+  display: none;
+  pointer-events: none;
+}
+
+.animate-elastic {
+  animation: elasticBounce 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.radial-wave-burst {
+  position: fixed;
+  border-radius: 9999px;
+  border: 3px solid #F97316;
+  background: radial-gradient(circle, rgba(249, 115, 22, 0.38) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 9999;
+  animation: radialWave 0.65s ease-out forwards;
+}
+
+.confetti-particle {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  border-radius: 3px;
+  animation: confettiFly 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* =========================================================
+   ANIMAÇÕES DO POP-UP MODAL CENTRAL DE CUPONS
+========================================================== */
+@keyframes backdropFadeIn {
+  from { opacity: 0; backdrop-filter: blur(0px); }
+  to { opacity: 1; backdrop-filter: blur(4px); }
+}
+
+@keyframes backdropFadeOut {
+  from { opacity: 1; backdrop-filter: blur(4px); }
+  to { opacity: 0; backdrop-filter: blur(0px); }
+}
+
+@keyframes popupSpringIn {
+  0% { opacity: 0; transform: scale(0.88) translateY(14px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes popupSpringOut {
+  0% { opacity: 1; transform: scale(1) translateY(0); }
+  100% { opacity: 0; transform: scale(0.94) translateY(0); }
+}
+
+@keyframes turboCardStaggerIn {
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fomePulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.72;
+  }
+  65% {
+    transform: scale(1.48);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.48);
+    opacity: 0;
+  }
+}
+
+@keyframes ticketIconBounceWiggle {
+  0% { opacity: 0; transform: rotate(-28deg) scale(0.4); }
+  55% { opacity: 1; transform: rotate(-7deg) scale(1.12); }
+  78% { transform: rotate(-15deg) scale(0.96); }
+  100% { opacity: 1; transform: rotate(-12deg) scale(1); }
+}
+
+@keyframes ticketIdleFloat {
+  0%, 100% { transform: rotate(-12deg) translateY(0px); }
+  50% { transform: rotate(-9deg) translateY(-3px); }
+}
+
+@keyframes sparkPulseGlow {
+  0%, 100% {
+    filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.35));
+    opacity: 0.88;
+  }
+  50% {
+    filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.95));
+    opacity: 1;
+  }
+}
+
+@keyframes ticketShinePass {
+  0%, 45% { transform: translateX(-150%) skewX(-22deg); }
+  100% { transform: translateX(260%) skewX(-22deg); }
+}
+
+@keyframes sheetSlideUp {
+  from { transform: translateY(100%); opacity: 0.7; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes centerModalZoomIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.popup-backdrop-opening { animation: backdropFadeIn 0.22s ease-out forwards; }
+.popup-backdrop-closing { animation: backdropFadeOut 0.18s ease-in forwards; }
+.popup-card-opening { animation: popupSpringIn 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+.popup-card-closing { animation: popupSpringOut 0.18s cubic-bezier(0.4, 0, 1, 1) forwards; }
+.turbo-card-stagger { animation: turboCardStaggerIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.stagger-delay-1 { animation-delay: 60ms; }
+.stagger-delay-2 { animation-delay: 120ms; }
+.stagger-delay-3 { animation-delay: 180ms; }
+.stagger-delay-4 { animation-delay: 240ms; }
+.stagger-delay-5 { animation-delay: 300ms; }
+.stagger-delay-6 { animation-delay: 360ms; }
+.fome-pulse-ring { animation: fomePulseRing 2.5s ease-out infinite; }
+.sheet-slide-up { animation: sheetSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-in.zoom-in-95 { animation: centerModalZoomIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.duration-200 { animation-duration: 200ms; }
+
+.popup-ticket-badge-anim {
+  animation:
+    ticketIconBounceWiggle 0.58s cubic-bezier(0.34, 1.56, 0.64, 1) 0.08s both,
+    ticketIdleFloat 3.2s ease-in-out 0.7s infinite;
+}
+
+.spark-ray-1 { transform: rotate(-42deg); animation: sparkPulseGlow 1.9s ease-in-out 0.3s infinite; }
+.spark-ray-2 { transform: rotate(-12deg); animation: sparkPulseGlow 1.9s ease-in-out 0.6s infinite; }
+.spark-ray-3 { transform: rotate(8deg); animation: sparkPulseGlow 1.9s ease-in-out 0.9s infinite; }
+
+.ticket-shine-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 38%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.26), transparent);
+  animation: ticketShinePass 3.4s infinite ease-in-out;
+  pointer-events: none;
+}
+
+.cta-btn-shimmer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 34%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
+  animation: shimmerSweep 3.2s infinite ease-in-out;
+  pointer-events: none;
+}
+
+.ticket-dots-line {
+  background-image: radial-gradient(circle, var(--saboro-surface) 3.4px, transparent 3.8px);
+  background-size: 10px 12px;
+  background-repeat: repeat-y;
+  background-position: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .center-coupon-btn,
+  .center-coupon-ring,
+  .center-coupon-shimmer,
+  .popup-ticket-badge-anim,
+  .spark-ray-1,
+  .spark-ray-2,
+  .spark-ray-3,
+  .ticket-shine-overlay,
+  .cta-btn-shimmer,
+  .splash-steam-1,
+  .splash-steam-2,
+  .splash-dot,
+  .fome-pulse-ring,
+  .turbo-card-stagger {
+    animation: none !important;
+  }
+}
+
+/* =========================================================
+   SPLASH SCREEN ANIMATIONS
+========================================================== */
+@keyframes steamFloat {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: translateY(-3px) scaleY(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes splashDotPulse {
+  0%, 80%, 100% {
+    transform: scale(0.78);
+    opacity: 0.45;
+  }
+  40% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+.splash-steam-1 {
+  animation: steamFloat 2.2s ease-in-out infinite;
+}
+
+.splash-steam-2 {
+  animation: steamFloat 2.2s ease-in-out 0.45s infinite;
+}
+
+.splash-dot-1 {
+  animation: splashDotPulse 1.2s ease-in-out infinite;
+}
+
+.splash-dot-2 {
+  animation: splashDotPulse 1.2s ease-in-out 0.2s infinite;
+}
+
+.splash-dot-3 {
+  animation: splashDotPulse 1.2s ease-in-out 0.4s infinite;
+}
+
+
+/* Transições suaves entre tema claro e escuro */
+.saboro-app,
+.saboro-theme-surface {
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.saboro-app input::placeholder {
+  color: var(--saboro-muted);
+}
+
+/* Efeito de clique do botão Ver Sacola & Comprar */
+@keyframes cartSpeedZoom {
+  0% {
+    transform: translateX(-20px) scale(0.85);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  70% {
+    transform: translateX(4px) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(24px) scale(0.92);
+    opacity: 0;
+  }
+}
+
+@keyframes checkCirclePop {
+  0% {
+    transform: scale(0.45);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-cart-speed-zoom {
+  animation: cartSpeedZoom 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-check-circle-pop {
+  animation: checkCirclePop 0.26s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+

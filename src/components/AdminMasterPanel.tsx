@@ -137,8 +137,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
 
   const totalGmv = useMemo(() => stores.reduce((sum, s) => sum + s.revenue, 0), [stores]);
   const masterEarnings = useMemo(
-    () => totalGmv * (commissionPct / 100),
-    [totalGmv, commissionPct]
+    () => totalGmv * (commissionPct / 100) + confirmedBoostRevenue,
+    [totalGmv, commissionPct, confirmedBoostRevenue]
   );
   const openStoresCount = useMemo(() => stores.filter((s) => s.isOpen).length, [stores]);
 
@@ -463,7 +463,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           </div>
           <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
             <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
-              Seu Lucro Master ({commissionPct}%)
+              Lucro Master (Comissões + Ads)
             </p>
             <p className="text-lg sm:text-2xl font-extrabold text-[#D92027] mt-1">
               {formatBRL(masterEarnings)}

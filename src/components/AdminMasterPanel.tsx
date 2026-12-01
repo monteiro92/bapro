@@ -18,6 +18,7 @@ import {
 } from '../types/saboro';
 import { AdminMasterCidades } from './AdminMasterCidades';
 import { AdminMasterDestaques } from './AdminMasterDestaques';
+import { ImpulsionamentosPainel } from './ImpulsionamentosPainel';
 import { OwnerIsolatedPanel } from './OwnerIsolatedPanel';
 import { OwnerCouponInput } from './OwnerMenuAndCoupons';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
@@ -55,7 +56,7 @@ interface AdminMasterPanelProps {
   onToast: (msg: string) => void;
 }
 
-type MasterSubTab = 'stores' | 'popup' | 'settings';
+type MasterSubTab = 'stores' | 'popup' | 'promotions' | 'settings';
 
 const CATEGORY_GRADIENTS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Lanches: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
@@ -471,6 +472,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           {[
             { id: 'stores' as const, label: '🏪 Rede de Lojas' },
             { id: 'popup' as const, label: '🎟️ Cupons Pop-up Central' },
+            { id: 'promotions' as const, label: '🚀 Impulsionamentos & Ads' },
             { id: 'settings' as const, label: '⚙️ Configurações & Taxas' },
           ].map((tab) => (
             <button
@@ -706,6 +708,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               })}
             </div>
           </section>
+        )}
+
+        {masterSubTab === 'promotions' && (
+          <ImpulsionamentosPainel mode="master" onToast={onToast} />
         )}
 
         {/* ABA 3: CONFIGURAÇÕES & TAXAS */}

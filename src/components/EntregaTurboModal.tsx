@@ -168,16 +168,14 @@ export function EntregaTurboModal({
               return (
                 <article
                   key={store.id}
-                  className={`turbo-card-stagger ${staggerClass} rounded-2xl bg-[var(--saboro-surface-alt)]/75 dark:bg-[var(--saboro-surface-alt)] border border-[var(--saboro-border)] p-3.5 flex flex-col gap-3 transition hover:border-amber-400/60`}
+                  role="link"
+                  tabIndex={0}
+                  aria-label={`Pedir ${featuredCombo?.name || 'combo'} de ${store.name} pelo WhatsApp`}
+                  onClick={() => { onClose(); window.open(waTurboUrl, '_blank', 'noopener,noreferrer'); }}
+                  onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClose(); window.open(waTurboUrl, '_blank', 'noopener,noreferrer'); } }}
+                  className={`turbo-card-stagger ${staggerClass} cursor-pointer rounded-2xl bg-[var(--saboro-surface-alt)]/75 dark:bg-[var(--saboro-surface-alt)] border border-[var(--saboro-border)] p-3.5 flex flex-col gap-3 transition hover:border-amber-400/60`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      window.open(waTurboUrl, '_blank', 'noopener,noreferrer');
-                    }}
-                    className="flex items-start gap-3 text-left w-full rounded-xl focus:outline-none"
-                  >
+                  <div className="flex items-start gap-3 text-left w-full rounded-xl">
                     <StoreAvatarBadge store={store} size="lg" />
 
                     <div className="min-w-0 flex-1">
@@ -222,13 +220,13 @@ export function EntregaTurboModal({
                         </span>
                       </div>
                     </div>
-                  </button>
+                  </div>
 
                   <a
                     href={waTurboUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={onClose}
+                    onClick={(event) => { event.stopPropagation(); onClose(); }}
                     className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-xs active:scale-[0.98] transition"
                   >
                     <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">

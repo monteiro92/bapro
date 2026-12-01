@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Star, Zap } from 'lucide-react';
+import { ArrowRight, Star, Zap, X } from 'lucide-react';
 import {
   extractNeighborhoodShortName,
   formatBRL,
@@ -95,11 +95,12 @@ export function EntregaTurboModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] overflow-y-auto no-scrollbar ${
+        className={`relative w-full max-w-[400px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] overflow-y-auto no-scrollbar ${
           closing ? 'popup-card-closing' : 'popup-card-opening'
         }`}
       >
-        <div className="pb-4 mb-3.5 border-b border-[var(--saboro-border)]">
+        <button type="button" onClick={triggerClose} aria-label="Fechar Entrega Turbo" className="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded-full text-[var(--saboro-muted)] hover:bg-[var(--saboro-surface-alt)]"><X className="h-5 w-5" /></button>
+        <div className="pb-4 mb-3.5 border-b border-[var(--saboro-border)] pr-10">
           <div className="flex items-start gap-3">
             <div className="w-11 h-11 rounded-2xl bg-[#FFB52E]/20 border border-[#FFB52E]/50 flex items-center justify-center shrink-0">
               <Zap className="w-6 h-6 text-[#FFB52E] fill-[#FFB52E]" strokeWidth={2.2} />
@@ -241,6 +242,7 @@ export function EntregaTurboModal({
             })
           )}
         </div>
+        <button type="button" onClick={triggerClose} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl text-sm font-bold text-[var(--saboro-muted)] hover:bg-[var(--saboro-surface-alt)]">Agora não</button>
       </div>
     </div>
   );

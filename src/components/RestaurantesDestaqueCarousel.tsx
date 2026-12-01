@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { collection, onSnapshot, query, where, Timestamp } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 
 type BannerDestaque = {
@@ -34,8 +34,8 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
 
   useEffect(() => {
     const unsubscribeBoosts = onSnapshot(
-      query(collection(db, 'impulsionamentos'), where('status', '==', 'ativo'), where('tipo', '==', 'banner_topo'), where('expiraEm', '>', Timestamp.now())),
-      (snapshot) => setLojasComPlanoAtivo(snapshot.docs.map((entry) => String(entry.data().lojaId || ''))),
+      query(collection(db, 'impulsionamentos'), where('status', '==', 'ativo')),
+      (snapshot) => setLojasComPlanoAtivo(snapshot.docs.filter((entry) => entry.data().tipo === 'banner_topo' && entry.data().expiraEm?.toMillis?.() > Date.now()).map((entry) => String(entry.data().lojaId || ''))),
       (error) => {
         console.error('Erro ao validar campanhas de banner:', error);
         setLojasComPlanoAtivo([]);

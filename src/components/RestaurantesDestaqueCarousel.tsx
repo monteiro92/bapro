@@ -29,16 +29,19 @@ function normalizarCidade(valor?: string) {
 export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {} }: Props) {
   const [banners, setBanners] = useState<BannerDestaque[]>(BANNERS_FALLBACK);
   const [indiceAtivo, setIndiceAtivo] = useState(0);
-  const [lojasComPlanoAtivo, setLojasComPlanoAtivo] = useState<string[]>([]);
+  const [campanhasBanner, setCampanhasBanner] = useState<{ lojaId: string; expiraEm: { toMillis: () => number } }[]>([]);
+  const [campaignClock, setCampaignClock] = useState(Date.now());
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { const timer = window.setInterval(() => setCampaignClock(Date.now()), 60000); return () => window.clearInterval(timer); }, []);
 
   useEffect(() => {
     const unsubscribeBoosts = onSnapshot(
       query(collection(db, 'impulsionamentos'), where('status', '==', 'ativo')),
-      (snapshot) => setLojasComPlanoAtivo(snapshot.docs.filter((entry) => entry.data().tipo === 'banner_topo' && entry.data().expiraEm?.toMillis?.() > Date.now()).map((entry) => String(entry.data().lojaId || ''))),
+      (snapshot) => setCampanhasBanner(snapshot.docs.filter((entry) => entry.data().tipo === 'banner_topo' && entry.data().expiraEm?.toMillis).map((entry) => ({ lojaId: String(entry.data().lojaId || ''), expiraEm: entry.data().expiraEm }))),
       (error) => {
         console.error('Erro ao validar campanhas de banner:', error);
-        setLojasComPlanoAtivo([]);
+        setCampanhasBanner([]);
       }
     );
     return () => unsubscribeBoosts();
@@ -52,7 +55,8 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
         let lista = snapshot.docs
           .map((item) => ({ id: item.id, ...item.data() } as BannerDestaque))
           .filter((item) => {
-            if (!lojasComPlanoAtivo.includes(item.lojaId)) return false;
+            const campanha = campanhasBanner.find((entry) => entry.lojaId === item.lojaId);
+            if (!campanha || campanha.expiraEm.toMillis() <= campaignClock) return false;
             const expiracao = Date.parse(item.expiraEm || '');
             return Boolean(item.lojaId && item.bannerUrl && Number.isFinite(expiracao) && expiracao > agora);
           })
@@ -73,7 +77,7 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
       }
     );
     return () => unsubscribe();
-  }, [cidadeFiltro, lojasComPlanoAtivo]);
+  }, [cidadeFiltro, campanhasBanner, campaignClock]);
 
   useEffect(() => {
     if (banners.length <= 1) return;

@@ -150,7 +150,16 @@ export function StoriesPromocionais({ stores, onSelectStore }: Props) {
             touchStartY.current = null;
           }}
         >
-          <div className="relative h-[100dvh] w-full max-w-[480px] overflow-hidden bg-neutral-900" onClick={(event) => event.stopPropagation()}>
+          <div
+            className="relative h-[100dvh] w-full max-w-[480px] overflow-hidden bg-neutral-900"
+            onClick={(event) => event.stopPropagation()}
+            onPointerDown={() => {
+              elapsedBeforePause.current += Date.now() - startedAt.current;
+              setPaused(true);
+            }}
+            onPointerUp={() => setPaused(false)}
+            onPointerCancel={() => setPaused(false)}
+          >
             {active.imageUrl ? (
               <img src={active.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover opacity-75" />
             ) : (

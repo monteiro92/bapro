@@ -401,7 +401,7 @@ service cloud.firestore {
           isNonEmptyString(data.cidade, 100) && validBoostKind(data.tipo) &&
           (data.valor is int || data.valor is float) && data.valor >= 0 && data.valor <= 1000 &&
           data.status == 'aguardando_validacao' && data.aprovadoPorMaster == false &&
-          data.isBonusGratuito == false && isNonEmptyString(data.comprovantePix, 1) &&
+          data.isBonusGratuito == false && isNonEmptyString(data.comprovantePix, 2000) &&
           data.comprovantePix.size() <= 2000 &&
           data.criadoPorUid == request.auth.uid && data.criadoEm == request.time &&
           data.atualizadoEm == request.time;
@@ -439,11 +439,12 @@ service cloud.firestore {
         isVerifiedUser() && existing().lojaId == request.auth.uid &&
         existing().status == 'aguardando_validacao' &&
         incoming().diff(existing()).affectedKeys().hasOnly(['comprovantePix', 'atualizadoEm']) &&
-        isNonEmptyString(incoming().comprovantePix, 1) &&
+        isNonEmptyString(incoming().comprovantePix, 2000) &&
         incoming().comprovantePix.size() <= 2000 &&
         incoming().atualizadoEm == request.time
       );
       allow delete: if isAdmin();
+    }
     }
   }
 }

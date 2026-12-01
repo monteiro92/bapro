@@ -18,6 +18,7 @@ import { VitrineEntregaGratis } from './components/VitrineEntregaGratis';
 import { ListaLojasSaboro } from './components/ListaLojasSaboro';
 import { BotaoFomeAgora } from './components/BotaoFomeAgora';
 import { EntregaTurboModal } from './components/EntregaTurboModal';
+import { StoriesPromocionais } from './components/StoriesPromocionais';
 import { HeaderSaboro } from './components/HeaderSaboro';
 import { AvatarBadge, SeletorAvatarPerfil } from './components/SeletorAvatarPerfil';
 import { SplashScreen } from './components/SplashScreen';
@@ -1554,6 +1555,11 @@ export default function App() {
                 </div>
               </div>
             )}
+
+            <StoriesPromocionais
+              stores={stores.filter((store) => normalizeGeoText(store.city) === normalizeGeoText(currentNeighborhood.cityState) || normalizeGeoText(currentNeighborhood.cityState).includes(normalizeGeoText(store.city)))}
+              onSelectStore={(storeId) => setOpenMenuRestaurantId(storeId)}
+            />
 
             {/* Carrossel horizontal de categorias */}
             <div className="px-4 mt-2">

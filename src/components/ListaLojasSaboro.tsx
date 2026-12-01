@@ -52,10 +52,10 @@ export function ListaLojasSaboro({ lojas, onAbrirLoja }: ListaLojasSaboroProps) 
   };
 
   return (
-    <section className="py-2 space-y-3" aria-label="Lista de lojas">
-      <div className="flex items-center justify-between px-1">
-        <h2 className="font-extrabold text-[var(--saboro-text)] text-[18px] tracking-tight">Lojas</h2>
-        <span className="text-xs font-semibold text-[var(--saboro-muted)] tabular-nums">
+    <section className="py-1 space-y-2.5" aria-label="Lista de lojas">
+      <div className="flex items-baseline justify-between">
+        <h2 className="font-black text-[var(--saboro-text)] text-[17px] tracking-tight">Lojas</h2>
+        <span className="text-[12px] font-extrabold text-[var(--saboro-red)] tabular-nums">
           {lojasOrdenadas.length} {lojasOrdenadas.length === 1 ? 'disponível' : 'disponíveis'}
         </span>
       </div>
@@ -74,7 +74,7 @@ export function ListaLojasSaboro({ lojas, onAbrirLoja }: ListaLojasSaboroProps) 
             return (
               <div
                 key={loja.id}
-                className={'py-3.5 px-1 flex items-start gap-3.5 transition ' + (!loja.aberta ? 'opacity-70' : '')}
+                className={'py-3.5 flex items-start gap-3.5 transition ' + (!loja.aberta ? 'opacity-70' : '')}
               >
                 <button
                   type="button"

@@ -1,4 +1,19 @@
-import { CategoryKey, Coupon, MenuItem, Neighborhood, NotificationItem, OrderRecord, Restaurant } from '../types/saboro';
+import {
+  BoostPackageConfig,
+  BoostSpaceId,
+  BoostStatus,
+  CategoryKey,
+  Coupon,
+  MenuItem,
+  Neighborhood,
+  NotificationItem,
+  OrderRecord,
+  PromoBoostConfig,
+  PromoCardStatus,
+  PromoCarouselCard,
+  PromoStory,
+  Restaurant,
+} from '../types/saboro';
 import foodAcaiNinhoCopoImg from '../assets/images/food_acai_ninho_copo_1796094725686.jpg';
 import foodBatataCheddarImg from '../assets/images/food_batata_cheddar_1796094333243.jpg';
 import foodBebidaTropicalImg from '../assets/images/food_bebida_tropical_1796094334607.jpg';
@@ -6,6 +21,122 @@ import foodCocaCola2LImg from '../assets/images/food_coca_cola_2l_1796094334565.
 import foodGuaranaLataImg from '../assets/images/food_guarana_lata_1796094333603.jpg';
 import foodPicanhaPratoImg from '../assets/images/food_picanha_prato_1796094334759.jpg';
 import foodPizzaPortuguesaImg from '../assets/images/food_pizza_portuguesa_1796094334087.jpg';
+
+const SEVEN_DAYS_MS = 7 * 86400000;
+const TWENTY_FOUR_HOURS_MS = 24 * 3600000;
+const nowIso = () => new Date().toISOString();
+const plusMsIso = (ms: number) => new Date(Date.now() + ms).toISOString();
+
+export const DEFAULT_MASTER_PIX_KEY = 'pix@saboro.app';
+export const DEFAULT_MASTER_WHATSAPP = '5599999990000';
+
+export const PROMO_CARD_TITLE_MAX_LENGTH = 28;
+
+export const DEFAULT_PROMO_BOOST_CONFIG: PromoBoostConfig = {
+  pricePerPeriod: 24.9,
+  durationDays: 7,
+  approvalMode: 'manual',
+};
+
+export const INITIAL_PROMO_CARDS: PromoCarouselCard[] = [
+  {
+    id: 'promo-oficial-padarias',
+    isOfficial: true,
+    variant: 'standard',
+    title: 'padarias abertas',
+    themeKey: 'laranja',
+    imageKey: 'padaria',
+    imageAlt: 'Cesta de croissants e pães artesanais',
+    status: 'ativo',
+    priority: 1,
+    starts_at: '2025-01-01T00:00:00.000Z',
+    ends_at: '2028-12-31T23:59:59.000Z',
+    destinationType: 'categoria',
+    targetCategory: 'Lanches',
+    promoFilterKey: 'padarias',
+    createdAt: '2025-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'promo-oficial-entrega-gratis',
+    isOfficial: true,
+    variant: 'standard',
+    title: 'entrega grátis aqui',
+    themeKey: 'verde',
+    imageKey: 'burger',
+    imageAlt: 'Hambúrguer artesanal duplo com cheddar e bacon',
+    status: 'ativo',
+    priority: 2,
+    starts_at: '2025-01-01T00:00:00.000Z',
+    ends_at: '2028-12-31T23:59:59.000Z',
+    destinationType: 'categoria',
+    targetCategory: 'Todos',
+    promoFilterKey: 'entrega_gratis',
+    createdAt: '2025-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'promo-oficial-cupom-30',
+    isOfficial: true,
+    variant: 'coupon',
+    title: 'cupom até R$ 30',
+    couponTopLabel: 'cupom',
+    couponPrefix: 'até R$',
+    couponValue: '30',
+    themeKey: 'vermelho',
+    imageKey: 'pizza',
+    imageAlt: 'Pizza artesanal de pepperoni assada no forno a lenha',
+    status: 'ativo',
+    priority: 3,
+    starts_at: '2025-01-01T00:00:00.000Z',
+    ends_at: '2028-12-31T23:59:59.000Z',
+    destinationType: 'cupom',
+    targetCouponId: 'pizza30',
+    targetCouponCode: 'PIZZA30',
+    targetCategory: 'Pizzas',
+    promoFilterKey: 'cupom_30',
+    createdAt: '2025-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'promo-oficial-acai-bebidas',
+    isOfficial: true,
+    variant: 'standard',
+    title: 'açaí e bebidas',
+    themeKey: 'rosa',
+    imageKey: 'acai',
+    imageAlt: 'Tigela de açaí com morango, banana e granola',
+    status: 'ativo',
+    priority: 4,
+    starts_at: '2025-01-01T00:00:00.000Z',
+    ends_at: '2028-12-31T23:59:59.000Z',
+    destinationType: 'categoria',
+    targetCategory: 'Bebidas',
+    promoFilterKey: 'bebidas_acai',
+    createdAt: '2025-01-01T00:00:00.000Z',
+  },
+];
+
+export const DEFAULT_BOOST_PACKAGES: BoostPackageConfig[] = [
+  {
+    id: 'banner_topo',
+    badge: '🏆 Espaço 1',
+    title: '🏆 Banner em Destaque (Topo)',
+    description: 'Sua loja no banner principal do App Cliente com selo de oferta ou patrocinado.',
+    weeklyPrice: 49.9,
+  },
+  {
+    id: 'fome_20m',
+    badge: '⚡ Espaço 2',
+    title: '⚡ Selo & Lista FOME 20m',
+    description: 'Apareça no botão flutuante permanente e no modal Entrega Turbo até 20 min.',
+    weeklyPrice: 39.9,
+  },
+  {
+    id: 'vitrine_gratis',
+    badge: '🛵 Espaço 3',
+    title: '🛵 Vitrine Tudo com Entrega Grátis',
+    description: 'Seus combos em destaque no carrossel horizontal Tudo com entrega grátis.',
+    weeklyPrice: 29.9,
+  },
+];
 
 export const QUICK_MENU_IMAGE_PRESETS: { id: string; label: string; url: string }[] = [
   { id: 'preset-batata', label: 'Batata Cheddar', url: foodBatataCheddarImg },
@@ -214,6 +345,21 @@ export const RESTAURANTS: Restaurant[] = [
     deliveryFee: 0,
     eta: '25-35 min',
     turboDelivery: false,
+    boosts: {
+      banner_topo: {
+        status: 'ativo',
+        expiresAt: plusMsIso(SEVEN_DAYS_MS),
+        pricePaid: 49.9,
+        discountBadge: '60%',
+        bannerUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=80',
+      },
+      fome_20m: { status: 'inativo' },
+      vitrine_gratis: {
+        status: 'ativo',
+        expiresAt: plusMsIso(SEVEN_DAYS_MS),
+        pricePaid: 29.9,
+      },
+    },
     promoBadge: '60% OFF',
     cardGradient: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
     ownerName: 'Carlos Eduardo',
@@ -283,6 +429,11 @@ export const RESTAURANTS: Restaurant[] = [
     deliveryFee: 0,
     eta: '30-45 min',
     turboDelivery: false,
+    boosts: {
+      banner_topo: { status: 'inativo' },
+      fome_20m: { status: 'inativo' },
+      vitrine_gratis: { status: 'inativo' },
+    },
     promoBadge: '30% OFF',
     cardGradient: 'linear-gradient(160deg, #141210 0%, #3A1B0C 100%)',
     ownerName: 'Mariana Costa',
@@ -350,9 +501,24 @@ export const RESTAURANTS: Restaurant[] = [
     icon: '🍛',
     rating: 4.9,
     deliveryFee: 3.99,
-    eta: '20-30 min',
+    eta: '15-20 min',
     turboDelivery: true,
-    promoBadge: 'R$ 15 OFF',
+    boosts: {
+      banner_topo: {
+        status: 'ativo',
+        expiresAt: plusMsIso(SEVEN_DAYS_MS),
+        pricePaid: 49.9,
+        discountBadge: '50%',
+        bannerUrl: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=800&q=80',
+      },
+      fome_20m: {
+        status: 'ativo',
+        expiresAt: plusMsIso(SEVEN_DAYS_MS),
+        pricePaid: 39.9,
+      },
+      vitrine_gratis: { status: 'inativo' },
+    },
+    promoBadge: '50% OFF',
     cardGradient: 'linear-gradient(160deg, #0F172A 0%, #1E293B 100%)',
     ownerName: 'Rafael Souza',
     whatsappNumber: '5599994445566',
@@ -363,9 +529,9 @@ export const RESTAURANTS: Restaurant[] = [
     menu: [
       {
         id: 'express-picanha',
-        name: 'Picanha na Chapa Executiva',
+        name: 'Picanha na Chapa Executivo',
         description: 'Arroz biro-biro, feijão tropeiro, vinagrete e mandioca frita',
-        price: 48.0,
+        price: 29.9,
         tag: 'Chef indica',
         available: true,
         imageUrl: foodPicanhaPratoImg,
@@ -407,8 +573,21 @@ export const RESTAURANTS: Restaurant[] = [
     icon: '🫐',
     rating: 4.9,
     deliveryFee: 0,
-    eta: '15-25 min',
+    eta: '15-20 min',
     turboDelivery: true,
+    boosts: {
+      banner_topo: { status: 'inativo' },
+      fome_20m: {
+        status: 'ativo',
+        expiresAt: plusMsIso(SEVEN_DAYS_MS),
+        pricePaid: 39.9,
+      },
+      vitrine_gratis: {
+        status: 'ativo',
+        expiresAt: plusMsIso(SEVEN_DAYS_MS),
+        pricePaid: 29.9,
+      },
+    },
     promoBadge: 'Frete Grátis',
     cardGradient: 'linear-gradient(160deg, #3B0764 0%, #6B21A8 100%)',
     ownerName: 'João Pedro',
@@ -420,9 +599,9 @@ export const RESTAURANTS: Restaurant[] = [
     menu: [
       {
         id: 'acai-500-completo',
-        name: 'Tigela Açaí do Vale 500ml',
+        name: 'Tigela Açaí do Vale 500 ml',
         description: 'Açaí puro batido com guaraná, banana fatiada, morango fresco, leite condensado e granola crocante',
-        price: 24.0,
+        price: 22.9,
         tag: 'Top vendas',
         available: true,
         imageUrl: 'https://images.unsplash.com/photo-1590301157890-4810ed352733?auto=format&fit=crop&w=400&q=80',
@@ -452,6 +631,92 @@ export const RESTAURANTS: Restaurant[] = [
         imageUrl: foodBebidaTropicalImg,
       },
     ],
+  },
+];
+
+export const INITIAL_STORIES: PromoStory[] = [
+  {
+    id: 'story-oficial-saboro',
+    storeId: 'saboro-oficial',
+    storeName: 'Saborô. Oficial',
+    shortLabel: 'Saborô.',
+    avatarIcon: '👑',
+    avatarBgHex: '#FEE2E2',
+    badgeText: '🔥 -40%',
+    title: 'Semana Turbo em Balsas e Riachão!',
+    subtitle: 'Peça nos parceiros selecionados com preparo expresso em até 20 minutos.',
+    couponCode: 'SABORO15',
+    imageUrl: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
+    isOfficial: true,
+    createdAt: nowIso(),
+    expiresAt: plusMsIso(TWENTY_FOUR_HOURS_MS),
+    active: true,
+  },
+  {
+    id: 'story-saboro-express',
+    storeId: 'saboro-express',
+    storeName: 'Saborô Express',
+    shortLabel: 'Express',
+    avatarIcon: '🍛',
+    avatarBgHex: '#FEE2E2',
+    badgeText: '⚡ 20m',
+    title: 'Picanha na Chapa Executivo',
+    subtitle: 'Preparo expresso saindo quentinha agora em Balsas - MA.',
+    priceLabel: 'R$ 29,90',
+    imageUrl: foodPicanhaPratoImg,
+    createdAt: nowIso(),
+    expiresAt: plusMsIso(TWENTY_FOUR_HOURS_MS),
+    active: true,
+  },
+  {
+    id: 'story-brasa',
+    storeId: 'brasa',
+    storeName: 'Brasa & Pão Balsas',
+    shortLabel: 'Brasa & Pão',
+    avatarIcon: '🍔',
+    avatarBgHex: '#FEF3C7',
+    badgeText: '🔥 -60%',
+    title: 'Combo Smash Duplo na Brasa',
+    subtitle: '2 Smash burgers 160g + batata + refri com cupom BRASA60.',
+    priceLabel: 'R$ 34,90',
+    couponCode: 'BRASA60',
+    imageUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=900&q=80',
+    createdAt: nowIso(),
+    expiresAt: plusMsIso(TWENTY_FOUR_HOURS_MS),
+    active: true,
+  },
+  {
+    id: 'story-top-sabor',
+    storeId: 'top-sabor',
+    storeName: 'Pizzaria Top Sabor',
+    shortLabel: 'Top Sabor',
+    avatarIcon: '🍕',
+    avatarBgHex: '#FEF3C7',
+    badgeText: '🍕 Combo',
+    title: 'Pizza Grande Calabresa + Coca 2L',
+    subtitle: 'Massa artesanal assada no forno a lenha com 30% OFF no cupom.',
+    priceLabel: 'R$ 54,00',
+    couponCode: 'TOPSABOR30',
+    imageUrl: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=900&q=80',
+    createdAt: nowIso(),
+    expiresAt: plusMsIso(TWENTY_FOUR_HOURS_MS),
+    active: true,
+  },
+  {
+    id: 'story-acai-vale',
+    storeId: 'acai-vale',
+    storeName: 'Açaí do Vale',
+    shortLabel: 'Açaí Vale',
+    avatarIcon: '🫐',
+    avatarBgHex: '#F3E8FF',
+    badgeText: '🫐 Novo',
+    title: 'Tigela Açaí do Vale 500 ml',
+    subtitle: 'Entrega grátis + preparo expresso em até 20 minutos.',
+    priceLabel: 'R$ 22,90',
+    imageUrl: 'https://images.unsplash.com/photo-1590301157890-4810ed352733?auto=format&fit=crop&w=900&q=80',
+    createdAt: nowIso(),
+    expiresAt: plusMsIso(TWENTY_FOUR_HOURS_MS),
+    active: true,
   },
 ];
 
@@ -545,9 +810,58 @@ export function getEffectiveDeliveryFee(
   return Math.round((safeBaseFee + safeExtraFee) * 100) / 100;
 }
 
-export function isStoreTurboDelivery(
-  store: Pick<Restaurant, 'id' | 'eta' | 'turboDelivery'>
+export function getStoreBoostStatus(
+  store: Pick<Restaurant, 'id' | 'eta' | 'turboDelivery' | 'boosts' | 'deliveryFee'>,
+  spaceId: BoostSpaceId
+): BoostStatus {
+  const boost = store.boosts?.[spaceId];
+  if (boost) {
+    if (boost.status === 'ativo') {
+      if (boost.expiresAt) {
+        const exp = Date.parse(boost.expiresAt);
+        if (Number.isFinite(exp) && exp <= Date.now()) {
+          return 'inativo';
+        }
+      }
+      return 'ativo';
+    }
+    return boost.status;
+  }
+  if (spaceId === 'fome_20m') {
+    if (typeof store.turboDelivery === 'boolean') {
+      return store.turboDelivery ? 'ativo' : 'inativo';
+    }
+    if (store.id === 'saboro-express' || store.id === 'acai-vale') {
+      return 'ativo';
+    }
+  }
+  return 'inativo';
+}
+
+export function isStoreBoostActive(
+  store: Pick<Restaurant, 'id' | 'eta' | 'turboDelivery' | 'boosts' | 'deliveryFee'>,
+  spaceId: BoostSpaceId
 ): boolean {
+  return getStoreBoostStatus(store, spaceId) === 'ativo';
+}
+
+export function getStoreBoostRemainingDays(
+  store: Pick<Restaurant, 'boosts'>,
+  spaceId: BoostSpaceId
+): number {
+  const exp = store.boosts?.[spaceId]?.expiresAt;
+  if (!exp) return 7;
+  const diff = Date.parse(exp) - Date.now();
+  if (!Number.isFinite(diff) || diff <= 0) return 0;
+  return Math.max(1, Math.ceil(diff / 86400000));
+}
+
+export function isStoreTurboDelivery(
+  store: Pick<Restaurant, 'id' | 'eta' | 'turboDelivery' | 'boosts' | 'deliveryFee'>
+): boolean {
+  if (store.boosts?.fome_20m) {
+    return isStoreBoostActive(store, 'fome_20m');
+  }
   if (typeof store.turboDelivery === 'boolean') {
     return store.turboDelivery;
   }
@@ -609,4 +923,43 @@ export function resolveMenuItemImage(
     return item.imageUrl.trim();
   }
   return getMenuItemFallbackImage(item, category);
+}
+
+export function sanitizePromoCardTitle(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim().slice(0, PROMO_CARD_TITLE_MAX_LENGTH);
+}
+
+export function resolveEffectivePromoCardStatus(
+  card: Pick<PromoCarouselCard, 'status' | 'ends_at'>,
+  nowMs: number = Date.now()
+): PromoCardStatus {
+  if (card.status === 'ativo') {
+    const endsMs = Date.parse(card.ends_at);
+    if (Number.isFinite(endsMs) && endsMs <= nowMs) {
+      return 'expirado';
+    }
+  }
+  return card.status;
+}
+
+export function isPromoCardPubliclyVisible(
+  card: Pick<PromoCarouselCard, 'status' | 'starts_at' | 'ends_at'>,
+  nowMs: number = Date.now()
+): boolean {
+  if (card.status !== 'ativo') return false;
+  const startsMs = Date.parse(card.starts_at);
+  const endsMs = Date.parse(card.ends_at);
+  if (!Number.isFinite(startsMs) || !Number.isFinite(endsMs)) return false;
+  return nowMs >= startsMs && nowMs <= endsMs;
+}
+
+export function sortPromoCardsForHome(cards: PromoCarouselCard[]): PromoCarouselCard[] {
+  return [...cards].sort((a, b) => {
+    const prioDiff = (Number(a.priority) || 999) - (Number(b.priority) || 999);
+    if (prioDiff !== 0) return prioDiff;
+    if (Boolean(a.isOfficial) !== Boolean(b.isOfficial)) {
+      return a.isOfficial ? -1 : 1;
+    }
+    return Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '');
+  });
 }

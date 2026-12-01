@@ -1,73 +1,30 @@
-import React, { useState } from 'react';
+import React from 'react';
 import type { User } from 'firebase/auth';
-import { Eye, EyeOff, Lock, ShieldCheck, Store } from 'lucide-react';
-import { getStoreAvatarTheme } from '../data/saboroData';
+import { LogOut, ShieldAlert, ShieldCheck, Store } from 'lucide-react';
 import { isVerifiedAdminUser } from '../firebase';
-import { Restaurant } from '../types/saboro';
 
 export type PortalInitialFocus = 'choice' | 'dono' | 'master';
 
 interface ManagementPortalProps {
-  stores: Restaurant[];
   authUser: User | null;
-  masterPinExpected: string;
   initialFocus?: PortalInitialFocus;
-  onEnterOwnerStore: (storeId: string) => void;
   onEnterMaster: () => void;
   onOpenPartnerEmailAuth: () => void;
   onSignInGoogle: () => Promise<void> | void;
+  onSignOutGoogle: () => Promise<void> | void;
   onExitToClient: () => void;
 }
 
 export const ManagementPortal: React.FC<ManagementPortalProps> = ({
-  stores,
   authUser,
-  masterPinExpected,
   initialFocus = 'choice',
-  onEnterOwnerStore,
   onEnterMaster,
   onOpenPartnerEmailAuth,
   onSignInGoogle,
+  onSignOutGoogle,
   onExitToClient,
 }) => {
-  const [selectedStoreId, setSelectedStoreId] = useState<string>(stores[0]?.id || 'brasa');
-  const [ownerPin, setOwnerPin] = useState('');
-  const [showOwnerPin, setShowOwnerPin] = useState(false);
-  const [ownerError, setOwnerError] = useState('');
-
-  const [masterPin, setMasterPin] = useState('');
-  const [showMasterPin, setShowMasterPin] = useState(false);
-  const [masterError, setMasterError] = useState('');
-
   const isGoogleMaster = isVerifiedAdminUser(authUser);
-
-  const handleOwnerSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const store = stores.find((s) => s.id === selectedStoreId);
-    if (!store) {
-      setOwnerError('Selecione um restaurante válido.');
-      return;
-    }
-    const expectedPin = (store.ownerPin || '1234').trim();
-    if (ownerPin.trim() !== expectedPin) {
-      setOwnerError('PIN incorreto para esta loja. Confira com a equipe Saborô.');
-      return;
-    }
-    setOwnerError('');
-    setOwnerPin('');
-    onEnterOwnerStore(store.id);
-  };
-
-  const handleMasterSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (masterPin.trim() !== masterPinExpected.trim()) {
-      setMasterError('PIN Master inválido. Acesso negado.');
-      return;
-    }
-    setMasterError('');
-    setMasterPin('');
-    onEnterMaster();
-  };
 
   const showOwnerCard = initialFocus === 'choice' || initialFocus === 'dono';
   const showMasterCard = initialFocus === 'choice' || initialFocus === 'master';
@@ -106,10 +63,10 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
           </h1>
           <p className="text-xs sm:text-sm text-gray-500">
             {initialFocus === 'dono'
-              ? 'Selecione sua loja e informe o PIN para gerenciar pedidos, cardápio e entregas.'
+              ? 'Autentique-se com a conta da sua loja para gerenciar pedidos, cardápio e impulsionamentos.'
               : initialFocus === 'master'
-                ? 'Área administrativa exclusiva da plataforma Saborô.'
-                : 'Ambientes 100% separados para donos de loja e administração geral.'}
+                ? 'Área administrativa exclusiva protegida por Conta Google Master verificada.'
+                : 'Ambientes 100% isolados por autenticação para donos de loja e administração geral.'}
           </p>
         </div>
 
@@ -120,7 +77,7 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
               : 'grid-cols-1 max-w-md mx-auto'
           }`}
         >
-          {/* CARD 1: SOU DONO DE RESTAURANTE (1 LOJA) */}
+          {/* CARD 1: SOU DONO DE RESTAURANTE (ACESSO ISOLADO AO UID DA LOJA) */}
           {showOwnerCard && (
             <section className="bg-white rounded-[24px] p-5 sm:p-6 border border-gray-200/90 shadow-xs flex flex-col justify-between space-y-5">
               <div className="space-y-4">
@@ -133,103 +90,40 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
                       🏪 Sou Dono de Restaurante (1 Loja)
                     </h2>
                     <p className="text-xs text-gray-500 mt-0.5">
-                      Acesso isolado apenas aos dados e pedidos da sua loja.
+                      Cada lojista acessa exclusivamente os dados, pedidos e impulsionamentos da própria loja autenticada.
                     </p>
                   </div>
                 </div>
 
-                <form onSubmit={handleOwnerSubmit} className="space-y-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                      Selecione sua loja
-                    </label>
-                    <select
-                      value={selectedStoreId}
-                      onChange={(e) => {
-                        setSelectedStoreId(e.target.value);
-                        setOwnerError('');
-                      }}
-                      className="w-full px-3.5 py-3 rounded-xl border border-gray-200 bg-gray-50 text-sm font-bold text-gray-900 focus:outline-none focus:border-[#D92027]"
-                    >
-                      {stores.map((store) => {
-                        const theme = getStoreAvatarTheme(store);
-                        return (
-                          <option key={store.id} value={store.id}>
-                            {theme.icon} {store.name} ({store.city})
-                          </option>
-                        );
-                      })}
-                    </select>
+                <div className="rounded-2xl bg-gray-50 border border-gray-200/80 p-4 space-y-2">
+                  <p className="text-xs font-bold text-gray-800">
+                    Acesso Protegido por Conta Parceiro
+                  </p>
+                  <p className="text-[11px] text-gray-500 leading-relaxed">
+                    Entre com seu e-mail e senha cadastrados ou crie sua conta de restaurante para gerenciar cardápio, cupons, entregas e impulsionamento de cards via PIX.
+                  </p>
+                </div>
+
+                {authUser && !isGoogleMaster && (
+                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900">
+                    Sessão ativa: <strong>{authUser.email}</strong>
                   </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                      PIN da Loja
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type={showOwnerPin ? 'text' : 'password'}
-                        inputMode="numeric"
-                        maxLength={8}
-                        required
-                        value={ownerPin}
-                        onChange={(e) => {
-                          setOwnerPin(e.target.value);
-                          setOwnerError('');
-                        }}
-                        placeholder="Digite o PIN (ex: 1234)"
-                        className="w-full pl-10 pr-10 py-3 rounded-xl border border-gray-200 bg-white text-sm font-bold tracking-widest focus:outline-none focus:border-[#D92027]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowOwnerPin((prev) => !prev)}
-                        aria-label={showOwnerPin ? 'Ocultar PIN' : 'Mostrar PIN'}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1"
-                      >
-                        {showOwnerPin ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-gray-400 mt-1">
-                      PIN padrão de demonstração: <strong>1234</strong>
-                    </p>
-                  </div>
-
-                  {ownerError && (
-                    <p
-                      role="alert"
-                      className="text-xs font-bold text-[#D92027] bg-red-50 px-3 py-2 rounded-xl"
-                    >
-                      {ownerError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    className="w-full min-h-[46px] py-3 px-4 rounded-2xl bg-[#D92027] hover:bg-red-700 text-white text-sm font-extrabold shadow-sm transition active:scale-[0.99]"
-                  >
-                    Entrar na Minha Loja →
-                  </button>
-                </form>
+                )}
               </div>
 
-              <div className="pt-3 border-t border-gray-100 text-center">
-                <button
-                  type="button"
-                  onClick={onOpenPartnerEmailAuth}
-                  className="text-xs font-bold text-gray-500 hover:text-[#D92027] transition"
-                >
-                  Possui conta Google/E-mail Parceiro? Entrar por aqui →
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={onOpenPartnerEmailAuth}
+                className="w-full min-h-[46px] py-3 px-4 rounded-2xl bg-[#D92027] hover:bg-red-700 text-white text-sm font-extrabold shadow-sm transition active:scale-[0.99]"
+              >
+                {authUser && !isGoogleMaster
+                  ? 'Abrir Painel da Minha Loja →'
+                  : 'Entrar com Minha Conta de Restaurante →'}
+              </button>
             </section>
           )}
 
-          {/* CARD 2: SOU MASTER ADMIN (MULTI-LOJAS) */}
+          {/* CARD 2: SOU MASTER ADMIN (CONTA GOOGLE MASTER VERIFICADA) */}
           {showMasterCard && (
             <section className="bg-neutral-950 text-white rounded-[24px] p-5 sm:p-6 border border-neutral-800 shadow-lg flex flex-col justify-between space-y-5">
               <div className="space-y-4">
@@ -239,95 +133,68 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
                   </div>
                   <div>
                     <h2 className="text-base font-extrabold text-white">
-                      👑 Sou Master Admin (Acesso Total Multi-Lojas)
+                      👑 Sou Master Admin (Acesso Total)
                     </h2>
                     <p className="text-xs text-neutral-400 mt-0.5">
-                      Controle geral da rede, comissões, cupons globais e novas lojas.
+                      Controle geral da plataforma, aprovação de impulsionamentos, cards oficiais e regras globais.
                     </p>
                   </div>
                 </div>
 
-                {isGoogleMaster && authUser && (
-                  <div className="bg-white/5 border border-[#FFB52E]/30 rounded-2xl p-3.5 space-y-2.5">
+                {isGoogleMaster && authUser ? (
+                  <div className="bg-white/5 border border-[#FFB52E]/30 rounded-2xl p-4 space-y-3">
                     <p className="text-xs text-neutral-200">
-                      Perfil Master conectado: <strong className="text-[#FFB52E]">{authUser.email}</strong>
+                      Conta Master verificada:{' '}
+                      <strong className="text-[#FFB52E]">{authUser.email}</strong>
                     </p>
                     <button
                       type="button"
                       onClick={onEnterMaster}
                       className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#FFB52E] hover:brightness-95 text-neutral-950 text-xs sm:text-sm font-extrabold transition"
                     >
-                      Entrar Direto como Master →
+                      Entrar no Painel Master →
                     </button>
                   </div>
-                )}
-
-                <form onSubmit={handleMasterSubmit} className="space-y-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                      PIN Master Exclusivo
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type={showMasterPin ? 'text' : 'password'}
-                        inputMode="numeric"
-                        maxLength={8}
-                        required
-                        value={masterPin}
-                        onChange={(e) => {
-                          setMasterPin(e.target.value);
-                          setMasterError('');
-                        }}
-                        placeholder="Digite o PIN Master (ex: 9999)"
-                        className="w-full pl-10 pr-10 py-3 rounded-xl border border-neutral-800 bg-neutral-900 text-white text-sm font-bold tracking-widest placeholder:text-neutral-500 focus:outline-none focus:border-[#FFB52E]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowMasterPin((prev) => !prev)}
-                        aria-label={showMasterPin ? 'Ocultar PIN Master' : 'Mostrar PIN Master'}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
-                      >
-                        {showMasterPin ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
+                ) : authUser ? (
+                  <div className="bg-red-950/50 border border-red-800/60 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-start gap-2 text-red-200">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+                      <div className="text-xs leading-relaxed">
+                        <p className="font-extrabold">Acesso Master não autorizado</p>
+                        <p className="text-red-300/90 mt-0.5">
+                          A conta conectada ({authUser.email}) não possui permissão de Master Admin.
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-[11px] text-neutral-500 mt-1">
-                      PIN Master de demonstração: <strong className="text-neutral-300">9999</strong>
+                    <button
+                      type="button"
+                      onClick={() => void onSignOutGoogle()}
+                      className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Desconectar e trocar conta</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="bg-white/5 border border-neutral-800 rounded-2xl p-4 space-y-2">
+                    <p className="text-xs font-bold text-neutral-200">
+                      Autenticação Obrigatória
+                    </p>
+                    <p className="text-[11px] text-neutral-400 leading-relaxed">
+                      Conecte sua Conta Google Master verificada para desbloquear as configurações globais, preços e fila de impulsionamentos.
                     </p>
                   </div>
-
-                  {masterError && (
-                    <p
-                      role="alert"
-                      className="text-xs font-bold text-red-300 bg-red-950/60 border border-red-800/60 px-3 py-2 rounded-xl"
-                    >
-                      {masterError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    className="w-full min-h-[46px] py-3 px-4 rounded-2xl bg-white hover:bg-neutral-100 text-neutral-950 text-sm font-extrabold transition active:scale-[0.99]"
-                  >
-                    Acessar Painel Master →
-                  </button>
-                </form>
+                )}
               </div>
 
               {!isGoogleMaster && (
-                <div className="pt-3 border-t border-neutral-800 text-center">
-                  <button
-                    type="button"
-                    onClick={() => void onSignInGoogle()}
-                    className="text-xs font-bold text-neutral-400 hover:text-[#FFB52E] transition"
-                  >
-                    Ou autenticar com sua Conta Google Master →
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => void onSignInGoogle()}
+                  className="w-full min-h-[46px] py-3 px-4 rounded-2xl bg-white hover:bg-neutral-100 text-neutral-950 text-sm font-extrabold transition active:scale-[0.99]"
+                >
+                  Conectar Conta Google Master →
+                </button>
               )}
             </section>
           )}

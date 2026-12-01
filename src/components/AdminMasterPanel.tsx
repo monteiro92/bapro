@@ -1,25 +1,42 @@
 import React, { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  DEFAULT_BOOST_PACKAGES,
+  DEFAULT_MASTER_PIX_KEY,
+  DEFAULT_MASTER_WHATSAPP,
+  DEFAULT_PROMO_BOOST_CONFIG,
   formatBRL,
   isStoreTurboDelivery,
+  resolveEffectivePromoCardStatus,
   resolveMenuItemImage,
   STORE_ICON_OPTIONS,
 } from '../data/saboroData';
 import { isVerifiedAdminUser, syncStoreTurboDelivery } from '../firebase';
 import {
   AdminOrderLifecycleStatus,
+  BoostPackageConfig,
+  BoostRequest,
+  BoostSpaceId,
   CategoryKey,
   Coupon,
   MenuItem,
   OrderStatus,
+  PromoBoostConfig,
+  PromoCarouselCard,
+  PromoStory,
   Restaurant,
   StoreNeighborhoodFee,
 } from '../types/saboro';
+import {
+  AdminMasterBoostsSection,
+  AdminMasterStoriesSection,
+  MasterOfficialStoryInput,
+} from './AdminMasterBoostsAndStories';
 import { AdminMasterCidades } from './AdminMasterCidades';
 import { AdminMasterDestaques } from './AdminMasterDestaques';
 import { OwnerIsolatedPanel } from './OwnerIsolatedPanel';
 import { OwnerCouponInput } from './OwnerMenuAndCoupons';
+import { OwnerStoryInput } from './OwnerStoriesAndBoost';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 
 interface AdminMasterPanelProps {
@@ -47,6 +64,32 @@ interface AdminMasterPanelProps {
   setCommissionPct: React.Dispatch<React.SetStateAction<number>>;
   activeCities: string[];
   onToggleCityActive?: (cityState: string) => void;
+  boostPackages?: BoostPackageConfig[];
+  onUpdateBoostPackagePrice?: (spaceId: BoostSpaceId, price: number) => void;
+  boostRequests?: BoostRequest[];
+  onApproveBoostRequest?: (requestId: string) => void;
+  onRejectBoostRequest?: (requestId: string) => void;
+  onMasterSetStoreBoost?: (
+    storeId: string,
+    spaceId: BoostSpaceId,
+    mode: 'activate_paid' | 'activate_free_trial' | 'pause'
+  ) => void;
+  onRequestStoreBoost?: (storeId: string, spaceId: BoostSpaceId) => void;
+  masterPixKey?: string;
+  onUpdateMasterPixKey?: (pixKey: string) => void;
+  masterWhatsapp?: string;
+  onUpdateMasterWhatsapp?: (wa: string) => void;
+  stories?: PromoStory[];
+  onPublishOfficialStory?: (input: MasterOfficialStoryInput) => void;
+  onPublishStoreStory?: (store: Restaurant, input: OwnerStoryInput) => void;
+  onToggleStoryActive?: (storyId: string) => void;
+  onDeleteStory?: (storyId: string) => void;
+  promoCards?: PromoCarouselCard[];
+  promoBoostConfig?: PromoBoostConfig;
+  onSavePromoCard?: (card: PromoCarouselCard) => void;
+  onDeletePromoCard?: (cardId: string) => void;
+  onMovePromoCardPriority?: (cardId: string, direction: 'up' | 'down', groupOfficial: boolean) => void;
+  onSavePromoBoostConfig?: (config: PromoBoostConfig) => Promise<void> | void;
   authUser: User | null;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
@@ -55,7 +98,7 @@ interface AdminMasterPanelProps {
   onToast: (msg: string) => void;
 }
 
-type MasterSubTab = 'stores' | 'popup' | 'settings';
+type MasterSubTab = 'stores' | 'boosts' | 'stories' | 'popup' | 'settings';
 
 const CATEGORY_GRADIENTS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Lanches: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
@@ -87,6 +130,28 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   setCommissionPct,
   activeCities,
   onToggleCityActive,
+  boostPackages = DEFAULT_BOOST_PACKAGES,
+  onUpdateBoostPackagePrice,
+  boostRequests = [],
+  onApproveBoostRequest,
+  onRejectBoostRequest,
+  onMasterSetStoreBoost,
+  onRequestStoreBoost,
+  masterPixKey = DEFAULT_MASTER_PIX_KEY,
+  onUpdateMasterPixKey,
+  masterWhatsapp = DEFAULT_MASTER_WHATSAPP,
+  onUpdateMasterWhatsapp,
+  stories = [],
+  onPublishOfficialStory,
+  onPublishStoreStory,
+  onToggleStoryActive,
+  onDeleteStory,
+  promoCards = [],
+  promoBoostConfig = DEFAULT_PROMO_BOOST_CONFIG,
+  onSavePromoCard,
+  onDeletePromoCard,
+  onMovePromoCardPriority,
+  onSavePromoBoostConfig,
   authUser,
   onSignInGoogle,
   onSignOutGoogle,
@@ -107,7 +172,6 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [newStoreName, setNewStoreName] = useState('');
   const [newOwnerName, setNewOwnerName] = useState('');
   const [newOwnerPhone, setNewOwnerPhone] = useState('(99) 99999-0000');
-  const [newOwnerPin, setNewOwnerPin] = useState('1234');
   const [newStoreCity, setNewStoreCity] = useState(activeCities[0] || 'Balsas - MA');
   const [newStoreCategory, setNewStoreCategory] =
     useState<Exclude<CategoryKey, 'Todos'>>('Lanches');
@@ -115,10 +179,32 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [newStoreLogoUrl, setNewStoreLogoUrl] = useState<string>('');
 
   const totalGmv = useMemo(() => stores.reduce((sum, s) => sum + s.revenue, 0), [stores]);
-  const masterEarnings = useMemo(
+  const masterCommissionEarnings = useMemo(
     () => totalGmv * (commissionPct / 100),
     [totalGmv, commissionPct]
   );
+  const boostRevenue = useMemo(() => {
+    const legacyBoostTotal = boostRequests
+      .filter((req) => req.status === 'aprovado' && !req.isFreeTrial)
+      .reduce((sum, req) => sum + (Number(req.weeklyPrice) || 0), 0);
+    const promoCardTotal = promoCards
+      .filter(
+        (card) =>
+          !card.isOfficial &&
+          (card.paymentStatus === 'RECEIVED' || card.paymentStatus === 'CONFIRMED') &&
+          Number(card.pricePaid) > 0
+      )
+      .reduce((sum, card) => sum + (Number(card.pricePaid) || 0), 0);
+    return legacyBoostTotal + promoCardTotal;
+  }, [boostRequests, promoCards]);
+  const masterTotalProfit = masterCommissionEarnings + boostRevenue;
+  const pendingBoostsCount = useMemo(() => {
+    const legacyPending = boostRequests.filter((req) => req.status === 'aguardando_aprovacao').length;
+    const cardsPending = promoCards.filter(
+      (c) => !c.isOfficial && resolveEffectivePromoCardStatus(c) === 'aguardando_aprovacao'
+    ).length;
+    return legacyPending + cardsPending;
+  }, [boostRequests, promoCards]);
   const openStoresCount = useMemo(() => stores.filter((s) => s.isOpen).length, [stores]);
 
   const inspectedStore = useMemo(
@@ -139,6 +225,22 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     [coupons, inspectedStore]
   );
 
+  const inspectedStoreStories = useMemo(
+    () =>
+      inspectedStore
+        ? stories.filter((st) => st.storeId === inspectedStore.id)
+        : [],
+    [stories, inspectedStore]
+  );
+
+  const inspectedStorePromoCards = useMemo(
+    () =>
+      inspectedStore
+        ? promoCards.filter((card) => card.storeId === inspectedStore.id)
+        : [],
+    [promoCards, inspectedStore]
+  );
+
   const toggleStoreOpenById = (storeId: string) => {
     const target = stores.find((s) => s.id === storeId);
     setStores((prev) =>
@@ -157,6 +259,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     const target = stores.find((s) => s.id === storeId);
     if (!target) return;
     const nextTurbo = !isStoreTurboDelivery(target);
+    if (onMasterSetStoreBoost) {
+      onMasterSetStoreBoost(storeId, 'fome_20m', nextTurbo ? 'activate_free_trial' : 'pause');
+      return;
+    }
     setStores((prev) =>
       prev.map((s) => (s.id === storeId ? { ...s, turboDelivery: nextTurbo } : s))
     );
@@ -183,7 +289,6 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           : `55${cleanDigits}`
         : '5599999990099';
 
-    const cleanPin = newOwnerPin.trim() || '1234';
     const cleanLogoUrl = newStoreLogoUrl.trim() || undefined;
     const starterItem: MenuItem = {
       id: `item-${Date.now()}`,
@@ -210,7 +315,6 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
       promoBadge: 'Nova Loja',
       cardGradient: CATEGORY_GRADIENTS[newStoreCategory],
       ownerName: newOwnerName.trim(),
-      ownerPin: cleanPin,
       whatsappNumber: waDigits,
       whatsappDisplay: newOwnerPhone.trim() || '(99) 99999-0000',
       isOpen: true,
@@ -222,12 +326,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     setStores((prev) => [...prev, created]);
     setNewStoreName('');
     setNewOwnerName('');
-    setNewOwnerPin('1234');
     setNewStoreLogoUrl('');
     setNewStoreCategory('Lanches');
     setNewStoreIcon('🍔');
     setShowNewStoreModal(false);
-    onToast(`Loja ${created.name} cadastrada! PIN do dono: ${cleanPin}`);
+    onToast(`Loja ${created.name} cadastrada! O parceiro deve acessar com seu e-mail cadastrado.`);
   };
 
   const handleCreatePopupCoupon = (e: React.FormEvent) => {
@@ -245,11 +348,22 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
       <OwnerIsolatedPanel
         store={inspectedStore}
         storeCoupons={inspectedStoreCoupons}
+        storeStories={inspectedStoreStories}
+        storePromoCards={inspectedStorePromoCards}
+        promoBoostConfig={promoBoostConfig}
+        boostPackages={boostPackages}
+        masterPixKey={masterPixKey}
+        masterWhatsapp={masterWhatsapp}
         masterBanner={{
           onBackToMaster: () => setInspectedStoreId(null),
         }}
         onToggleOpen={() => toggleStoreOpenById(inspectedStore.id)}
         onToggleTurbo={() => toggleStoreTurboById(inspectedStore.id)}
+        onPublishStory={(input) => onPublishStoreStory?.(inspectedStore, input)}
+        onDeleteStory={(storyId) => onDeleteStory?.(storyId)}
+        onRequestBoost={(spaceId) => onRequestStoreBoost?.(inspectedStore.id, spaceId)}
+        onSavePromoCard={onSavePromoCard}
+        onDeletePromoCard={onDeletePromoCard}
         onSimulateOrder={() => {
           const code = `#SB-${Math.floor(8510 + Math.random() * 480)}`;
           const firstAvailable =
@@ -430,7 +544,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
       </header>
 
       <main className="max-w-5xl mx-auto px-3 sm:px-4 pt-5 space-y-5">
-        {/* KPIs Globais da Plataforma em grade 2x2 (sem cortes) */}
+        {/* KPIs Globais da Plataforma em grade 2x2 */}
         <section aria-label="Indicadores da plataforma" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums">
           <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
             <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
@@ -442,18 +556,18 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           </div>
           <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
             <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
-              Seu Lucro Master ({commissionPct}%)
+              Receita Impulsionamentos (R$)
             </p>
-            <p className="text-lg sm:text-2xl font-extrabold text-[#D92027] mt-1">
-              {formatBRL(masterEarnings)}
+            <p className="text-lg sm:text-2xl font-extrabold text-amber-600 mt-1">
+              {formatBRL(boostRevenue)}
             </p>
           </div>
           <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
             <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
-              Total de Lojas
+              Lucro Master (Comissões + Ads)
             </p>
-            <p className="text-lg sm:text-2xl font-extrabold text-gray-950 mt-1">
-              {stores.length} lojas
+            <p className="text-lg sm:text-2xl font-extrabold text-[#D92027] mt-1">
+              {formatBRL(masterTotalProfit)}
             </p>
           </div>
           <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
@@ -466,10 +580,18 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           </div>
         </section>
 
-        {/* 3 Abas Exclusivas do Master */}
-        <div className="flex gap-2 overflow-x-auto no-scrollbar">
+        {/* Abas Exclusivas do Master */}
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
           {[
             { id: 'stores' as const, label: '🏪 Rede de Lojas' },
+            {
+              id: 'boosts' as const,
+              label:
+                pendingBoostsCount > 0
+                  ? `🚀 Impulsionamentos & Ads (${pendingBoostsCount})`
+                  : '🚀 Impulsionamentos & Ads',
+            },
+            { id: 'stories' as const, label: `📸 Stories Oficiais (${stories.length})` },
             { id: 'popup' as const, label: '🎟️ Cupons Pop-up Central' },
             { id: 'settings' as const, label: '⚙️ Configurações & Taxas' },
           ].map((tab) => (
@@ -543,7 +665,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-gray-500">Dono(a):</span>
                           <span className="font-bold text-gray-900 truncate">
-                            {store.ownerName} (PIN: {store.ownerPin || '1234'})
+                            {store.ownerName}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
@@ -614,7 +736,48 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           </section>
         )}
 
-        {/* ABA 2: CUPONS POP-UP CENTRAL */}
+        {/* ABA 2: IMPULSIONAMENTOS & ADS */}
+        {masterSubTab === 'boosts' && (
+          <AdminMasterBoostsSection
+            stores={stores}
+            coupons={coupons}
+            packages={boostPackages}
+            requests={boostRequests}
+            promoCards={promoCards}
+            promoBoostConfig={promoBoostConfig}
+            masterPixKey={masterPixKey}
+            masterWhatsapp={masterWhatsapp}
+            onUpdatePackagePrice={(spaceId, price) =>
+              onUpdateBoostPackagePrice?.(spaceId, price)
+            }
+            onUpdateMasterPixKey={(pix) => onUpdateMasterPixKey?.(pix)}
+            onUpdateMasterWhatsapp={(wa) => onUpdateMasterWhatsapp?.(wa)}
+            onApproveRequest={(reqId) => onApproveBoostRequest?.(reqId)}
+            onRejectRequest={(reqId) => onRejectBoostRequest?.(reqId)}
+            onMasterSetStoreBoost={(storeId, spaceId, mode) =>
+              onMasterSetStoreBoost?.(storeId, spaceId, mode)
+            }
+            onSavePromoCard={onSavePromoCard}
+            onDeletePromoCard={onDeletePromoCard}
+            onMovePromoCardPriority={onMovePromoCardPriority}
+            onSavePromoBoostConfig={onSavePromoBoostConfig}
+            onToast={onToast}
+          />
+        )}
+
+        {/* ABA 3: STORIES OFICIAIS */}
+        {masterSubTab === 'stories' && (
+          <AdminMasterStoriesSection
+            stores={stores}
+            stories={stories}
+            onPublishOfficialStory={(input) => onPublishOfficialStory?.(input)}
+            onToggleStoryActive={(storyId) => onToggleStoryActive?.(storyId)}
+            onDeleteStory={(storyId) => onDeleteStory?.(storyId)}
+            onToast={onToast}
+          />
+        )}
+
+        {/* ABA 4: CUPONS POP-UP CENTRAL */}
         {masterSubTab === 'popup' && (
           <section className="space-y-4">
             <div className="bg-white rounded-[20px] p-4 sm:p-5 border border-gray-200/80 shadow-xs">
@@ -860,31 +1023,14 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#D92027]"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1">WhatsApp</label>
-                <input
-                  type="text"
-                  value={newOwnerPhone}
-                  onChange={(e) => setNewOwnerPhone(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#D92027]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1">
-                  PIN do Dono *
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  required
-                  maxLength={8}
-                  value={newOwnerPin}
-                  onChange={(e) => setNewOwnerPin(e.target.value)}
-                  placeholder="Ex: 1234"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-extrabold tracking-widest focus:outline-none focus:border-[#D92027]"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-600 mb-1">WhatsApp</label>
+              <input
+                type="text"
+                value={newOwnerPhone}
+                onChange={(e) => setNewOwnerPhone(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#D92027]"
+              />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>

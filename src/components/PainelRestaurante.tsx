@@ -28,6 +28,7 @@ import {
   handleFirestoreError,
   OperationType,
   PartnerStoreDoc,
+  subscribeStorePromoCards,
   syncStoreTurboDelivery,
 } from '../firebase';
 import {
@@ -37,6 +38,8 @@ import {
   Coupon,
   MenuItem,
   OrderStatus,
+  PromoBoostConfig,
+  PromoCarouselCard,
   Restaurant,
   StoreNeighborhoodFee,
 } from '../types/saboro';
@@ -63,6 +66,10 @@ export interface PainelRestauranteProps {
   onUpdateCoupon?: (couponId: string, patch: Partial<Coupon>) => void;
   onDeleteCoupon?: (couponId: string) => void;
   onToggleCouponActive?: (couponId: string) => void;
+  promoCards?: PromoCarouselCard[];
+  promoBoostConfig?: PromoBoostConfig;
+  onSavePromoCard?: (card: PromoCarouselCard) => void;
+  onDeletePromoCard?: (cardId: string) => void;
   onSyncCustomerOrderStatus?: (orderId: string, status: OrderStatus) => void;
   onExitToClient?: () => void;
   onToast?: (msg: string) => void;
@@ -92,12 +99,17 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   onUpdateCoupon,
   onDeleteCoupon,
   onToggleCouponActive,
+  promoCards,
+  promoBoostConfig,
+  onSavePromoCard,
+  onDeletePromoCard,
   onSyncCustomerOrderStatus,
   onExitToClient,
   onToast,
 }) => {
   const [storeSubTab, setStoreSubTab] = useState<StoreSubTab>('orders');
   const [remoteStore, setRemoteStore] = useState<PartnerStoreDoc | null>(null);
+  const [remotePromoCards, setRemotePromoCards] = useState<PromoCarouselCard[]>([]);
   const [loadingStore, setLoadingStore] = useState(true);
   const [remoteOrders, setRemoteOrders] = useState<FirestoreOrderDoc[]>([]);
   const [localFallbackOrders, setLocalFallbackOrders] = useState<BranchOrder[]>([]);
@@ -170,6 +182,20 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     );
     return () => unsub();
   }, [user.uid]);
+
+  useEffect(() => {
+    const unsub = subscribeStorePromoCards(user.uid, setRemotePromoCards);
+    return () => unsub();
+  }, [user.uid]);
+
+  const storePromoCards = useMemo(() => {
+    const map = new Map<string, PromoCarouselCard>();
+    (promoCards || [])
+      .filter((c) => c.storeId === user.uid && !c.isOfficial)
+      .forEach((c) => map.set(c.id, c));
+    remotePromoCards.forEach((c) => map.set(c.id, c));
+    return Array.from(map.values());
+  }, [promoCards, remotePromoCards, user.uid]);
 
   const syncedStore = useMemo(
     () => stores?.find((s) => s.id === user.uid) || null,
@@ -895,6 +921,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
               saldoCupons: Number(remoteStoreExtended?.saldoCupons || 0),
               bannerUrl: remoteStoreExtended?.bannerUrl,
             }}
+            storeCoupons={storeCoupons}
+            storePromoCards={storePromoCards}
+            promoBoostConfig={promoBoostConfig}
+            onSavePromoCard={onSavePromoCard}
+            onDeletePromoCard={onDeletePromoCard}
             onIrParaCupons={() => setStoreSubTab('coupons')}
             onToast={notify}
           />

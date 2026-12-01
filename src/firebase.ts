@@ -10,6 +10,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -25,7 +26,13 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import { AdminOrderLifecycleStatus, CategoryKey, StoreNeighborhoodFee } from './types/saboro';
+import {
+  AdminOrderLifecycleStatus,
+  CategoryKey,
+  PromoBoostConfig,
+  PromoCarouselCard,
+  StoreNeighborhoodFee,
+} from './types/saboro';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -416,4 +423,127 @@ export function subscribeEntregaTurbo(
       console.error('Erro ao sincronizar Entrega Turbo:', error);
     }
   );
+}
+
+export function subscribePublicPromoCards(
+  onData: (cards: PromoCarouselCard[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'promo_cards'), where('status', '==', 'ativo'), limit(50));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => d.data() as PromoCarouselCard));
+    },
+    (error) => {
+      console.warn('Promo cards públicos indisponíveis no Firestore:', error);
+    }
+  );
+}
+
+export function subscribeStorePromoCards(
+  storeId: string,
+  onData: (cards: PromoCarouselCard[]) => void
+): Unsubscribe {
+  if (!storeId) return () => {};
+  const q = query(collection(db, 'promo_cards'), where('storeId', '==', storeId), limit(50));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => d.data() as PromoCarouselCard));
+    },
+    (error) => {
+      console.warn('Erro ao carregar promo_cards da loja:', error);
+    }
+  );
+}
+
+export function subscribeAllPromoCardsForAdmin(
+  onData: (cards: PromoCarouselCard[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'promo_cards'), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => d.data() as PromoCarouselCard));
+    },
+    (error) => {
+      console.warn('Erro ao carregar promo_cards no Master:', error);
+    }
+  );
+}
+
+export async function upsertPromoCardFirestore(card: PromoCarouselCard): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const cleanId = sanitizeId(card.id, `promo-${Date.now()}`);
+  try {
+    const cleanPayload: Record<string, unknown> = {
+      ...card,
+      id: cleanId,
+      title: card.title.slice(0, 28),
+      updatedAt: card.updatedAt || new Date().toISOString(),
+    };
+    Object.keys(cleanPayload).forEach((k) => {
+      if (cleanPayload[k] === undefined) delete cleanPayload[k];
+    });
+    await setDoc(doc(db, 'promo_cards', cleanId), cleanPayload, { merge: true });
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível sincronizar card promocional no Firestore:', error);
+    return false;
+  }
+}
+
+export async function deletePromoCardFirestore(cardId: string): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const cleanId = sanitizeId(cardId, '');
+  if (!cleanId) return false;
+  try {
+    await deleteDoc(doc(db, 'promo_cards', cleanId));
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível excluir card promocional no Firestore:', error);
+    return false;
+  }
+}
+
+export function subscribePromoBoostConfig(
+  onData: (config: PromoBoostConfig) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'platform_config', 'promo_boost'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() as Partial<PromoBoostConfig>;
+      onData({
+        pricePerPeriod: Number(data.pricePerPeriod) > 0 ? Number(data.pricePerPeriod) : 24.9,
+        durationDays: Number(data.durationDays) >= 1 ? Number(data.durationDays) : 7,
+        approvalMode: data.approvalMode === 'automatico' ? 'automatico' : 'manual',
+        updatedAt: data.updatedAt,
+      });
+    },
+    (error) => {
+      console.warn('Configuração de impulsionamento indisponível no Firestore:', error);
+    }
+  );
+}
+
+export async function savePromoBoostConfigFirestore(
+  config: PromoBoostConfig
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  try {
+    await setDoc(doc(db, 'platform_config', 'promo_boost'), {
+      pricePerPeriod: Math.max(1, Math.round(Number(config.pricePerPeriod) * 100) / 100),
+      durationDays: Math.max(1, Math.min(365, Math.round(Number(config.durationDays)))),
+      approvalMode: config.approvalMode === 'automatico' ? 'automatico' : 'manual',
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar config de impulsionamento no Firestore:', error);
+    return false;
+  }
 }

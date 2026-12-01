@@ -8,7 +8,6 @@ import { CouponsPopupModal } from './components/CouponsPopupModal';
 import { RestaurantCardArtwork } from './components/FoodIllustrations';
 import { CategoriasCarousel } from './components/CategoriasCarousel';
 import { ManagementPortal, PortalInitialFocus } from './components/ManagementPortal';
-import { OwnerIsolatedPanel } from './components/OwnerIsolatedPanel';
 import { PainelRestaurante } from './components/PainelRestaurante';
 import { PainelRestauranteProtegido } from './components/PainelRestauranteProtegido';
 import { OfflineIndicator, PWAInstallMenuRow } from './components/PWAInstallBanner';
@@ -17,38 +16,63 @@ import { BannerCarrossel3 } from './components/RestaurantesDestaqueCarousel';
 import { VitrineEntregaGratis } from './components/VitrineEntregaGratis';
 import { ListaLojasSaboro } from './components/ListaLojasSaboro';
 import { BotaoFomeAgora } from './components/BotaoFomeAgora';
+import { CardsPromocionaisCarrossel } from './components/CardsPromocionaisCarrossel';
+import { CitySelectorModal } from './components/CitySelectorModal';
 import { EntregaTurboModal } from './components/EntregaTurboModal';
 import { HeaderSaboro } from './components/HeaderSaboro';
 import { AvatarBadge, SeletorAvatarPerfil } from './components/SeletorAvatarPerfil';
 import { SplashScreen } from './components/SplashScreen';
+import { StoriesBar } from './components/StoriesBar';
+import { StoryViewerModal } from './components/StoryViewerModal';
 import { TrackOrderPage, TrackOrderViewData } from './components/TrackOrderPage';
+import { OwnerStoryInput } from './components/OwnerStoriesAndBoost';
+import { MasterOfficialStoryInput } from './components/AdminMasterBoostsAndStories';
 import {
   COUPONS,
+  DEFAULT_BOOST_PACKAGES,
+  DEFAULT_MASTER_PIX_KEY,
+  DEFAULT_MASTER_WHATSAPP,
+  DEFAULT_PROMO_BOOST_CONFIG,
   extractNeighborhoodShortName,
   formatBRL,
   getEffectiveDeliveryFee,
   getStoreAvatarTheme,
   INITIAL_NOTIFICATIONS,
+  INITIAL_PROMO_CARDS,
+  INITIAL_STORIES,
+  isPromoCardPubliclyVisible,
+  isStoreBoostActive,
   isStoreTurboDelivery,
   NEIGHBORHOODS,
   normalizeGeoText,
+  resolveEffectivePromoCardStatus,
   resolveMenuItemImage,
   RESTAURANTS,
+  sortPromoCardsForHome,
 } from './data/saboroData';
 import {
   createFirestoreOrder,
+  deletePromoCardFirestore,
   getPartnerStoreByUid,
   isVerifiedAdminUser,
   PartnerStoreDoc,
+  savePromoBoostConfigFirestore,
   signInWithGoogle,
   signOutFirebase,
+  subscribeAllPromoCardsForAdmin,
   subscribeAuthState,
   subscribeEntregaTurbo,
   subscribeOrdersForUser,
+  subscribePromoBoostConfig,
+  subscribePublicPromoCards,
   syncStoreTurboDelivery,
+  upsertPromoCardFirestore,
 } from './firebase';
 import {
   AdminOrderLifecycleStatus,
+  BoostPackageConfig,
+  BoostRequest,
+  BoostSpaceId,
   BranchOrderStatus,
   CartState,
   CategoryKey,
@@ -58,6 +82,10 @@ import {
   NotificationItem,
   OrderRecord,
   OrderStatus,
+  PromoBoostConfig,
+  PromoCardAction,
+  PromoCarouselCard,
+  PromoStory,
   Restaurant,
   RestaurantId,
   TabKey,
@@ -71,10 +99,19 @@ const STORAGE_KEYS = {
   COUPON: 'saboro_coupon_v1',
   NEIGHBORHOOD: 'saboro_neighborhood_v1',
   NEIGHBORHOOD_CHOSEN: 'saboro_neighborhood_chosen_v1',
+  CITY_CHOSEN: 'saboro_city_chosen_v1',
   STORES: 'saboro_stores_v2',
   COUPONS_LIST: 'saboro_coupons_list_v2',
   COMMISSION: 'saboro_commission_v1',
   THEME: 'saboro_theme_v1',
+  STORIES: 'saboro_stories_v1',
+  VIEWED_STORIES: 'saboro_viewed_stories_v1',
+  BOOST_PACKAGES: 'saboro_boost_packages_v1',
+  BOOST_REQUESTS: 'saboro_boost_requests_v1',
+  PROMO_CARDS: 'saboro_promo_cards_v1',
+  PROMO_BOOST_CONFIG: 'saboro_promo_boost_config_v1',
+  MASTER_PIX: 'saboro_master_pix_v1',
+  MASTER_WA: 'saboro_master_wa_v1',
 };
 
 function extractTrackedOrderIdFromUrl(): string | null {
@@ -169,6 +206,8 @@ export default function App() {
     extractTrackedOrderIdFromUrl() ? 'pedidos' : 'inicio'
   );
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey>('Todos');
+  const [activePromoFilter, setActivePromoFilter] = useState<PromoCardAction | null>(null);
+  const [activePromoCardId, setActivePromoCardId] = useState<string | null>(null);
   const [homeSearch, setHomeSearch] = useState('');
   const [tabSearch, setTabSearch] = useState('');
   const [isTurboModalOpen, setIsTurboModalOpen] = useState(false);
@@ -266,9 +305,21 @@ export default function App() {
                 : store.id === 'saboro-express' && store.icon === '🥩'
                   ? '🍛'
                   : store.icon || getStoreAvatarTheme(store).icon;
+            const resolvedBoosts =
+              typeof store.boosts !== 'undefined'
+                ? store.boosts
+                : defaultStore?.boosts ||
+                  (typeof store.turboDelivery === 'boolean'
+                    ? {
+                        fome_20m: {
+                          status: store.turboDelivery ? 'ativo' : 'inativo',
+                        },
+                      }
+                    : undefined);
             return {
               ...store,
               icon: normalizedIcon,
+              ...(resolvedBoosts ? { boosts: resolvedBoosts } : {}),
               menu: (store.menu || []).map((item) => {
                 const defaultItem = defaultStore?.menu.find((m) => m.id === item.id);
                 const isLegacyAcaiNinhoUrl =
@@ -311,6 +362,111 @@ export default function App() {
     return 10;
   });
 
+  const [stories, setStories] = useState<PromoStory[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.STORIES);
+      if (saved) {
+        const parsed = JSON.parse(saved) as PromoStory[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return INITIAL_STORIES;
+  });
+
+  const [viewedStoryIds, setViewedStoryIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.VIEWED_STORIES);
+      if (saved) {
+        const parsed = JSON.parse(saved) as string[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
+
+  const [boostPackages, setBoostPackages] = useState<BoostPackageConfig[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.BOOST_PACKAGES);
+      if (saved) {
+        const parsed = JSON.parse(saved) as BoostPackageConfig[];
+        if (Array.isArray(parsed) && parsed.length === 3) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_BOOST_PACKAGES;
+  });
+
+  const [boostRequests, setBoostRequests] = useState<BoostRequest[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.BOOST_REQUESTS);
+      if (saved) {
+        const parsed = JSON.parse(saved) as BoostRequest[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [promoCards, setPromoCards] = useState<PromoCarouselCard[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.PROMO_CARDS);
+      if (saved) {
+        const parsed = JSON.parse(saved) as PromoCarouselCard[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((card) => ({
+            ...card,
+            status: resolveEffectivePromoCardStatus(card),
+          }));
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return INITIAL_PROMO_CARDS;
+  });
+
+  const [promoBoostConfig, setPromoBoostConfig] = useState<PromoBoostConfig>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.PROMO_BOOST_CONFIG);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<PromoBoostConfig>;
+        return {
+          pricePerPeriod: Number(parsed.pricePerPeriod) > 0 ? Number(parsed.pricePerPeriod) : DEFAULT_PROMO_BOOST_CONFIG.pricePerPeriod,
+          durationDays: Number(parsed.durationDays) >= 1 ? Number(parsed.durationDays) : DEFAULT_PROMO_BOOST_CONFIG.durationDays,
+          approvalMode: parsed.approvalMode === 'automatico' ? 'automatico' : 'manual',
+          updatedAt: parsed.updatedAt,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_PROMO_BOOST_CONFIG;
+  });
+
+  const [masterPixKey, setMasterPixKey] = useState<string>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.MASTER_PIX) || DEFAULT_MASTER_PIX_KEY;
+    } catch {
+      return DEFAULT_MASTER_PIX_KEY;
+    }
+  });
+
+  const [masterWhatsapp, setMasterWhatsapp] = useState<string>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.MASTER_WA) || DEFAULT_MASTER_WHATSAPP;
+    } catch {
+      return DEFAULT_MASTER_WHATSAPP;
+    }
+  });
+
   const [pausedCities, setPausedCities] = useState<string[]>([]);
   const cidadesAtendidas = useCidadesAtendidas();
   const activeCities = useMemo(
@@ -333,12 +489,25 @@ export default function App() {
   const [portalFocus, setPortalFocus] = useState<PortalInitialFocus | null>(() =>
     resolveInitialPortalFocusFromUrl()
   );
-  const [isolatedOwnerStoreId, setIsolatedOwnerStoreId] = useState<string | null>(null);
   const [isMasterUnlocked, setIsMasterUnlocked] = useState<boolean>(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [showSplash, setShowSplash] = useState(
     () => !extractTrackedOrderIdFromUrl() && !resolveInitialPortalFocusFromUrl()
   );
+  const [hasChosenCity, setHasChosenCity] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.CITY_CHOSEN) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [isCityModalOpen, setIsCityModalOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.CITY_CHOSEN) !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [isCouponsPopupOpen, setIsCouponsPopupOpen] = useState(false);
   const [isNeighborhoodModalOpen, setIsNeighborhoodModalOpen] = useState(false);
   const [neighborhoodCityFilter, setNeighborhoodCityFilter] = useState<'Balsas - MA' | 'Riachão - MA'>('Balsas - MA');
@@ -436,6 +605,9 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = subscribeAuthState((user) => {
       setAuthUser(user);
+      if (!user || !isVerifiedAdminUser(user)) {
+        setIsMasterUnlocked(false);
+      }
       if (!user) {
         setIsPartnerStoreOwner(false);
         return;
@@ -481,11 +653,73 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const syncRemotePromoCards = (remoteCards: PromoCarouselCard[]) => {
+      if (remoteCards.length === 0) return;
+      setPromoCards((prev) => {
+        const byId = new Map<string, PromoCarouselCard>(prev.map((c) => [c.id, c]));
+        remoteCards.forEach((rc) => {
+          byId.set(rc.id, {
+            ...rc,
+            status: resolveEffectivePromoCardStatus(rc),
+          });
+        });
+        return sortPromoCardsForHome(Array.from(byId.values()));
+      });
+    };
+
+    const unsubCards = isVerifiedAdminUser(authUser)
+      ? subscribeAllPromoCardsForAdmin(syncRemotePromoCards)
+      : subscribePublicPromoCards(syncRemotePromoCards);
+    const unsubConfig = subscribePromoBoostConfig((cfg) => {
+      setPromoBoostConfig(cfg);
+    });
+
+    fetch('/api/promo-boost-config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Number(data.pricePerPeriod) > 0) {
+          setPromoBoostConfig({
+            pricePerPeriod: Number(data.pricePerPeriod),
+            durationDays: Number(data.durationDays) >= 1 ? Number(data.durationDays) : 7,
+            approvalMode: data.approvalMode === 'automatico' ? 'automatico' : 'manual',
+            updatedAt: data.updatedAt,
+          });
+        }
+      })
+      .catch(() => {
+        // fallback local/Firestore
+      });
+
+    return () => {
+      unsubCards();
+      unsubConfig();
+    };
+  }, [authUser]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const nowMs = Date.now();
+      setPromoCards((prev) => {
+        let changed = false;
+        const next = prev.map((card) => {
+          const eff = resolveEffectivePromoCardStatus(card, nowMs);
+          if (eff !== card.status) {
+            changed = true;
+            return { ...card, status: eff };
+          }
+          return card;
+        });
+        return changed ? next : prev;
+      });
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     const syncRoute = () => {
       setTrackedOrderId(extractTrackedOrderIdFromUrl());
       const focus = resolveInitialPortalFocusFromUrl();
       if (focus) {
-        setIsolatedOwnerStoreId(null);
         setIsMasterUnlocked(false);
         setIsPartnerAuthOpen(false);
         setPortalFocus(focus);
@@ -657,6 +891,14 @@ export default function App() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(STORAGE_KEYS.CITY_CHOSEN, hasChosenCity ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [hasChosenCity]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(stores));
     } catch {
       // ignore
@@ -678,6 +920,110 @@ export default function App() {
       // ignore
     }
   }, [commissionPct]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.STORIES, JSON.stringify(stories));
+    } catch {
+      // ignore
+    }
+  }, [stories]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.VIEWED_STORIES, JSON.stringify(viewedStoryIds));
+    } catch {
+      // ignore
+    }
+  }, [viewedStoryIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.BOOST_PACKAGES, JSON.stringify(boostPackages));
+    } catch {
+      // ignore
+    }
+  }, [boostPackages]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.BOOST_REQUESTS, JSON.stringify(boostRequests));
+    } catch {
+      // ignore
+    }
+  }, [boostRequests]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.MASTER_PIX, masterPixKey);
+    } catch {
+      // ignore
+    }
+  }, [masterPixKey]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.MASTER_WA, masterWhatsapp);
+    } catch {
+      // ignore
+    }
+  }, [masterWhatsapp]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.PROMO_CARDS, JSON.stringify(promoCards));
+    } catch {
+      // ignore
+    }
+  }, [promoCards]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.PROMO_BOOST_CONFIG, JSON.stringify(promoBoostConfig));
+    } catch {
+      // ignore
+    }
+  }, [promoBoostConfig]);
+
+  useEffect(() => {
+    const onStorageSync = (e: StorageEvent) => {
+      if (!e.newValue) return;
+      try {
+        if (e.key === STORAGE_KEYS.STORES) {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) setStores(parsed);
+        } else if (e.key === STORAGE_KEYS.STORIES) {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) setStories(parsed);
+        } else if (e.key === STORAGE_KEYS.BOOST_PACKAGES) {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) setBoostPackages(parsed);
+        } else if (e.key === STORAGE_KEYS.BOOST_REQUESTS) {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) setBoostRequests(parsed);
+        } else if (e.key === STORAGE_KEYS.PROMO_CARDS) {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) setPromoCards(parsed);
+        } else if (e.key === STORAGE_KEYS.PROMO_BOOST_CONFIG) {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed && typeof parsed === 'object') setPromoBoostConfig(parsed);
+        } else if (e.key === STORAGE_KEYS.COUPONS_LIST) {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) setCoupons(parsed);
+        } else if (e.key === STORAGE_KEYS.MASTER_PIX) {
+          setMasterPixKey(e.newValue);
+        } else if (e.key === STORAGE_KEYS.MASTER_WA) {
+          setMasterWhatsapp(e.newValue);
+        } else if (e.key === STORAGE_KEYS.COMMISSION) {
+          setCommissionPct(Number(e.newValue) || 10);
+        }
+      } catch {
+        // ignore malformed storage sync
+      }
+    };
+    window.addEventListener('storage', onStorageSync);
+    return () => window.removeEventListener('storage', onStorageSync);
+  }, []);
 
   const availableNeighborhoods = useMemo<Neighborhood[]>(() => {
     const seen = new Set<string>();
@@ -749,8 +1095,22 @@ export default function App() {
   }, [isNeighborhoodModalOpen, hasChosenNeighborhood, currentNeighborhood.cityState]);
 
   const activeCoupon = useMemo(
-    () => coupons.find((c) => c.id === activeCouponId && c.active !== false) || null,
+    () =>
+      coupons.find((c) => {
+        if (c.id !== activeCouponId || c.active === false) return false;
+        if (c.expiresAt) {
+          const exp = Date.parse(c.expiresAt);
+          if (Number.isFinite(exp) && exp <= Date.now()) return false;
+        }
+        return true;
+      }) || null,
     [activeCouponId, coupons]
+  );
+
+  const activePromoCard = useMemo(
+    () =>
+      promoCards.find((c) => c.id === activePromoCardId && isPromoCardPubliclyVisible(c)) || null,
+    [promoCards, activePromoCardId]
   );
 
   const activeMenuRestaurant = useMemo(
@@ -766,8 +1126,21 @@ export default function App() {
   const filteredHomeRestaurants = useMemo(() => {
     const q = homeSearch.trim().toLowerCase();
     return stores.filter((r) => {
-      const catMatch = selectedCategory === 'Todos' || r.category === selectedCategory;
-      if (!catMatch) return false;
+      if (activePromoFilter === 'entrega_gratis') {
+        const isFree = hasChosenNeighborhood
+          ? Math.round(getEffectiveDeliveryFee(r, currentNeighborhood) * 100) === 0
+          : Math.round(Number(r.deliveryFee ?? 0) * 100) === 0;
+        if (!isFree) return false;
+      } else if (activePromoFilter === 'padarias') {
+        const isBakeryOrSnack =
+          r.category === 'Lanches' ||
+          /p[aã]o|padaria|croissant|caf[eé]|bolo/i.test(`${r.name} ${r.subtitle}`);
+        if (!isBakeryOrSnack) return false;
+      } else {
+        const catMatch = selectedCategory === 'Todos' || r.category === selectedCategory;
+        if (!catMatch) return false;
+      }
+
       if (!q) return true;
       const inStore =
         r.name.toLowerCase().includes(q) ||
@@ -779,24 +1152,127 @@ export default function App() {
       );
       return inStore || inMenu;
     });
-  }, [stores, selectedCategory, homeSearch]);
+  }, [
+    stores,
+    selectedCategory,
+    activePromoFilter,
+    hasChosenNeighborhood,
+    currentNeighborhood,
+    homeSearch,
+  ]);
+
+  const handleSelectPromoCard = (card: PromoCarouselCard) => {
+    if (!isPromoCardPubliclyVisible(card)) {
+      showToast('Esta campanha promocional encerrou ou está pausada.');
+      return;
+    }
+
+    const isTogglingOff = activePromoCardId === card.id;
+    if (isTogglingOff) {
+      setActivePromoCardId(null);
+      setActivePromoFilter(null);
+      setSelectedCategory('Todos');
+      showToast('Filtro promocional limpo.');
+      return;
+    }
+
+    if (card.destinationType === 'loja') {
+      const storeId = card.targetStoreId || card.storeId;
+      const targetStore = storeId ? stores.find((s) => s.id === storeId) : undefined;
+      if (!targetStore || !targetStore.isOpen) {
+        showToast('Esta loja está fechada ou indisponível no momento.');
+        return;
+      }
+      setActivePromoCardId(null);
+      setActivePromoFilter(null);
+      setOpenMenuRestaurantId(targetStore.id);
+      return;
+    }
+
+    if (card.destinationType === 'cupom') {
+      const matchedCoupon = coupons.find((c) => {
+        const idMatch = card.targetCouponId && c.id === card.targetCouponId;
+        const codeMatch =
+          card.targetCouponCode &&
+          c.code.toUpperCase() === card.targetCouponCode.toUpperCase();
+        return Boolean(idMatch || codeMatch);
+      });
+
+      const isCouponExpired = Boolean(
+        matchedCoupon?.expiresAt &&
+          Number.isFinite(Date.parse(matchedCoupon.expiresAt)) &&
+          Date.parse(matchedCoupon.expiresAt) <= Date.now()
+      );
+
+      if (!matchedCoupon || matchedCoupon.active === false || isCouponExpired) {
+        showToast('Este cupom não está mais ativo ou expirou.');
+        return;
+      }
+
+      const linkedStoreId =
+        card.targetStoreId ||
+        (matchedCoupon.restaurantId !== 'all' ? matchedCoupon.restaurantId : card.storeId);
+      const linkedStore = linkedStoreId ? stores.find((s) => s.id === linkedStoreId) : undefined;
+      if (linkedStoreId && (!linkedStore || !linkedStore.isOpen)) {
+        showToast('A loja deste cupom está fechada ou indisponível no momento.');
+        return;
+      }
+
+      setActiveCouponId(matchedCoupon.id);
+      showToast(
+        `Cupom ${matchedCoupon.code} (${matchedCoupon.discountLabel} ${matchedCoupon.discountSuffix}) aplicado!`
+      );
+
+      if (linkedStore && !card.isOfficial) {
+        setActivePromoCardId(null);
+        setActivePromoFilter(null);
+        setOpenMenuRestaurantId(linkedStore.id);
+        return;
+      }
+
+      setActivePromoCardId(card.id);
+      setActivePromoFilter(card.promoFilterKey || 'cupom_30');
+      setSelectedCategory(card.targetCategory || 'Pizzas');
+      window.setTimeout(() => {
+        lojasSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+      return;
+    }
+
+    // Destino padrão: categoria ou filtro especial
+    setActivePromoCardId(card.id);
+    const filterKey = card.promoFilterKey || null;
+    setActivePromoFilter(filterKey);
+
+    if (filterKey === 'padarias') {
+      setSelectedCategory('Lanches');
+      showToast('Mostrando padarias e lanches abertos.');
+    } else if (filterKey === 'entrega_gratis') {
+      setSelectedCategory('Todos');
+      showToast('Mostrando lojas com entrega grátis!');
+    } else if (filterKey === 'bebidas_acai') {
+      setSelectedCategory('Bebidas');
+      showToast('Mostrando açaí e bebidas.');
+    } else {
+      const cat = card.targetCategory || 'Todos';
+      setSelectedCategory(cat);
+      showToast(cat === 'Todos' ? `Mostrando ofertas: ${card.title}` : `Filtrando categoria: ${cat}`);
+    }
+
+    window.setTimeout(() => {
+      lojasSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const turboStoresCount = useMemo(
-    () => stores.filter((s) => s.isOpen && isStoreTurboDelivery(s)).length,
+    () => stores.filter((s) => s.isOpen && isStoreBoostActive(s, 'fome_20m')).length,
     [stores]
   );
 
   const ofertasEntregaGratis = useMemo(() => {
-    const elegiveis = stores.filter((store) => {
-      if (!store.isOpen) return false;
-      if (hasChosenNeighborhood) {
-        return (
-          store.city === currentNeighborhood.cityState &&
-          Math.round(getEffectiveDeliveryFee(store, currentNeighborhood) * 100) === 0
-        );
-      }
-      return Math.round(Number(store.deliveryFee ?? 0) * 100) === 0;
-    });
+    const elegiveis = stores.filter(
+      (store) => store.isOpen && isStoreBoostActive(store, 'vitrine_gratis')
+    );
 
     const ordenadas = [...elegiveis].sort((a, b) => {
       const aMatch = a.city === currentNeighborhood.cityState ? 0 : 1;
@@ -807,7 +1283,7 @@ export default function App() {
     return ordenadas.flatMap((store) => {
       const demoStore = RESTAURANTS.find((r) => r.id === store.id);
       return store.menu
-        .filter((item) => item.available)
+        .filter((item) => item.available !== false)
         .slice(0, 2)
         .map((item) => {
           const fallbackImage =
@@ -827,7 +1303,7 @@ export default function App() {
           };
         });
     });
-  }, [stores, currentNeighborhood, hasChosenNeighborhood]);
+  }, [stores, currentNeighborhood]);
 
   const searchTabResults = useMemo(() => {
     const q = tabSearch.trim().toLowerCase();
@@ -1015,6 +1491,396 @@ export default function App() {
     );
   };
 
+  const handlePublishStoreStory = (store: Restaurant, input: OwnerStoryInput) => {
+    const theme = getStoreAvatarTheme(store);
+    const createdAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 24 * 3600000).toISOString();
+    const newStory: PromoStory = {
+      id: `story-${store.id}-${Date.now()}`,
+      storeId: store.id,
+      storeName: store.name,
+      shortLabel: store.displayPart1 || store.name.split(' ')[0],
+      avatarIcon: theme.icon,
+      avatarUrl: store.logoUrl,
+      avatarBgHex: theme.bgHex,
+      badgeText: input.badgeText,
+      title: input.title,
+      subtitle: input.subtitle,
+      priceLabel: input.priceLabel,
+      couponCode: input.couponCode,
+      imageUrl: input.imageUrl,
+      isOfficial: false,
+      createdAt,
+      expiresAt,
+      active: true,
+    };
+    setStories((prev) => [newStory, ...prev]);
+    showToast(`Story publicado! Já está no ar em ${store.name}.`);
+  };
+
+  const handlePublishOfficialStory = (input: MasterOfficialStoryInput) => {
+    const linkedStore = input.linkedStoreId
+      ? stores.find((s) => s.id === input.linkedStoreId)
+      : undefined;
+    const createdAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 24 * 3600000).toISOString();
+    const newStory: PromoStory = {
+      id: `story-official-${Date.now()}`,
+      storeId: linkedStore?.id || 'saboro-oficial',
+      storeName: linkedStore ? `${linkedStore.name} · Saborô.` : 'Saborô. Oficial',
+      shortLabel: linkedStore ? linkedStore.displayPart1 : 'Saborô.',
+      avatarIcon: '👑',
+      avatarUrl: linkedStore?.logoUrl,
+      avatarBgHex: '#FEE2E2',
+      badgeText: input.badgeText,
+      title: input.title,
+      subtitle: input.subtitle,
+      priceLabel: input.priceLabel,
+      couponCode: input.couponCode,
+      imageUrl: input.imageUrl,
+      isOfficial: true,
+      createdAt,
+      expiresAt,
+      active: true,
+    };
+    setStories((prev) => [newStory, ...prev]);
+    showToast('Story Oficial Saborô. publicado no topo do App!');
+  };
+
+  const handleToggleStoryActive = (storyId: string) => {
+    setStories((prev) =>
+      prev.map((st) => (st.id === storyId ? { ...st, active: st.active === false } : st))
+    );
+  };
+
+  const handleDeleteStory = (storyId: string) => {
+    setStories((prev) => prev.filter((st) => st.id !== storyId));
+    showToast('Story removido.');
+  };
+
+  const handleRequestStoreBoost = (storeId: string, spaceId: BoostSpaceId) => {
+    const store = stores.find((s) => s.id === storeId);
+    const pkg = boostPackages.find((p) => p.id === spaceId);
+    if (!store || !pkg) return;
+
+    const nowStr = new Date().toISOString();
+    setStores((prev) =>
+      prev.map((s) =>
+        s.id === storeId
+          ? {
+              ...s,
+              boosts: {
+                ...(s.boosts || {}),
+                [spaceId]: {
+                  ...(s.boosts?.[spaceId] || {}),
+                  status: 'aguardando_aprovacao',
+                  requestedAt: nowStr,
+                },
+              },
+            }
+          : s
+      )
+    );
+
+    const newReq: BoostRequest = {
+      id: `req-${storeId}-${spaceId}-${Date.now()}`,
+      storeId: store.id,
+      storeName: store.name,
+      spaceId,
+      packageTitle: pkg.title,
+      weeklyPrice: pkg.weeklyPrice,
+      status: 'aguardando_aprovacao',
+      requestedAt: nowStr,
+      isFreeTrial: false,
+    };
+
+    setBoostRequests((prev) => [
+      newReq,
+      ...prev.filter(
+        (r) => !(r.storeId === storeId && r.spaceId === spaceId && r.status === 'aguardando_aprovacao')
+      ),
+    ]);
+    showToast('Pedido criado! Faça o PIX e envie o comprovante ao Master.');
+  };
+
+  const handleApproveBoostRequest = (requestId: string) => {
+    const targetReq = boostRequests.find((r) => r.id === requestId);
+    if (!targetReq) return;
+    const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
+    const approvedAt = new Date().toISOString();
+
+    setBoostRequests((prev) =>
+      prev.map((r) =>
+        r.id === requestId
+          ? { ...r, status: 'aprovado', approvedAt, isFreeTrial: false }
+          : r
+      )
+    );
+    setStores((prev) =>
+      prev.map((s) =>
+        s.id === targetReq.storeId
+          ? {
+              ...s,
+              ...(targetReq.spaceId === 'fome_20m' ? { turboDelivery: true } : {}),
+              boosts: {
+                ...(s.boosts || {}),
+                [targetReq.spaceId]: {
+                  ...(s.boosts?.[targetReq.spaceId] || {}),
+                  status: 'ativo',
+                  expiresAt,
+                  pricePaid: targetReq.weeklyPrice,
+                  isFreeTrial: false,
+                },
+              },
+            }
+          : s
+      )
+    );
+    if (targetReq.spaceId === 'fome_20m') {
+      void syncStoreTurboDelivery(targetReq.storeId, true);
+    }
+    showToast(`${targetReq.packageTitle} aprovado e ativo para ${targetReq.storeName}!`);
+  };
+
+  const handleRejectBoostRequest = (requestId: string) => {
+    const targetReq = boostRequests.find((r) => r.id === requestId);
+    if (!targetReq) return;
+    setBoostRequests((prev) =>
+      prev.map((r) => (r.id === requestId ? { ...r, status: 'pausado' } : r))
+    );
+    setStores((prev) =>
+      prev.map((s) =>
+        s.id === targetReq.storeId
+          ? {
+              ...s,
+              ...(targetReq.spaceId === 'fome_20m' ? { turboDelivery: false } : {}),
+              boosts: {
+                ...(s.boosts || {}),
+                [targetReq.spaceId]: {
+                  ...(s.boosts?.[targetReq.spaceId] || {}),
+                  status: 'inativo',
+                },
+              },
+            }
+          : s
+      )
+    );
+    if (targetReq.spaceId === 'fome_20m') {
+      void syncStoreTurboDelivery(targetReq.storeId, false);
+    }
+    showToast(`Solicitação de ${targetReq.storeName} recusada.`);
+  };
+
+  const handleMasterSetStoreBoost = (
+    storeId: string,
+    spaceId: BoostSpaceId,
+    mode: 'activate_paid' | 'activate_free_trial' | 'pause'
+  ) => {
+    const store = stores.find((s) => s.id === storeId);
+    const pkg = boostPackages.find((p) => p.id === spaceId);
+    if (!store || !pkg) return;
+
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
+
+    if (mode === 'pause') {
+      setStores((prev) =>
+        prev.map((s) =>
+          s.id === storeId
+            ? {
+                ...s,
+                ...(spaceId === 'fome_20m' ? { turboDelivery: false } : {}),
+                boosts: {
+                  ...(s.boosts || {}),
+                  [spaceId]: {
+                    ...(s.boosts?.[spaceId] || {}),
+                    status: 'inativo',
+                  },
+                },
+              }
+            : s
+        )
+      );
+      if (spaceId === 'fome_20m') {
+        void syncStoreTurboDelivery(storeId, false);
+      }
+      showToast(`${pkg.title} pausado em ${store.name}.`);
+      return;
+    }
+
+    const isFreeTrial = mode === 'activate_free_trial';
+    setStores((prev) =>
+      prev.map((s) =>
+        s.id === storeId
+          ? {
+              ...s,
+              ...(spaceId === 'fome_20m' ? { turboDelivery: true } : {}),
+              boosts: {
+                ...(s.boosts || {}),
+                [spaceId]: {
+                  ...(s.boosts?.[spaceId] || {}),
+                  status: 'ativo',
+                  expiresAt,
+                  pricePaid: isFreeTrial ? 0 : pkg.weeklyPrice,
+                  isFreeTrial,
+                },
+              },
+            }
+          : s
+      )
+    );
+    if (spaceId === 'fome_20m') {
+      void syncStoreTurboDelivery(storeId, true);
+    }
+
+    setBoostRequests((prev) => {
+      const pendingMatch = prev.find(
+        (r) =>
+          r.storeId === storeId &&
+          r.spaceId === spaceId &&
+          r.status === 'aguardando_aprovacao'
+      );
+      if (pendingMatch) {
+        return prev.map((r) =>
+          r.id === pendingMatch.id
+            ? {
+                ...r,
+                status: isFreeTrial ? 'teste_gratis' : 'aprovado',
+                approvedAt: nowIso,
+                isFreeTrial,
+              }
+            : r
+        );
+      }
+      if (!isFreeTrial) {
+        return [
+          {
+            id: `req-master-${storeId}-${spaceId}-${Date.now()}`,
+            storeId,
+            storeName: store.name,
+            spaceId,
+            packageTitle: pkg.title,
+            weeklyPrice: pkg.weeklyPrice,
+            status: 'aprovado',
+            requestedAt: nowIso,
+            approvedAt: nowIso,
+            isFreeTrial: false,
+          },
+          ...prev,
+        ];
+      }
+      return prev;
+    });
+
+    showToast(
+      isFreeTrial
+        ? `Cortesia de 7 dias grátis ativada em ${store.name}!`
+        : `${pkg.title} ativado por 7 dias em ${store.name}!`
+    );
+  };
+
+  const handleUpdateBoostPackagePrice = (spaceId: BoostSpaceId, price: number) => {
+    setBoostPackages((prev) =>
+      prev.map((p) => (p.id === spaceId ? { ...p, weeklyPrice: price } : p))
+    );
+  };
+
+  const handleSavePromoCard = (card: PromoCarouselCard) => {
+    const normalized: PromoCarouselCard = {
+      ...card,
+      status: resolveEffectivePromoCardStatus(card),
+      updatedAt: new Date().toISOString(),
+    };
+    setPromoCards((prev) => {
+      const exists = prev.some((c) => c.id === normalized.id);
+      const next = exists
+        ? prev.map((c) => (c.id === normalized.id ? normalized : c))
+        : [normalized, ...prev];
+      return sortPromoCardsForHome(next);
+    });
+    void upsertPromoCardFirestore(normalized);
+  };
+
+  const handleDeletePromoCard = (cardId: string) => {
+    setPromoCards((prev) => prev.filter((c) => c.id !== cardId));
+    setActivePromoCardId((prev) => (prev === cardId ? null : prev));
+    void deletePromoCardFirestore(cardId);
+    showToast('Card promocional removido.');
+  };
+
+  const handleMovePromoCardPriority = (
+    cardId: string,
+    direction: 'up' | 'down',
+    groupOfficial: boolean
+  ) => {
+    const groupCards = sortPromoCardsForHome(
+      promoCards.filter((c) => Boolean(c.isOfficial) === groupOfficial)
+    );
+    const idx = groupCards.findIndex((c) => c.id === cardId);
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= groupCards.length) return;
+
+    const reordered = [...groupCards];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(targetIdx, 0, moved);
+
+    const priorityMap = new Map<string, number>();
+    reordered.forEach((c, i) => {
+      priorityMap.set(c.id, i + 1);
+    });
+
+    const nowIso = new Date().toISOString();
+    const updatedCards: PromoCarouselCard[] = [];
+    setPromoCards((prev) =>
+      sortPromoCardsForHome(
+        prev.map((c) => {
+          const nextPriority = priorityMap.get(c.id);
+          if (typeof nextPriority === 'number' && nextPriority !== c.priority) {
+            const updated = { ...c, priority: nextPriority, updatedAt: nowIso };
+            updatedCards.push(updated);
+            return updated;
+          }
+          return c;
+        })
+      )
+    );
+    updatedCards.forEach((c) => void upsertPromoCardFirestore(c));
+    showToast('Ordem dos cards atualizada!');
+  };
+
+  const handleSavePromoBoostConfig = async (nextConfig: PromoBoostConfig) => {
+    const normalized: PromoBoostConfig = {
+      pricePerPeriod: Math.max(1, Math.round(Number(nextConfig.pricePerPeriod) * 100) / 100),
+      durationDays: Math.max(1, Math.min(365, Math.round(Number(nextConfig.durationDays)))),
+      approvalMode: nextConfig.approvalMode === 'automatico' ? 'automatico' : 'manual',
+      updatedAt: new Date().toISOString(),
+    };
+    setPromoBoostConfig(normalized);
+
+    if (isVerifiedAdminUser(authUser) && authUser) {
+      try {
+        const token = await authUser.getIdToken();
+        const res = await fetch('/api/admin/promo-boost-config', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(normalized),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => null);
+          showToast(errData?.error || 'Salvo localmente; falha ao sincronizar regra no servidor.');
+          return;
+        }
+        await savePromoBoostConfigFirestore(normalized);
+      } catch {
+        // segue com fallback local caso servidor não esteja ativo no ambiente
+      }
+    }
+    showToast('Regras de impulsionamento de cards salvas!');
+  };
+
   const handleCopyText = async (text: string, message: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -1190,6 +2056,10 @@ export default function App() {
               onUpdateCoupon={handleUpdateCoupon}
               onDeleteCoupon={handleDeleteCoupon}
               onToggleCouponActive={handleToggleCouponActive}
+              promoCards={promoCards}
+              promoBoostConfig={promoBoostConfig}
+              onSavePromoCard={handleSavePromoCard}
+              onDeletePromoCard={handleDeletePromoCard}
               onSyncCustomerOrderStatus={handleSyncCustomerOrderStatus}
               onExitToClient={() => {
                 setIsPartnerAuthOpen(false);
@@ -1199,203 +2069,7 @@ export default function App() {
             />
           )}
         </PainelRestauranteProtegido>
-      ) : isolatedOwnerStoreId ? (
-        (() => {
-          const ownerStore =
-            stores.find((s) => s.id === isolatedOwnerStoreId) || stores[0];
-          if (!ownerStore) return null;
-          return (
-            <OwnerIsolatedPanel
-              store={ownerStore}
-              storeCoupons={coupons.filter((c) => c.restaurantId === ownerStore.id)}
-              onToggleOpen={() => {
-                setStores((prev) =>
-                  prev.map((s) =>
-                    s.id === ownerStore.id ? { ...s, isOpen: !s.isOpen } : s
-                  )
-                );
-                showToast(
-                  ownerStore.isOpen
-                    ? `${ownerStore.name} fechada no App Cliente.`
-                    : `${ownerStore.name} aberta no App Cliente!`
-                );
-              }}
-              onToggleTurbo={() => {
-                const nextTurbo = !isStoreTurboDelivery(ownerStore);
-                setStores((prev) =>
-                  prev.map((s) =>
-                    s.id === ownerStore.id ? { ...s, turboDelivery: nextTurbo } : s
-                  )
-                );
-                void syncStoreTurboDelivery(ownerStore.id, nextTurbo);
-                showToast(
-                  nextTurbo
-                    ? `⚡ Entrega Turbo (20 min) ativada em ${ownerStore.name}!`
-                    : `Entrega Turbo desativada em ${ownerStore.name}.`
-                );
-              }}
-              onSimulateOrder={() => {
-                const code = `#SB-${Math.floor(8510 + Math.random() * 480)}`;
-                const firstAvailable =
-                  ownerStore.menu.find((m) => m.available !== false) ||
-                  ownerStore.menu[0];
-                const orderTotal = firstAvailable ? firstAvailable.price : 34.9;
-                setStores((prev) =>
-                  prev.map((s) =>
-                    s.id === ownerStore.id
-                      ? {
-                          ...s,
-                          revenue: s.revenue + orderTotal,
-                          liveOrders: [
-                            {
-                              id: code,
-                              customer: 'Cliente Saborô',
-                              phone: '5599999999999',
-                              address: `Centro - ${s.city}`,
-                              items: firstAvailable
-                                ? `1x ${firstAvailable.name}`
-                                : '1x Combo Especial',
-                              total: orderTotal,
-                              payment: 'PIX (Aguardando)',
-                              status: 'aguardando_pix',
-                              horario: new Date().toLocaleTimeString('pt-BR', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              }),
-                            },
-                            ...s.liveOrders,
-                          ],
-                        }
-                      : s
-                  )
-                );
-                showToast(`Novo pedido ${code} recebido!`);
-              }}
-              onOrderStatusChange={(orderId, novoStatus) => {
-                const normalizedId = orderId.replace(/^#/, '');
-                const customerStatusMap: Record<AdminOrderLifecycleStatus, OrderStatus> = {
-                  aguardando_pix: 'recebido',
-                  pix_recebido: 'preparo',
-                  em_rota: 'entrega',
-                  concluido: 'entregue',
-                  recusado: 'recusado',
-                };
-                handleSyncCustomerOrderStatus(normalizedId, customerStatusMap[novoStatus]);
-                setStores((prev) =>
-                  prev.map((s) =>
-                    s.id === ownerStore.id
-                      ? {
-                          ...s,
-                          liveOrders: s.liveOrders.map((ord) =>
-                            ord.id === orderId || ord.id.replace(/^#/, '') === normalizedId
-                              ? { ...ord, status: novoStatus }
-                              : ord
-                          ),
-                        }
-                      : s
-                  )
-                );
-              }}
-              onAddMenuItem={(newItem) => {
-                setStores((prev) =>
-                  prev.map((s) =>
-                    s.id === ownerStore.id
-                      ? { ...s, menu: [newItem, ...s.menu] }
-                      : s
-                  )
-                );
-                showToast('Produto adicionado e sincronizado com o App Cliente!');
-              }}
-              onUpdateMenuItem={(itemId, patch) => {
-                setStores((prev) =>
-                  prev.map((s) =>
-                    s.id === ownerStore.id
-                      ? {
-                          ...s,
-                          menu: s.menu.map((item) =>
-                            item.id === itemId ? { ...item, ...patch } : item
-                          ),
-                        }
-                      : s
-                  )
-                );
-                showToast('Produto atualizado no cardápio!');
-              }}
-              onDeleteMenuItem={(itemId) => {
-                setStores((prev) =>
-                  prev.map((s) =>
-                    s.id === ownerStore.id
-                      ? {
-                          ...s,
-                          menu: s.menu.filter((item) => item.id !== itemId),
-                        }
-                      : s
-                  )
-                );
-                showToast('Produto excluído do cardápio.');
-              }}
-              onToggleMenuItemAvailable={(itemId) => {
-                setStores((prev) =>
-                  prev.map((s) =>
-                    s.id === ownerStore.id
-                      ? {
-                          ...s,
-                          menu: s.menu.map((item) =>
-                            item.id === itemId
-                              ? { ...item, available: item.available === false }
-                              : item
-                          ),
-                        }
-                      : s
-                  )
-                );
-              }}
-              onUpdateNeighborhoodFees={(nextEntries) => {
-                setStores((prev) =>
-                  prev.map((s) =>
-                    s.id === ownerStore.id
-                      ? { ...s, neighborhoodFees: nextEntries }
-                      : s
-                  )
-                );
-              }}
-              onCreateCoupon={(input) => {
-                handleAddStoreCoupon(ownerStore, input.code, input.offText, {
-                  type: input.type,
-                  value: input.value,
-                  minOrder: input.minOrder,
-                  conditionLabel: input.conditionLabel,
-                  description: input.description,
-                });
-              }}
-              onUpdateCoupon={handleUpdateCoupon}
-              onDeleteCoupon={handleDeleteCoupon}
-              onToggleCouponActive={handleToggleCouponActive}
-              onUpdateIdentity={(patch) => {
-                setStores((prev) =>
-                  prev.map((s) =>
-                    s.id === ownerStore.id
-                      ? {
-                          ...s,
-                          category: patch.category,
-                          icon: patch.icon,
-                          logoUrl: patch.logoUrl,
-                        }
-                      : s
-                  )
-                );
-                showToast(`Aparência de ${ownerStore.name} atualizada no App Cliente!`);
-              }}
-              onExitToClient={() => {
-                setIsolatedOwnerStoreId(null);
-                setPortalFocus(null);
-                clearPanelRouteFromUrl();
-              }}
-              onToast={showToast}
-            />
-          );
-        })()
-      ) : isMasterUnlocked ? (
+      ) : isMasterUnlocked && isVerifiedAdminUser(authUser) ? (
         <AdminMasterPanel
           stores={stores}
           setStores={setStores}
@@ -1410,6 +2084,28 @@ export default function App() {
           setCommissionPct={setCommissionPct}
           activeCities={activeCities}
           onToggleCityActive={toggleCityActive}
+          boostPackages={boostPackages}
+          onUpdateBoostPackagePrice={handleUpdateBoostPackagePrice}
+          boostRequests={boostRequests}
+          onApproveBoostRequest={handleApproveBoostRequest}
+          onRejectBoostRequest={handleRejectBoostRequest}
+          onMasterSetStoreBoost={handleMasterSetStoreBoost}
+          onRequestStoreBoost={handleRequestStoreBoost}
+          masterPixKey={masterPixKey}
+          onUpdateMasterPixKey={setMasterPixKey}
+          masterWhatsapp={masterWhatsapp}
+          onUpdateMasterWhatsapp={setMasterWhatsapp}
+          stories={stories}
+          onPublishOfficialStory={handlePublishOfficialStory}
+          onPublishStoreStory={handlePublishStoreStory}
+          onToggleStoryActive={handleToggleStoryActive}
+          onDeleteStory={handleDeleteStory}
+          promoCards={promoCards}
+          promoBoostConfig={promoBoostConfig}
+          onSavePromoCard={handleSavePromoCard}
+          onDeletePromoCard={handleDeletePromoCard}
+          onMovePromoCardPriority={handleMovePromoCardPriority}
+          onSavePromoBoostConfig={handleSavePromoBoostConfig}
           authUser={authUser}
           onSignInGoogle={() => void handleGoogleSignIn()}
           onSignOutGoogle={() => void handleGoogleSignOut()}
@@ -1426,21 +2122,14 @@ export default function App() {
         />
       ) : portalFocus ? (
         <ManagementPortal
-          stores={stores}
           authUser={authUser}
-          masterPinExpected="9999"
           initialFocus={portalFocus}
-          onEnterOwnerStore={(storeId) => {
-            setPortalFocus(null);
-            setIsMasterUnlocked(false);
-            setIsolatedOwnerStoreId(storeId);
-            if (typeof window !== 'undefined') {
-              window.history.replaceState({}, '', '/#/dono');
-            }
-          }}
           onEnterMaster={() => {
+            if (!isVerifiedAdminUser(authUser)) {
+              showToast('Conecte uma Conta Google Master verificada.');
+              return;
+            }
             setPortalFocus(null);
-            setIsolatedOwnerStoreId(null);
             setIsMasterUnlocked(true);
             if (typeof window !== 'undefined') {
               window.history.replaceState({}, '', '/#/master');
@@ -1451,6 +2140,7 @@ export default function App() {
             setIsPartnerAuthOpen(true);
           }}
           onSignInGoogle={() => handleGoogleSignIn()}
+          onSignOutGoogle={() => handleGoogleSignOut()}
           onExitToClient={() => {
             setPortalFocus(null);
             clearPanelRouteFromUrl();
@@ -1491,7 +2181,7 @@ export default function App() {
         {activeTab === 'inicio' && (
           <div>
             {/* Barra de Pesquisa mantida fixa abaixo do cabeçalho branco */}
-            <div className="sticky top-[calc(env(safe-area-inset-top,0px)+var(--saboro-ios-top-pad,0px)+61px)] z-30 bg-[var(--saboro-bg)]/95 backdrop-blur-md px-4 pt-2.5 pb-2 border-b border-[var(--saboro-border)]/40">
+            <div className="sticky top-[calc(env(safe-area-inset-top,0px)+var(--saboro-ios-top-pad,0px)+64px)] z-30 bg-[var(--saboro-bg)]/95 backdrop-blur-md px-4 pt-2.5 pb-2 border-b border-[var(--saboro-border)]/40">
               <div className="relative flex items-center min-h-[44px] bg-[var(--saboro-surface)] rounded-full shadow-xs border border-[var(--saboro-border)] px-4 py-2.5 focus-within:ring-2 focus-within:ring-[#D92027]/30 transition">
                 <svg className="w-5 h-5 text-[var(--saboro-muted)] mr-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                   <circle cx="11" cy="11" r="7" />
@@ -1516,9 +2206,24 @@ export default function App() {
                 )}
               </div>
             </div>
+            {/* Barra de Stories Promocionais */}
+            <StoriesBar
+              stories={stories}
+              stores={stores}
+              viewedStoryIds={viewedStoryIds}
+              onOpenStory={(storyId) => setActiveStoryId(storyId)}
+            />
+
+            {/* Carrossel Horizontal de Cards Promocionais */}
+            <CardsPromocionaisCarrossel
+              cards={promoCards}
+              activeCardId={activePromoCard?.id || null}
+              onSelectCard={handleSelectPromoCard}
+            />
+
             {/* Banner de Cupom Ativo */}
             {activeCoupon && (
-              <div className="mx-4 mt-2 mb-1 bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-3.5 py-2.5 rounded-2xl shadow-sm flex items-center justify-between gap-2">
+              <div className="mx-4 mt-3 mb-1 bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-3.5 py-2.5 rounded-2xl shadow-sm flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="w-7 h-7 rounded-xl bg-white/20 flex items-center justify-center text-sm shrink-0">
                     🎟️
@@ -1556,15 +2261,20 @@ export default function App() {
             )}
 
             {/* Carrossel horizontal de categorias */}
-            <div className="px-4 mt-2">
+            <div className="px-4 mt-4">
               <CategoriasCarousel
                 categoriaAtiva={selectedCategory}
-                onSelecionarCategoria={setSelectedCategory}
+                onSelecionarCategoria={(categoria) => {
+                  setActivePromoCardId(null);
+                  setActivePromoFilter(null);
+                  setSelectedCategory(categoria);
+                }}
               />
             </div>
 
-            <div className="mt-5 px-4">
+            <div className="mt-4 px-4">
               <BannerCarrossel3
+                stores={stores}
                 cidadeFiltro={currentNeighborhood.cityState}
                 dadosLoja={Object.fromEntries(stores.map((store) => [
                   store.id,
@@ -1591,7 +2301,7 @@ export default function App() {
             <div className="px-4 mt-3">
               <VitrineEntregaGratis
                 itens={ofertasEntregaGratis}
-                emptyMessage={hasChosenNeighborhood ? 'Nenhum item com entrega grátis neste bairro.' : 'Selecione seu bairro para consultar a entrega grátis.'}
+                emptyMessage="Nenhuma loja na vitrine Entrega grátis no momento."
                 onSelecionarItem={(item) => {
                   const lojaExiste = stores.some((store) => store.id === item.lojaId);
                   if (lojaExiste) {
@@ -1608,7 +2318,35 @@ export default function App() {
             </div>
 
             {/* Seção: Lojas */}
-            <div ref={lojasSectionRef} className="px-4 mt-5 scroll-mt-[calc(env(safe-area-inset-top,0px)+var(--saboro-ios-top-pad,0px)+128px)]">
+            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(env(safe-area-inset-top,0px)+var(--saboro-ios-top-pad,0px)+128px)]">
+              {(activePromoFilter || activePromoCard) && (
+                <div className="mb-2 flex items-center justify-between text-xs">
+                  <span className="font-bold text-[var(--saboro-muted)]">
+                    Filtro ativo:{' '}
+                    <strong className="text-[var(--saboro-text)]">
+                      {activePromoCard?.title ||
+                        (activePromoFilter === 'entrega_gratis'
+                          ? 'Entrega grátis'
+                          : activePromoFilter === 'padarias'
+                            ? 'Padarias e lanches'
+                            : activePromoFilter === 'cupom_30'
+                              ? 'Ofertas com cupom'
+                              : 'Açaí e bebidas')}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePromoCardId(null);
+                      setActivePromoFilter(null);
+                      setSelectedCategory('Todos');
+                    }}
+                    className="font-extrabold text-[var(--saboro-red)] hover:underline py-1"
+                  >
+                    Limpar filtro
+                  </button>
+                </div>
+              )}
               <ListaLojasSaboro
                 lojas={filteredHomeRestaurants.map((rest) => {
                   const cupom = coupons.find(
@@ -2024,6 +2762,23 @@ export default function App() {
             <div className="mt-4 bg-[var(--saboro-surface)] rounded-3xl overflow-hidden shadow-sm border border-[var(--saboro-border)] divide-y divide-[var(--saboro-border)]">
               <button
                 type="button"
+                onClick={() => setIsCityModalOpen(true)}
+                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="text-lg">🏙️</span>
+                  <div>
+                    <p className="text-sm font-bold text-[var(--saboro-text)]">Cidade de entrega</p>
+                    <p className="text-xs text-[var(--saboro-muted)]">
+                      Cidade atual: {currentNeighborhood.cityState}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setIsNeighborhoodModalOpen(true)}
                 className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
               >
@@ -2130,7 +2885,7 @@ export default function App() {
         )}
       </main>
 
-      {activeTab === 'inicio' && !isCheckoutOpen && !openMenuRestaurantId && (
+      {activeTab === 'inicio' && !isCheckoutOpen && !openMenuRestaurantId && !activeStoryId && (
         <BotaoFomeAgora
           aberto={isTurboModalOpen}
           quantidadeLojas={turboStoresCount}
@@ -2285,7 +3040,19 @@ export default function App() {
             className="w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
           >
             <div className="shrink-0">
-              <h3 className="text-lg font-extrabold text-[var(--saboro-text)] mb-1">Onde vamos entregar?</h3>
+              <div className="flex items-start justify-between gap-2 mb-1">
+                <h3 className="text-lg font-extrabold text-[var(--saboro-text)]">Onde vamos entregar?</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsNeighborhoodModalOpen(false);
+                    setIsCityModalOpen(true);
+                  }}
+                  className="text-xs font-extrabold text-[var(--saboro-red)] hover:underline shrink-0 py-1"
+                >
+                  Trocar cidade
+                </button>
+              </div>
               <p className="text-xs text-[var(--saboro-muted)] mb-3.5">
                 Selecione seu bairro em Balsas ou Riachão - MA
               </p>
@@ -2311,7 +3078,7 @@ export default function App() {
                 })}
               </div>
             </div>
-            <div className="space-y-4 overflow-y-auto overscroll-contain scroll-smooth no-scrollbar pr-0.5 pb-4">
+            <div className="space-y-4 overflow-y-auto overscroll-contain scroll-smooth no-scrollbar pr-0.5 pb-24">
               {filteredNeighborhoodGroups.map(([cityState, items]) => (
                 <div key={cityState} className="space-y-2">
                   <p className="px-1 text-[11px] font-extrabold uppercase tracking-wider text-[var(--saboro-muted)]">
@@ -2456,7 +3223,84 @@ export default function App() {
         currentNeighborhood={currentNeighborhood}
         hasChosenNeighborhood={hasChosenNeighborhood}
         onClose={() => setIsTurboModalOpen(false)}
-        onSelectRestaurant={(restaurantId) => setOpenMenuRestaurantId(restaurantId)}
+      />
+
+      {/* Visualizador em Tela Cheia 9:16 de Stories Promocionais */}
+      {activeStoryId && (
+        <StoryViewerModal
+          key={activeStoryId}
+          stories={stories}
+          stores={stores}
+          initialStoryId={activeStoryId}
+          onClose={() => setActiveStoryId(null)}
+          onMarkViewed={(storyId) => {
+            setViewedStoryIds((prev) =>
+              prev.includes(storyId) ? prev : [...prev, storyId]
+            );
+          }}
+          onOpenOffer={(story) => {
+            setActiveStoryId(null);
+            if (story.couponCode) {
+              const matchedCoupon = coupons.find(
+                (c) =>
+                  c.active !== false &&
+                  c.code.toUpperCase() === story.couponCode?.toUpperCase()
+              );
+              if (matchedCoupon) {
+                setActiveCouponId(matchedCoupon.id);
+                showToast(`Cupom ${matchedCoupon.code} ativado!`);
+              }
+            }
+            const matchedStore = stores.find((s) => s.id === story.storeId);
+            if (matchedStore) {
+              setOpenMenuRestaurantId(matchedStore.id);
+            } else {
+              setActiveTab('cupons');
+            }
+          }}
+        />
+      )}
+
+      {/* Modal Escolha sua Cidade */}
+      <CitySelectorModal
+        isOpen={
+          isCityModalOpen &&
+          !showSplash &&
+          !portalFocus &&
+          !isPartnerAuthOpen &&
+          !isMasterUnlocked &&
+          !trackedOrderId
+        }
+        activeCities={activeCities}
+        currentCity={currentNeighborhood.cityState}
+        canClose={true}
+        onSelectActiveCity={(cityState) => {
+          setHasChosenCity(true);
+          setIsCityModalOpen(false);
+          const isRiachao = normalizeGeoText(cityState).includes('riachao');
+          setNeighborhoodCityFilter(isRiachao ? 'Riachão - MA' : 'Balsas - MA');
+
+          if (normalizeGeoText(currentNeighborhood.cityState) !== normalizeGeoText(cityState)) {
+            const firstMatch = availableNeighborhoods.find(
+              (n) => normalizeGeoText(n.cityState) === normalizeGeoText(cityState)
+            );
+            if (firstMatch) {
+              setSelectedNeighborhoodId(firstMatch.id);
+              setHasChosenNeighborhood(true);
+            }
+          } else if (!hasChosenNeighborhood) {
+            setHasChosenNeighborhood(true);
+          }
+
+          showToast(`Cidade definida: ${cityState}`);
+        }}
+        onNotifyComingSoon={(cityState) => {
+          showToast(`Aviso ativado para ${cityState}!`);
+        }}
+        onClose={() => {
+          setHasChosenCity(true);
+          setIsCityModalOpen(false);
+        }}
       />
 
       {/* Splash Screen Inicial */}

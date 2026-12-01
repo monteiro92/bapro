@@ -1,10 +1,23 @@
 import React, { useState } from 'react';
-import { getStoreAvatarTheme, formatBRL, isStoreTurboDelivery } from '../data/saboroData';
+import {
+  DEFAULT_BOOST_PACKAGES,
+  DEFAULT_MASTER_PIX_KEY,
+  DEFAULT_MASTER_WHATSAPP,
+  formatBRL,
+  getStoreAvatarTheme,
+  getStoreBoostStatus,
+  isStoreTurboDelivery,
+} from '../data/saboroData';
 import {
   AdminOrderLifecycleStatus,
+  BoostPackageConfig,
+  BoostSpaceId,
   CategoryKey,
   Coupon,
   MenuItem,
+  PromoBoostConfig,
+  PromoCarouselCard,
+  PromoStory,
   Restaurant,
   StoreNeighborhoodFee,
 } from '../types/saboro';
@@ -16,13 +29,24 @@ import {
 } from './OwnerMenuAndCoupons';
 import { OwnerNeighborhoodFeesSection } from './OwnerNeighborhoodFeesSection';
 import { OwnerStoreIdentityEditor } from './OwnerStoreIdentityEditor';
+import {
+  OwnerBoostSection,
+  OwnerStoriesSection,
+  OwnerStoryInput,
+} from './OwnerStoriesAndBoost';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 
-type OwnerTab = 'orders' | 'menu' | 'neighborhoods' | 'coupons_turbo';
+type OwnerTab = 'orders' | 'menu' | 'stories' | 'boost' | 'neighborhoods' | 'coupons_turbo';
 
 interface OwnerIsolatedPanelProps {
   store: Restaurant;
   storeCoupons: Coupon[];
+  storeStories?: PromoStory[];
+  storePromoCards?: PromoCarouselCard[];
+  promoBoostConfig?: PromoBoostConfig;
+  boostPackages?: BoostPackageConfig[];
+  masterPixKey?: string;
+  masterWhatsapp?: string;
   onToggleOpen: () => void;
   onToggleTurbo: () => void;
   onSimulateOrder: () => void;
@@ -36,6 +60,11 @@ interface OwnerIsolatedPanelProps {
   onUpdateCoupon?: (couponId: string, patch: Partial<Coupon>) => void;
   onDeleteCoupon?: (couponId: string) => void;
   onToggleCouponActive: (couponId: string) => void;
+  onPublishStory?: (input: OwnerStoryInput) => void;
+  onDeleteStory?: (storyId: string) => void;
+  onRequestBoost?: (spaceId: BoostSpaceId) => void;
+  onSavePromoCard?: (card: PromoCarouselCard) => void;
+  onDeletePromoCard?: (cardId: string) => void;
   onUpdateIdentity: (patch: {
     category: Exclude<CategoryKey, 'Todos'>;
     icon: string;
@@ -51,6 +80,12 @@ interface OwnerIsolatedPanelProps {
 export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
   store,
   storeCoupons,
+  storeStories = [],
+  storePromoCards = [],
+  promoBoostConfig,
+  boostPackages = DEFAULT_BOOST_PACKAGES,
+  masterPixKey = DEFAULT_MASTER_PIX_KEY,
+  masterWhatsapp = DEFAULT_MASTER_WHATSAPP,
   onToggleOpen,
   onToggleTurbo,
   onSimulateOrder,
@@ -64,6 +99,11 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
   onUpdateCoupon,
   onDeleteCoupon,
   onToggleCouponActive,
+  onPublishStory,
+  onDeleteStory,
+  onRequestBoost,
+  onSavePromoCard,
+  onDeletePromoCard,
   onUpdateIdentity,
   onExitToClient,
   onToast,
@@ -72,6 +112,9 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
   const [activeTab, setActiveTab] = useState<OwnerTab>('orders');
   const avatarTheme = getStoreAvatarTheme(store);
   const isTurbo = isStoreTurboDelivery(store);
+  const activeBoostCount = (['banner_topo', 'fome_20m', 'vitrine_gratis'] as BoostSpaceId[]).filter(
+    (id) => getStoreBoostStatus(store, id) === 'ativo'
+  ).length;
 
   return (
     <div className="min-h-dvh bg-[#F6F7F9] text-[#1A1A1A] pb-16">
@@ -160,8 +203,8 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
           onToast={onToast}
         />
 
-        {/* 4 Abas Exclusivas do Dono */}
-        <nav aria-label="Abas do painel da loja" className="flex gap-2 overflow-x-auto no-scrollbar">
+        {/* Abas Exclusivas do Dono */}
+        <nav aria-label="Abas do painel da loja" className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
           <button
             type="button"
             onClick={() => setActiveTab('orders')}
@@ -186,6 +229,28 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('stories')}
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
+              activeTab === 'stories'
+                ? 'font-extrabold bg-[#D92027] text-white shadow-xs'
+                : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            📸 Meus Stories ({storeStories.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('boost')}
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
+              activeTab === 'boost'
+                ? 'font-extrabold bg-[#D92027] text-white shadow-xs'
+                : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            🚀 Impulsionar Loja ({activeBoostCount}/3)
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('neighborhoods')}
             className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
               activeTab === 'neighborhoods'
@@ -204,7 +269,7 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
                 : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
             }`}
           >
-            🎟️ Meus Cupons &amp; Turbo ({storeCoupons.length})
+            🎟️ Meus Cupons ({storeCoupons.length})
           </button>
         </nav>
 
@@ -273,7 +338,35 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
           />
         )}
 
-        {/* ABA 3: BAIRROS & TAXAS */}
+        {/* ABA 3: MEUS STORIES */}
+        {activeTab === 'stories' && (
+          <OwnerStoriesSection
+            store={store}
+            stories={storeStories}
+            onPublishStory={(input) => onPublishStory?.(input)}
+            onDeleteStory={(storyId) => onDeleteStory?.(storyId)}
+            onToast={onToast}
+          />
+        )}
+
+        {/* ABA 4: IMPULSIONAR LOJA */}
+        {activeTab === 'boost' && (
+          <OwnerBoostSection
+            store={store}
+            storeCoupons={storeCoupons}
+            storePromoCards={storePromoCards}
+            promoBoostConfig={promoBoostConfig}
+            packages={boostPackages}
+            masterPixKey={masterPixKey}
+            masterWhatsapp={masterWhatsapp}
+            onRequestBoost={(spaceId) => onRequestBoost?.(spaceId)}
+            onSavePromoCard={onSavePromoCard}
+            onDeletePromoCard={onDeletePromoCard}
+            onToast={onToast}
+          />
+        )}
+
+        {/* ABA 5: BAIRROS & TAXAS */}
         {activeTab === 'neighborhoods' && (
           <OwnerNeighborhoodFeesSection
             storeName={store.name}
@@ -285,47 +378,59 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
           />
         )}
 
-        {/* ABA 4: MEUS CUPONS & TURBO */}
+        {/* ABA 6: MEUS CUPONS & STATUS TURBO */}
         {activeTab === 'coupons_turbo' && (
           <section className="space-y-4">
             <div className="bg-white rounded-[20px] p-4 sm:p-5 border border-amber-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">
-                  ⚡ Entrega Expressa Saborô
+                  ⚡ Selo &amp; Lista FOME 20m
                 </div>
                 <h3 className="text-sm sm:text-base font-extrabold text-gray-950">
-                  Ativar Entrega Turbo (até 20 min)
+                  Entrega Turbo (até 20 min) — {isTurbo ? 'Ativa no App Cliente' : 'Inativa'}
                 </h3>
                 <p className="text-xs text-gray-500">
-                  Quando ativado, sua loja aparece imediatamente no pop-up &quot;⚡ FOME 20m&quot; do App do Cliente.
+                  {masterBanner
+                    ? 'Controle direto pelo Modo Master para ativar ou pausar na lista FOME 20m.'
+                    : 'Este espaço é ativado pelo Master após contratação na aba Impulsionar Loja.'}
                 </p>
               </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isTurbo}
-                aria-label="Ativar Entrega Turbo (até 20 min)"
-                onClick={onToggleTurbo}
-                className={`min-h-[44px] px-4 py-2 rounded-2xl inline-flex items-center gap-3 font-extrabold text-xs transition shrink-0 ${
-                  isTurbo
-                    ? 'bg-[#FFB52E] text-neutral-950 shadow-xs'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                <span>{isTurbo ? '⚡ Turbo Ativado' : 'Desativado'}</span>
-                <span
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                    isTurbo ? 'bg-neutral-950/20' : 'bg-gray-300'
+              {masterBanner ? (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isTurbo}
+                  aria-label="Ativar Entrega Turbo (até 20 min)"
+                  onClick={onToggleTurbo}
+                  className={`min-h-[44px] px-4 py-2 rounded-2xl inline-flex items-center gap-3 font-extrabold text-xs transition shrink-0 ${
+                    isTurbo
+                      ? 'bg-[#FFB52E] text-neutral-950 shadow-xs'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                   }`}
                 >
+                  <span>{isTurbo ? '⚡ Turbo Ativado' : 'Desativado'}</span>
                   <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                      isTurbo ? 'translate-x-6' : 'translate-x-1'
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                      isTurbo ? 'bg-neutral-950/20' : 'bg-gray-300'
                     }`}
-                  />
-                </span>
-              </button>
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                        isTurbo ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('boost')}
+                  className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#FFB52E] hover:brightness-95 text-neutral-950 font-extrabold text-xs transition shrink-0"
+                >
+                  🚀 Gerenciar em Impulsionar Loja →
+                </button>
+              )}
             </div>
 
             <OwnerCouponsSection

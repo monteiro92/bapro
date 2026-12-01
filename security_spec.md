@@ -20,3 +20,6 @@
 10. **Terminal State Mutation**: Modifying an order whose status is already `concluido` or `recusado`.
 11. **PII Scraping (`list` / `get`)**: Authenticated non-admin user listing `/orders` without `ownerUid == request.auth.uid` or reading another user's `/orders/{otherId}`, or listing `/order_tracking`.
 12. **Orphaned Tracking Write**: Writing `/order_tracking/SB-9999` without an atomic matching `/orders/SB-9999` write in the same batch.
+13. **Merchant Promo Card Self-Activation / Official Spoofing**: Store owner creating `/promo_cards/c1` with `status: "ativo"` or `isOfficial: true` or `storeId: "other-store"`.
+14. **Merchant Master Config Tampering**: Store owner updating `/platform_config/promo_boost` or writing directly to `/asaas_payments/{id}`.
+

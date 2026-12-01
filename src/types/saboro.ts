@@ -56,6 +56,123 @@ export interface StoreNeighborhoodFee {
   isFree: boolean;
 }
 
+export type BoostSpaceId = 'banner_topo' | 'fome_20m' | 'vitrine_gratis';
+
+export type BoostStatus = 'inativo' | 'aguardando_aprovacao' | 'ativo';
+
+export type PromoCardStatus =
+  | 'rascunho'
+  | 'aguardando_pagamento'
+  | 'aguardando_aprovacao'
+  | 'ativo'
+  | 'pausado'
+  | 'rejeitado'
+  | 'expirado';
+
+export type PromoCardDestinationType = 'loja' | 'categoria' | 'cupom';
+
+export type PromoCardThemeKey = 'laranja' | 'verde' | 'vermelho' | 'rosa';
+
+export type PromoCardImageKey = 'padaria' | 'burger' | 'pizza' | 'acai';
+
+export type PromoCardAction =
+  | 'padarias'
+  | 'entrega_gratis'
+  | 'cupom_30'
+  | 'bebidas_acai'
+  | string;
+
+export interface PromoCarouselCard {
+  id: string;
+  isOfficial: boolean;
+  storeId?: string;
+  storeName?: string;
+  variant: 'standard' | 'coupon';
+  title: string;
+  couponTopLabel?: string;
+  couponPrefix?: string;
+  couponValue?: string;
+  themeKey: PromoCardThemeKey;
+  imageKey: PromoCardImageKey;
+  imageUrl?: string;
+  imageAlt: string;
+  status: PromoCardStatus;
+  priority: number;
+  starts_at: string;
+  ends_at: string;
+  destinationType: PromoCardDestinationType;
+  targetStoreId?: string;
+  targetCategory?: CategoryKey;
+  targetCouponId?: string;
+  targetCouponCode?: string;
+  promoFilterKey?: PromoCardAction;
+  paymentId?: string;
+  paymentStatus?: 'PENDING' | 'RECEIVED' | 'CONFIRMED';
+  pricePaid?: number;
+  durationDays?: number;
+  rejectionReason?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PromoBoostConfig {
+  pricePerPeriod: number;
+  durationDays: number;
+  approvalMode: 'manual' | 'automatico';
+  updatedAt?: string;
+}
+
+export interface StoreBoostState {
+  status: BoostStatus;
+  expiresAt?: string;
+  requestedAt?: string;
+  pricePaid?: number;
+  isFreeTrial?: boolean;
+  discountBadge?: string;
+  bannerUrl?: string;
+}
+
+export interface BoostPackageConfig {
+  id: BoostSpaceId;
+  badge: string;
+  title: string;
+  description: string;
+  weeklyPrice: number;
+}
+
+export interface BoostRequest {
+  id: string;
+  storeId: string;
+  storeName: string;
+  spaceId: BoostSpaceId;
+  packageTitle: string;
+  weeklyPrice: number;
+  status: 'aguardando_aprovacao' | 'aprovado' | 'pausado' | 'teste_gratis';
+  requestedAt: string;
+  approvedAt?: string;
+  isFreeTrial?: boolean;
+}
+
+export interface PromoStory {
+  id: string;
+  storeId: string;
+  storeName: string;
+  shortLabel: string;
+  avatarIcon?: string;
+  avatarUrl?: string;
+  avatarBgHex?: string;
+  badgeText: string;
+  title: string;
+  subtitle?: string;
+  priceLabel?: string;
+  couponCode?: string;
+  imageUrl: string;
+  isOfficial?: boolean;
+  createdAt: string;
+  expiresAt: string;
+  active?: boolean;
+}
+
 export interface Restaurant {
   id: RestaurantId;
   name: string;
@@ -75,6 +192,7 @@ export interface Restaurant {
   neighborhoodFees?: StoreNeighborhoodFee[];
   eta: string;
   turboDelivery?: boolean;
+  boosts?: Partial<Record<BoostSpaceId, StoreBoostState>>;
   promoBadge: string;
   cardGradient: string;
   ownerName: string;
@@ -105,6 +223,7 @@ export interface Coupon {
   emoji: string;
   active?: boolean;
   isPopup?: boolean;
+  expiresAt?: string;
 }
 
 export interface Neighborhood {

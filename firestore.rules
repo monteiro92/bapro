@@ -177,6 +177,61 @@ service cloud.firestore {
         (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
+    function isValidPromoCard(data, cardId) {
+      return isValidId(cardId) &&
+        data.id is string &&
+        data.id == cardId &&
+        data.isOfficial is bool &&
+        data.variant in ['standard', 'coupon'] &&
+        isNonEmptyString(data.title, 28) &&
+        (!('couponTopLabel' in data) || (data.couponTopLabel is string && data.couponTopLabel.size() <= 16)) &&
+        (!('couponPrefix' in data) || (data.couponPrefix is string && data.couponPrefix.size() <= 16)) &&
+        (!('couponValue' in data) || (data.couponValue is string && data.couponValue.size() <= 8)) &&
+        data.themeKey in ['laranja', 'verde', 'vermelho', 'rosa'] &&
+        data.imageKey in ['padaria', 'burger', 'pizza', 'acai'] &&
+        (!('imageUrl' in data) || (
+          data.imageUrl is string &&
+          data.imageUrl.size() <= 500 &&
+          (data.imageUrl == '' || data.imageUrl.matches('^https?://.*') || data.imageUrl.matches('^/.*'))
+        )) &&
+        isNonEmptyString(data.imageAlt, 120) &&
+        data.status in ['rascunho', 'aguardando_pagamento', 'aguardando_aprovacao', 'ativo', 'pausado', 'rejeitado', 'expirado'] &&
+        (data.priority is int || data.priority is float) &&
+        data.priority >= 0 &&
+        data.priority <= 10000 &&
+        isNonEmptyString(data.starts_at, 64) &&
+        isNonEmptyString(data.ends_at, 64) &&
+        data.destinationType in ['loja', 'categoria', 'cupom'] &&
+        (!('storeId' in data) || isValidId(data.storeId)) &&
+        (!('storeName' in data) || isNonEmptyString(data.storeName, 120)) &&
+        (!('targetStoreId' in data) || (data.targetStoreId is string && data.targetStoreId.size() <= 128)) &&
+        (!('targetCategory' in data) || data.targetCategory in ['Lanches', 'Pizzas', 'Restaurantes', 'Bebidas', 'Todos']) &&
+        (!('targetCouponId' in data) || (data.targetCouponId is string && data.targetCouponId.size() <= 128)) &&
+        (!('targetCouponCode' in data) || (data.targetCouponCode is string && data.targetCouponCode.size() <= 32)) &&
+        (!('promoFilterKey' in data) || (data.promoFilterKey is string && data.promoFilterKey.size() <= 64)) &&
+        (!('paymentId' in data) || (data.paymentId is string && data.paymentId.size() <= 128)) &&
+        (!('paymentStatus' in data) || data.paymentStatus in ['PENDING', 'RECEIVED', 'CONFIRMED']) &&
+        (!('pricePaid' in data) || ((data.pricePaid is int || data.pricePaid is float) && data.pricePaid >= 0 && data.pricePaid <= 100000)) &&
+        (!('durationDays' in data) || ((data.durationDays is int || data.durationDays is float) && data.durationDays >= 1 && data.durationDays <= 365)) &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 240)) &&
+        isNonEmptyString(data.createdAt, 64) &&
+        (!('updatedAt' in data) || isNonEmptyString(data.updatedAt, 64));
+    }
+
+    function isValidPlatformConfig(data, configId) {
+      return isValidId(configId) &&
+        data.keys().hasAll(['pricePerPeriod', 'durationDays', 'approvalMode']) &&
+        data.keys().hasOnly(['pricePerPeriod', 'durationDays', 'approvalMode', 'updatedAt']) &&
+        (data.pricePerPeriod is int || data.pricePerPeriod is float) &&
+        data.pricePerPeriod >= 1 &&
+        data.pricePerPeriod <= 10000 &&
+        (data.durationDays is int || data.durationDays is float) &&
+        data.durationDays >= 1 &&
+        data.durationDays <= 365 &&
+        data.approvalMode in ['manual', 'automatico'] &&
+        (!('updatedAt' in data) || isNonEmptyString(data.updatedAt, 64) || data.updatedAt is timestamp);
+    }
+
     // 3. Admins Collection (Read-only self lookup; never client-writable)
     match /admins/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
@@ -387,6 +442,84 @@ service cloud.firestore {
         incoming().lojaId == existing().lojaId &&
         incoming().diff(existing()).affectedKeys().hasOnly(['ativo', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(lojaId);
+    }
+
+    // Promotional Carousel Cards (Official platform cards + Store Boost cards)
+    match /promo_cards/{cardId} {
+      allow get: if isValidId(cardId) && (
+        existing().status == 'ativo' ||
+        isAdmin() ||
+        (isSignedIn() && existing().get('storeId', '') == request.auth.uid)
+      );
+
+      allow list: if isAdmin() ||
+        resource.data.status == 'ativo' ||
+        (isSignedIn() && resource.data.get('storeId', '') == request.auth.uid);
+
+      allow create: if isAdmin()
+        ? isValidPromoCard(incoming(), cardId)
+        : (
+            isOwnStore(incoming().get('storeId', '')) &&
+            isValidPromoCard(incoming(), cardId) &&
+            incoming().isOfficial == false &&
+            incoming().storeId == request.auth.uid &&
+            incoming().status in ['rascunho', 'aguardando_pagamento'] &&
+            incoming().priority >= 100 &&
+            !('paymentId' in incoming()) &&
+            !('paymentStatus' in incoming()) &&
+            !('pricePaid' in incoming()) &&
+            !('rejectionReason' in incoming())
+          );
+
+      allow update: if isAdmin()
+        ? (
+            isValidPromoCard(incoming(), cardId) &&
+            incoming().id == existing().id &&
+            incoming().createdAt == existing().createdAt
+          )
+        : (
+            isOwnStore(existing().get('storeId', '')) &&
+            isValidPromoCard(incoming(), cardId) &&
+            existing().isOfficial == false &&
+            incoming().isOfficial == false &&
+            existing().storeId == request.auth.uid &&
+            incoming().storeId == request.auth.uid &&
+            incoming().id == existing().id &&
+            incoming().createdAt == existing().createdAt &&
+            existing().status in ['rascunho', 'rejeitado'] &&
+            incoming().status in ['rascunho', 'aguardando_pagamento'] &&
+            incoming().priority == existing().priority &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'variant', 'title', 'couponTopLabel', 'couponPrefix', 'couponValue',
+              'themeKey', 'imageKey', 'imageUrl', 'imageAlt', 'status',
+              'destinationType', 'targetStoreId', 'targetCouponId', 'targetCouponCode', 'updatedAt'
+            ])
+          );
+
+      allow delete: if (isAdmin() && isValidId(cardId)) || (
+        isOwnStore(existing().get('storeId', '')) &&
+        existing().isOfficial == false &&
+        existing().status in ['rascunho', 'rejeitado', 'expirado']
+      );
+    }
+
+    // Platform Global Boost Configuration (Master Admin write-only, readable by clients/merchants for pricing)
+    match /platform_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidPlatformConfig(incoming(), configId);
+      allow delete: if false;
+    }
+
+    // Asaas PIX Payments (Server Admin SDK writes only; read restricted to store owner or admin)
+    match /asaas_payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (
+        isAdmin() || existing().lojaId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.lojaId == request.auth.uid
+      );
+      allow create, update, delete: if false;
     }
   }
 }

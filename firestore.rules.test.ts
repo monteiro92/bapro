@@ -107,4 +107,20 @@ export const DIRTY_DOZEN_PAYLOADS: DirtyDozenScenario[] = [
     payload: { id: 'SB-ORPHAN', status: 'aguardando_pix' },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    name: '13. Merchant promo card self-activation or official spoofing',
+    operation: 'create',
+    path: 'promo_cards/card-hack',
+    auth: { uid: 'store-1', email: 'loja1@example.com', email_verified: true },
+    payload: { id: 'card-hack', isOfficial: true, storeId: 'store-2', status: 'ativo', title: 'Hack' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '14. Non-admin modifying Master platform_config',
+    operation: 'update',
+    path: 'platform_config/promo_boost',
+    auth: { uid: 'store-1', email: 'loja1@example.com', email_verified: true },
+    payload: { pricePerPeriod: 0.01, approvalMode: 'automatico' },
+    expected: 'PERMISSION_DENIED',
+  },
 ];

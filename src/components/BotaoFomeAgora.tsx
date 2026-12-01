@@ -35,12 +35,8 @@ export function BotaoFomeAgora({
 
   return (
     <div
-      className={`fixed bottom-24 right-4 z-40 mb-[env(safe-area-inset-bottom,0px)] w-[58px] h-[58px] transition-all duration-200 ${estadoRolagem}`}
+      className={`fixed bottom-24 right-4 z-40 mb-[env(safe-area-inset-bottom,0px)] transition-all duration-200 ${estadoRolagem}`}
     >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#FFB52E]/80 bg-[#FFB52E]/25 fome-pulse-ring"
-      />
       <button
         type="button"
         onClick={onAbrirPopup}
@@ -51,14 +47,12 @@ export function BotaoFomeAgora({
             ? `Abrir Entrega Turbo em até 20 minutos (${quantidadeLojas} opções)`
             : 'Abrir Entrega Turbo em até 20 minutos'
         }
-        className="relative w-full h-full rounded-full bg-[#FFB52E] text-[#241B19] border-2 border-[var(--saboro-surface)] shadow-lg hover:brightness-105 active:scale-90 transition-transform duration-150 flex flex-col items-center justify-center text-center leading-none"
+        className="min-h-[44px] rounded-full bg-gradient-to-b from-[#FFC93C] to-[#F5A300] text-[#2A1A14] px-3.5 py-2.5 font-black text-[13px] shadow-[0_8px_18px_rgba(245,163,0,0.45)] hover:brightness-105 active:scale-95 transition flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#222]"
       >
-        <Zap className="w-3.5 h-3.5 fill-[#D92027] text-[#D92027] mb-0.5" />
-        <span className="font-black text-[9px] text-[#241B19] uppercase tracking-tight leading-none">
-          FOME
-        </span>
-        <span className="mt-0.5 bg-[#D92027] text-white font-black text-[8px] px-1.5 py-[1px] rounded-full tabular-nums">
-          20m
+        <Zap className="w-4 h-4 fill-[#D92027] text-[#D92027] shrink-0" />
+        <span className="tracking-tight">FOME</span>
+        <span className="text-[11px] font-extrabold bg-white/60 text-[#2A1A14] rounded-[10px] px-1.5 py-0.5 tabular-nums leading-none">
+          20 min
         </span>
       </button>
     </div>

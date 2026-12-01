@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
+import { isStoreBoostActive } from '../data/saboroData';
+import { Restaurant } from '../types/saboro';
 
 type BannerDestaque = {
   id: string;
@@ -12,50 +14,29 @@ type BannerDestaque = {
   icone: string;
   ativo?: boolean;
   expiraEm?: string;
+  patrocinado?: boolean;
 };
 
 type Props = {
+  stores: Restaurant[];
   cidadeFiltro?: string;
   onSelecionarLoja?: (lojaId: string) => void;
   dadosLoja?: Record<string, { nota: string; tempo: string; taxa: string }>;
 };
 
-const BANNERS_FALLBACK: BannerDestaque[] = [
-  {
-    id: 'default-1',
-    lojaId: 'brasa',
-    lojaNome: 'Brasa & Pão',
-    cidade: 'Balsas',
-    descontoTexto: '60%',
-    icone: '🔥',
-    bannerUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=80',
-  },
-  {
-    id: 'default-2',
-    lojaId: 'top-sabor',
-    lojaNome: 'Pizzaria Top Sabor',
-    cidade: 'Balsas',
-    descontoTexto: '30%',
-    icone: '🍕',
-    bannerUrl: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=800&q=80',
-  },
-  {
-    id: 'default-3',
-    lojaId: 'saboro-express',
-    lojaNome: 'Saborô Express',
-    cidade: 'Balsas',
-    descontoTexto: '50%',
-    icone: '🔥',
-    bannerUrl: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=800&q=80',
-  },
-];
+const DEFAULT_STORE_BANNER_IMAGES: Record<string, string> = {
+  brasa: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=80',
+  'top-sabor': 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=800&q=80',
+  'saboro-express': 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=800&q=80',
+  'acai-vale': 'https://images.unsplash.com/photo-1590301157890-4810ed352733?auto=format&fit=crop&w=800&q=80',
+};
 
 function normalizarCidade(valor?: string) {
   return (valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(' - ')[0].trim().toLowerCase();
 }
 
-export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {} }: Props) {
-  const [banners, setBanners] = useState<BannerDestaque[]>(BANNERS_FALLBACK);
+export function BannerCarrossel3({ stores, cidadeFiltro, onSelecionarLoja, dadosLoja = {} }: Props) {
+  const [remoteBanners, setRemoteBanners] = useState<BannerDestaque[]>([]);
   const [indiceAtivo, setIndiceAtivo] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -64,32 +45,63 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
       query(collection(db, 'destaques_ativos'), where('ativo', '==', true)),
       (snapshot) => {
         const agora = Date.now();
-        let lista = snapshot.docs
+        const lista = snapshot.docs
           .map((item) => ({ id: item.id, ...item.data() } as BannerDestaque))
           .filter((item) => {
             const expiracao = Date.parse(item.expiraEm || '');
             return Boolean(item.lojaId && item.bannerUrl && Number.isFinite(expiracao) && expiracao > agora);
-          })
-          .sort((a, b) => Date.parse(a.expiraEm || '') - Date.parse(b.expiraEm || ''));
-
-        if (cidadeFiltro) {
-          const daCidade = lista.filter((item) => normalizarCidade(item.cidade) === normalizarCidade(cidadeFiltro));
-          if (daCidade.length > 0) lista = daCidade;
-        }
-
-        const ids = new Set(lista.map((item) => item.id));
-        const fallback = BANNERS_FALLBACK.filter((item) => !ids.has(item.id));
-        setBanners([...lista, ...fallback].slice(0, 3));
-        setIndiceAtivo(0);
-        if (scrollRef.current) scrollRef.current.scrollTo({ left: 0, behavior: 'auto' });
+          });
+        setRemoteBanners(lista);
       },
       (error) => {
         console.error('Erro ao carregar banners em destaque:', error);
-        setBanners(BANNERS_FALLBACK);
       }
     );
     return () => unsubscribe();
-  }, [cidadeFiltro]);
+  }, []);
+
+  const banners = useMemo(() => {
+    const paidBoostBanners: BannerDestaque[] = stores
+      .filter((store) => store.isOpen && isStoreBoostActive(store, 'banner_topo'))
+      .map((store) => {
+        const boost = store.boosts?.banner_topo;
+        const firstImg = store.menu.find((m) => m.imageUrl)?.imageUrl;
+        return {
+          id: `boost-${store.id}`,
+          lojaId: store.id,
+          lojaNome: store.name,
+          cidade: store.city,
+          bannerUrl:
+            boost?.bannerUrl ||
+            DEFAULT_STORE_BANNER_IMAGES[store.id] ||
+            firstImg ||
+            DEFAULT_STORE_BANNER_IMAGES['saboro-express'],
+          descontoTexto: boost?.discountBadge || store.promoBadge || 'Patrocinado',
+          icone: store.icon || '🏆',
+          patrocinado: true,
+        };
+      });
+
+    const seenStoreIds = new Set(paidBoostBanners.map((b) => b.lojaId));
+    const merged = [
+      ...paidBoostBanners,
+      ...remoteBanners.filter((rb) => !seenStoreIds.has(rb.lojaId)),
+    ];
+
+    if (cidadeFiltro) {
+      const daCidade = merged.filter(
+        (item) => normalizarCidade(item.cidade) === normalizarCidade(cidadeFiltro)
+      );
+      if (daCidade.length > 0) return daCidade;
+    }
+
+    return merged;
+  }, [stores, remoteBanners, cidadeFiltro]);
+
+  useEffect(() => {
+    setIndiceAtivo(0);
+    if (scrollRef.current) scrollRef.current.scrollTo({ left: 0, behavior: 'auto' });
+  }, [banners.length]);
 
   useEffect(() => {
     if (banners.length <= 1) return;
@@ -126,52 +138,82 @@ export function BannerCarrossel3({ cidadeFiltro, onSelecionarLoja, dadosLoja = {
     });
   };
 
+  if (banners.length === 0) {
+    return null;
+  }
+
   return (
-    <section className="space-y-2.5" aria-label="Restaurantes em destaque">
-      <div className="flex items-center justify-between px-1">
-        <h2 className="text-[17px] font-extrabold tracking-tight text-[var(--saboro-text)]">Restaurantes em destaque</h2>
+    <section className="space-y-2.5" aria-label="Em destaque">
+      <div className="flex items-baseline justify-between">
+        <h2 className="text-[17px] font-black tracking-tight text-[var(--saboro-text)]">
+          Em destaque
+        </h2>
+        <span className="text-[12px] font-extrabold text-[var(--saboro-red)]">
+          Patrocinado
+        </span>
       </div>
 
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="w-full h-[128px] rounded-2xl overflow-hidden shadow-md bg-[#14110F] scrollbar-none flex snap-x snap-mandatory overflow-x-auto"
+        className="w-full h-[150px] rounded-[22px] overflow-hidden shadow-md bg-[#14110F] scrollbar-none flex snap-x snap-mandatory overflow-x-auto"
       >
-        {banners.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onSelecionarLoja?.(item.lojaId)}
-            aria-label={`Abrir ${item.lojaNome}`}
-            className="group relative w-full h-[128px] shrink-0 snap-center overflow-hidden bg-[#14110F] text-center transition active:scale-[0.99]"
-          >
-            <img src={item.bannerUrl} alt={item.lojaNome} loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-55 transition duration-500 group-hover:scale-105" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/60" />
-            <div className="absolute right-0 top-0 rounded-bl-2xl bg-[var(--saboro-green)] px-3 py-1.5 leading-none text-white shadow-sm">
-              <span className="block text-sm font-black">{item.descontoTexto || '50%'}</span>
-              <span className="mt-0.5 block text-[9px] font-bold uppercase">OFF</span>
-            </div>
-            <div className="relative z-10 flex h-full flex-col items-center justify-center px-4 pt-1">
-              <span className="mb-0.5 text-lg leading-none drop-shadow">{item.icone || '🔥'}</span>
-              <h3 className="line-clamp-1 text-base font-extrabold leading-tight text-white drop-shadow">{item.lojaNome}</h3>
-              <span className="mt-1 text-[11px] font-bold text-white/90 drop-shadow">{dadosLoja[item.lojaId] ? `★ ${dadosLoja[item.lojaId].nota} · ${dadosLoja[item.lojaId].tempo} · ${dadosLoja[item.lojaId].taxa}` : (item.cidade || 'Balsas')}</span>
-            </div>
-          </button>
-        ))}
+        {banners.map((item) => {
+          const badgeRaw = (item.descontoTexto || '').trim();
+          const hasPercent = badgeRaw.includes('%');
+          const hasOff = badgeRaw.toUpperCase().includes('OFF');
+          const badgeDisplay = hasPercent && !hasOff ? `${badgeRaw} OFF` : badgeRaw || 'Cupom da loja';
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelecionarLoja?.(item.lojaId)}
+              aria-label={`Abrir ${item.lojaNome}`}
+              className="group relative w-full h-[150px] shrink-0 snap-center overflow-hidden bg-gradient-to-br from-[#6b2a1a] to-[#3a1510] text-left transition active:scale-[0.99]"
+            >
+              <img
+                src={item.bannerUrl}
+                alt={item.lojaNome}
+                loading="lazy"
+                className="absolute inset-0 h-full w-full object-cover opacity-70 transition duration-500 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+
+              <span className="absolute left-3.5 top-3.5 rounded-[10px] bg-[#1E9E55] px-2.5 py-1 text-[12px] font-black text-white shadow-sm">
+                {badgeDisplay}
+              </span>
+
+              <div className="absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5 pt-8">
+                <h3 className="line-clamp-1 text-[19px] font-black leading-tight text-white drop-shadow">
+                  {item.lojaNome}
+                </h3>
+                <span className="mt-0.5 block text-[12px] font-bold text-white/90 drop-shadow">
+                  {dadosLoja[item.lojaId]
+                    ? `★ ${dadosLoja[item.lojaId].nota} · ${dadosLoja[item.lojaId].tempo} · ${dadosLoja[item.lojaId].taxa}`
+                    : item.cidade || 'Balsas'}
+                </span>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="flex items-center justify-center gap-1.5 pt-0.5">
-        {banners.map((item, index) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-label={`Ir para banner ${index + 1}`}
-            aria-current={indiceAtivo === index ? 'true' : undefined}
-            onClick={() => irParaSlide(index)}
-            className={`h-1.5 rounded-full transition-all duration-300 ${indiceAtivo === index ? 'w-6 bg-[var(--saboro-red)]' : 'w-1.5 bg-[var(--saboro-border)]'}`}
-          />
-        ))}
-      </div>
+      {banners.length > 1 && (
+        <div className="flex items-center justify-center gap-1.5 pt-0.5">
+          {banners.map((item, index) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-label={`Ir para banner ${index + 1}`}
+              aria-current={indiceAtivo === index ? 'true' : undefined}
+              onClick={() => irParaSlide(index)}
+              className={`h-1.5 rounded-full transition-all duration-300 ${
+                indiceAtivo === index ? 'w-6 bg-[var(--saboro-red)]' : 'w-1.5 bg-[var(--saboro-border)]'
+              }`}
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

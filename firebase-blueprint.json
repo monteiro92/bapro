@@ -179,6 +179,74 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["lojaId", "ativo", "updatedAt"]
+    },
+    "PromoCard": {
+      "title": "PromoCard",
+      "description": "Card promocional oficial ou impulsionado por loja exibido no carrossel horizontal da Home.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isOfficial": { "type": "boolean" },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "variant": { "type": "string", "enum": ["standard", "coupon"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 28 },
+        "couponTopLabel": { "type": "string", "maxLength": 16 },
+        "couponPrefix": { "type": "string", "maxLength": 16 },
+        "couponValue": { "type": "string", "maxLength": 8 },
+        "themeKey": { "type": "string", "enum": ["laranja", "verde", "vermelho", "rosa"] },
+        "imageKey": { "type": "string", "enum": ["padaria", "burger", "pizza", "acai"] },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "imageAlt": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": {
+          "type": "string",
+          "enum": ["rascunho", "aguardando_pagamento", "aguardando_aprovacao", "ativo", "pausado", "rejeitado", "expirado"]
+        },
+        "priority": { "type": "number" },
+        "starts_at": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "ends_at": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "destinationType": { "type": "string", "enum": ["loja", "categoria", "cupom"] },
+        "targetStoreId": { "type": "string", "maxLength": 128 },
+        "targetCategory": { "type": "string", "enum": ["Lanches", "Pizzas", "Restaurantes", "Bebidas", "Todos"] },
+        "targetCouponId": { "type": "string", "maxLength": 128 },
+        "targetCouponCode": { "type": "string", "maxLength": 32 },
+        "promoFilterKey": { "type": "string", "maxLength": 64 },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "paymentStatus": { "type": "string", "enum": ["PENDING", "RECEIVED", "CONFIRMED"] },
+        "pricePaid": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "rejectionReason": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "isOfficial", "variant", "title", "themeKey", "imageKey", "imageAlt", "status", "priority", "starts_at", "ends_at", "destinationType", "createdAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Configurações globais de preços, duração e aprovação de impulsionamento controladas pelo Master Admin.",
+      "type": "object",
+      "properties": {
+        "pricePerPeriod": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "approvalMode": { "type": "string", "enum": ["manual", "automatico"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pricePerPeriod", "durationDays", "approvalMode"]
+    },
+    "AsaasPayment": {
+      "title": "AsaasPayment",
+      "description": "Registro de cobranças PIX via Asaas gerenciado exclusivamente pelo servidor.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "lojaId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "planoId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["PENDING", "RECEIVED", "CONFIRMED"] },
+        "valor": { "type": "number" },
+        "tipo": { "type": "string", "enum": ["destaque", "cupom", "selo", "promo_card"] },
+        "promoCardId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["paymentId", "lojaId", "planoId", "status", "valor", "tipo"]
     }
   },
   "firestore": {
@@ -213,6 +281,18 @@
     "/entrega_turbo/{lojaId}": {
       "schema": { "$ref": "#/entities/EntregaTurbo" },
       "description": "Status público em tempo real da Entrega Turbo (20 min) por loja."
+    },
+    "/promo_cards/{cardId}": {
+      "schema": { "$ref": "#/entities/PromoCard" },
+      "description": "Cards promocionais oficiais e impulsionamentos de lojas no carrossel da Home."
+    },
+    "/platform_config/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Configurações exclusivas do Master Admin para preços, duração e aprovação de impulsionamentos."
+    },
+    "/asaas_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/AsaasPayment" },
+      "description": "Pagamentos PIX Asaas gravados somente pelo servidor (Admin SDK)."
     }
   }
 }

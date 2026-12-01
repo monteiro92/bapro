@@ -2,9 +2,20 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { auth, storage } from '../firebase';
 import { BadgeCheck, Camera, Check, Copy, Crown, Image as ImageIcon, QrCode, Rocket, Ticket, X } from 'lucide-react';
+import { Coupon, PromoBoostConfig, PromoCarouselCard } from '../types/saboro';
+import { MerchantPromoCardBoostSection } from './MerchantPromoCardBoostSection';
 
 type Plan = { id: string; tipo: 'destaque' | 'cupom' | 'selo'; quantidade?: number; titulo: string; subtitulo: string; valor: number; precoTexto: string; badge: string };
-type Props = { loja: { id: string; nome: string; cidade?: string; email?: string; emDestaque?: boolean; destaqueAte?: string; saldoCupons?: number; bannerUrl?: string }; onIrParaCupons?: () => void; onToast?: (message: string) => void };
+type Props = {
+  loja: { id: string; nome: string; cidade?: string; email?: string; emDestaque?: boolean; destaqueAte?: string; saldoCupons?: number; bannerUrl?: string };
+  storeCoupons?: Coupon[];
+  storePromoCards?: PromoCarouselCard[];
+  promoBoostConfig?: PromoBoostConfig;
+  onSavePromoCard?: (card: PromoCarouselCard) => void;
+  onDeletePromoCard?: (cardId: string) => void;
+  onIrParaCupons?: () => void;
+  onToast?: (message: string) => void;
+};
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const BANNERS = [
   { id: 'burger', label: 'Hambúrguer', url: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=600&q=80' },
@@ -18,7 +29,16 @@ const PLANOS: Plan[] = [
   { id: 'selo_verificado_30d', tipo: 'selo', titulo: 'Selo Loja Verificada (30 Dias)', subtitulo: 'Estrela vermelha no logo + selo Super Experiência na lista', valor: 24.9, precoTexto: 'R$ 24,90', badge: 'Autoridade' },
 ];
 
-export function ImpulsionarTab({ loja, onIrParaCupons, onToast }: Props) {
+export function ImpulsionarTab({
+  loja,
+  storeCoupons = [],
+  storePromoCards = [],
+  promoBoostConfig,
+  onSavePromoCard,
+  onDeletePromoCard,
+  onIrParaCupons,
+  onToast,
+}: Props) {
   const [bannerUrl, setBannerUrl] = useState(loja.bannerUrl || BANNERS[0].url);
   const [bannerCheckoutUrl, setBannerCheckoutUrl] = useState(loja.bannerUrl || BANNERS[0].url);
   const isDemo = Boolean(auth.currentUser?.isAnonymous);
@@ -47,7 +67,7 @@ export function ImpulsionarTab({ loja, onIrParaCupons, onToast }: Props) {
         const response = await fetch(`/api/asaas-payment/${encodeURIComponent(pix.paymentId)}`, { headers: { Authorization: `Bearer ${token}` } });
         if (!response.ok) return;
         const data = await response.json();
-        if (active && data.status === 'RECEIVED') setPaid(true);
+        if (active && (data.status === 'RECEIVED' || data.status === 'CONFIRMED')) setPaid(true);
       } catch { /* polling será repetido */ }
     };
     void check();
@@ -144,6 +164,19 @@ export function ImpulsionarTab({ loja, onIrParaCupons, onToast }: Props) {
           <div className="rounded-xl bg-white/15 p-2.5"><span className="block text-[11px] text-white/80">Créditos Cupons</span><strong className="text-sm">🎟️ {loja.saldoCupons || 0} disponíveis</strong></div>
         </div>
       </section>
+
+      {onSavePromoCard && onDeletePromoCard && (
+        <MerchantPromoCardBoostSection
+          storeId={loja.id}
+          storeName={previewName}
+          storeCoupons={storeCoupons}
+          storePromoCards={storePromoCards}
+          promoBoostConfig={promoBoostConfig}
+          onSaveCard={onSavePromoCard}
+          onDeleteCard={onDeletePromoCard}
+          onToast={onToast}
+        />
+      )}
 
       <section className="space-y-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
         <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 text-sm font-bold text-gray-900"><ImageIcon className="h-4 w-4 text-[#EA580C]" /> Foto do Card em Destaque</h3>

@@ -19,21 +19,10 @@ type Props = {
 
 const SLIDE_MS = 4000;
 
-function buildSlides(stores: Restaurant[]): StorySlide[] {
-  return stores
-    .filter((store) => store.isOpen && store.menu.some((item) => item.available !== false))
-    .slice(0, 8)
-    .map((store) => {
-      const item = store.menu.find((entry) => entry.available !== false) || store.menu[0];
-      return {
-        id: store.id,
-        store,
-        title: item?.name || 'Confira as ofertas de hoje',
-        badge: store.promoBadge?.trim() || 'Oferta do dia',
-        imageUrl: item?.imageUrl || store.logoUrl,
-        price: item?.price,
-      };
-    });
+function buildSlides(_stores: Restaurant[]): StorySlide[] {
+  // Não converter lojas/cardápios de demonstração em Stories promocionais.
+  // Stories só devem ser exibidos quando vierem de publicações reais moderadas no Firestore.
+  return [];
 }
 
 export function StoriesPromocionais({ stores, onSelectStore }: Props) {

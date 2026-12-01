@@ -174,7 +174,7 @@ export function EntregaTurboModal({
                     type="button"
                     onClick={() => {
                       onClose();
-                      onSelectRestaurant(store.id);
+                      window.open(waTurboUrl, '_blank', 'noopener,noreferrer');
                     }}
                     className="flex items-start gap-3 text-left w-full rounded-xl focus:outline-none"
                   >
@@ -234,7 +234,8 @@ export function EntregaTurboModal({
                     <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.79 14.08c-.24.68-1.41 1.3-1.95 1.38-.5.07-1.13.1-1.82-.12-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.93-4.37-.14-.19-1.18-1.57-1.18-3 0-1.43.75-2.13 1.01-2.42.26-.29.58-.36.77-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.15.07.15.12.32.02.51-.1.19-.15.32-.29.49-.15.17-.31.38-.44.51-.15.14-.3.3-.13.59.17.29.75 1.24 1.62 2.01 1.11.99 2.05 1.3 2.34 1.44.29.15.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.39-.24.65-.14.26.1 1.67.79 1.95.93.29.15.48.22.55.34.08.13.08.73-.16 1.41z" />
                     </svg>
-                    <span>Pedir no WhatsApp</span>
+                    <span>Pedir pelo WhatsApp</span>
+                    <strong className="ml-auto tabular-nums">{featuredCombo ? formatBRL(featuredCombo.price) : ''}</strong>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </a>
                 </article>

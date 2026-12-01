@@ -431,8 +431,7 @@ export function subscribeActiveImpulsionamentos(
 ): Unsubscribe {
   const activeQuery = query(
     collection(db, 'impulsionamentos'),
-    where('status', '==', 'ativo'),
-    where('expiraEm', '>', Timestamp.now())
+    where('status', '==', 'ativo')
   );
   return onSnapshot(activeQuery, (snapshot) => {
     callback(snapshot.docs.map((entry) => entry.data() as ActiveImpulsionamento));

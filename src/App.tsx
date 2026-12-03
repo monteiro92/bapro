@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { Bell, Monitor, Moon, Sun, Trash2, X } from 'lucide-react';
 import { useCidadesAtendidas } from './hooks/useCidadesAtendidas';
 import type { User } from 'firebase/auth';
 import { AdminMasterPanel } from './components/AdminMasterPanel';
@@ -112,6 +112,7 @@ const STORAGE_KEYS = {
   PROMO_BOOST_CONFIG: 'saboro_promo_boost_config_v1',
   MASTER_PIX: 'saboro_master_pix_v1',
   MASTER_WA: 'saboro_master_wa_v1',
+  NOTIFICATIONS: 'saboro_notifications_v1',
 };
 
 function extractTrackedOrderIdFromUrl(): string | null {
@@ -316,9 +317,11 @@ export default function App() {
                         },
                       }
                     : undefined);
+            const resolvedLogoUrl = store.logoUrl?.trim() || defaultStore?.logoUrl;
             return {
               ...store,
               icon: normalizedIcon,
+              ...(resolvedLogoUrl ? { logoUrl: resolvedLogoUrl } : {}),
               ...(resolvedBoosts ? { boosts: resolvedBoosts } : {}),
               menu: (store.menu || []).map((item) => {
                 const defaultItem = defaultStore?.menu.find((m) => m.id === item.id);
@@ -528,7 +531,26 @@ export default function App() {
     resolveInitialPortalFocusFromUrl()
   );
   const [isMasterUnlocked, setIsMasterUnlocked] = useState<boolean>(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
+      if (saved !== null) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return INITIAL_NOTIFICATIONS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifications));
+    } catch {
+      // ignore
+    }
+  }, [notifications]);
   const [showSplash, setShowSplash] = useState(
     () => !extractTrackedOrderIdFromUrl() && !resolveInitialPortalFocusFromUrl()
   );
@@ -3158,49 +3180,118 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-200"
+            className="w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
           >
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-lg font-extrabold text-[var(--saboro-text)]">Notificações</h3>
-              {unreadNotifCount > 0 && (
+            <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-lg font-extrabold text-[var(--saboro-text)]">Notificações</h3>
+                {unreadNotifCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#D92027] text-white text-[10px] font-extrabold tabular-nums">
+                    {unreadNotifCount}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {notifications.length > 0 && (
+                  <>
+                    {unreadNotifCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+                          showToast('Notificações marcadas como lidas.');
+                        }}
+                        className="text-xs font-extrabold text-[var(--saboro-red)] hover:underline cursor-pointer"
+                      >
+                        Marcar lidas
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifications([]);
+                        showToast('Notificações limpas!');
+                      }}
+                      aria-label="Limpar todas as notificações"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--saboro-surface-alt)] hover:bg-red-50 dark:hover:bg-red-950/35 text-xs font-extrabold text-[var(--saboro-muted)] hover:text-[var(--saboro-red)] transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Limpar</span>
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
-                  onClick={() =>
-                    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
-                  }
-                  className="text-xs font-extrabold text-[var(--saboro-red)]"
+                  onClick={() => setIsNotificationsOpen(false)}
+                  aria-label="Fechar notificações"
+                  className="w-8 h-8 rounded-full bg-[var(--saboro-surface-alt)] hover:bg-gray-200/80 dark:hover:bg-white/10 text-[var(--saboro-text)] flex items-center justify-center transition cursor-pointer"
                 >
-                  Marcar lidas
+                  <X className="w-4 h-4" strokeWidth={2.4} />
                 </button>
-              )}
+              </div>
             </div>
-            <div className="space-y-2.5">
-              {notifications.map((notif) => (
-                <button
-                  key={notif.id}
-                  type="button"
-                  onClick={() => {
-                    setNotifications((prev) =>
-                      prev.map((n) => (n.id === notif.id ? { ...n, unread: false } : n))
-                    );
-                    setIsNotificationsOpen(false);
-                    if (notif.actionTab) setActiveTab(notif.actionTab);
-                  }}
-                  className={`w-full p-3.5 rounded-2xl text-left border transition ${
-                    notif.unread
-                      ? 'bg-red-50/50 dark:bg-red-950/35 border-red-200/70 dark:border-red-900/50'
-                      : 'bg-[var(--saboro-surface-alt)] border-[var(--saboro-border)]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-extrabold text-[var(--saboro-text)]">{notif.title}</p>
-                    <span className="text-[10px] font-semibold text-[var(--saboro-muted)] shrink-0">
-                      {notif.time}
-                    </span>
+
+            <div className="space-y-2.5 overflow-y-auto no-scrollbar pr-0.5">
+              {notifications.length === 0 ? (
+                <div className="py-10 px-4 text-center flex flex-col items-center gap-2">
+                  <div className="w-12 h-12 rounded-2xl bg-[var(--saboro-surface-alt)] text-[var(--saboro-muted)] flex items-center justify-center">
+                    <Bell className="w-5 h-5" />
                   </div>
-                  <p className="text-xs text-[var(--saboro-muted)] mt-1 leading-relaxed">{notif.body}</p>
-                </button>
-              ))}
+                  <p className="text-sm font-extrabold text-[var(--saboro-text)]">
+                    Nenhuma notificação por aqui
+                  </p>
+                  <p className="text-xs text-[var(--saboro-muted)] max-w-[240px]">
+                    Novos cupons, ofertas e atualizações de pedidos aparecerão aqui.
+                  </p>
+                </div>
+              ) : (
+                notifications.map((notif) => (
+                  <div
+                    key={notif.id}
+                    className={`relative rounded-2xl border transition ${
+                      notif.unread
+                        ? 'bg-red-50/50 dark:bg-red-950/35 border-red-200/70 dark:border-red-900/50'
+                        : 'bg-[var(--saboro-surface-alt)] border-[var(--saboro-border)]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifications((prev) =>
+                          prev.map((n) => (n.id === notif.id ? { ...n, unread: false } : n))
+                        );
+                        setIsNotificationsOpen(false);
+                        if (notif.actionTab) setActiveTab(notif.actionTab);
+                      }}
+                      className="w-full p-3.5 pr-9 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold text-[var(--saboro-text)]">
+                          {notif.title}
+                        </p>
+                        <span className="text-[10px] font-semibold text-[var(--saboro-muted)] shrink-0">
+                          {notif.time}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--saboro-muted)] mt-1 leading-relaxed">
+                        {notif.body}
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNotifications((prev) => prev.filter((n) => n.id !== notif.id))
+                      }
+                      aria-label={`Remover notificação ${notif.title}`}
+                      className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full flex items-center justify-center text-[var(--saboro-muted)] hover:text-[var(--saboro-red)] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

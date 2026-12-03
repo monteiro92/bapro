@@ -24,34 +24,12 @@ export function HeaderSaboro({
   return (
     <header className="sticky top-0 z-40 w-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 backdrop-blur-md border-b border-gray-100 dark:border-[var(--saboro-border)] pt-[calc(env(safe-area-inset-top,0px)+var(--saboro-ios-top-pad,0px))] before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:-top-24 before:h-24 before:bg-white dark:before:bg-[var(--saboro-surface)]">
       <div className="mx-auto grid max-w-[480px] md:max-w-3xl lg:max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-3">
-        {/* Esquerda: Logótipo oficial Saborô. (mesmo estilo da Splash Screen) */}
-        <div className="justify-self-start shrink-0 flex items-center select-none">
-          <div className="inline-flex flex-col items-center justify-center leading-none">
-            <span className="font-['Nunito',system-ui,sans-serif] text-[26px] sm:text-[28px] font-[1000] tracking-[-0.075em] text-[#D3171E] dark:text-[#FF4A43] leading-none">
-              Saborô<span className="text-[#F2A20C]">.</span>
-            </span>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 180 28"
-              className="w-[58px] sm:w-[62px] h-[10px] mt-[2px] text-[#F2A20C] overflow-visible"
-              fill="none"
-            >
-              <path
-                d="M10 5Q90 45 170 5"
-                stroke="currentColor"
-                strokeWidth="8.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </div>
-        </div>
-
-        {/* Centro: Pílula compacta Entregar em / Selecionar bairro v */}
+        {/* Esquerda: Pílula compacta Entregar em / Selecionar bairro v */}
         <button
           type="button"
           onClick={onAbrirSeletorBairro}
           aria-label={`Entregar em ${textoBairro}. Alterar bairro`}
-          className="justify-self-center px-2.5 py-1.5 text-xs rounded-full bg-[#FAF7F2] dark:bg-[var(--saboro-surface-alt)] border border-[#E9E1DC] dark:border-[var(--saboro-border)] flex items-center justify-center gap-1.5 text-left hover:border-[#D92027]/40 transition active:scale-95 min-w-0 max-w-[162px] sm:max-w-[260px]"
+          className="justify-self-start px-2 sm:px-2.5 py-1.5 text-xs rounded-full bg-[#FAF7F2] dark:bg-[var(--saboro-surface-alt)] border border-[#E9E1DC] dark:border-[var(--saboro-border)] flex items-center gap-1 sm:gap-1.5 text-left hover:border-[#D92027]/40 transition active:scale-95 min-w-0 max-w-full"
         >
           <MapPin className="w-3.5 h-3.5 text-[#D92027] shrink-0" strokeWidth={2.3} />
           <div className="min-w-0 flex flex-col justify-center">
@@ -66,6 +44,28 @@ export function HeaderSaboro({
             </span>
           </div>
         </button>
+
+        {/* Centro: Logótipo oficial Saborô. (mesmo estilo da Splash Screen) */}
+        <div className="justify-self-center shrink-0 flex items-center select-none">
+          <div className="inline-flex flex-col items-center justify-center leading-none">
+            <span className="font-['Nunito',system-ui,sans-serif] text-[25px] sm:text-[28px] font-[1000] tracking-[-0.075em] text-[#D3171E] dark:text-[#FF4A43] leading-none">
+              Saborô<span className="text-[#F2A20C]">.</span>
+            </span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 180 28"
+              className="w-[56px] sm:w-[62px] h-[10px] mt-[2px] text-[#F2A20C] overflow-visible"
+              fill="none"
+            >
+              <path
+                d="M10 5Q90 45 170 5"
+                stroke="currentColor"
+                strokeWidth="8.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+        </div>
 
         {/* Direita: Notificações + Avatar 'K' */}
         <div className="justify-self-end flex items-center gap-1.5 shrink-0">

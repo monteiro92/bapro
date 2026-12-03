@@ -24,26 +24,16 @@ export function HeaderSaboro({
   return (
     <header className="sticky top-0 z-40 w-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 backdrop-blur-md border-b border-gray-100 dark:border-[var(--saboro-border)] pt-[calc(env(safe-area-inset-top,0px)+var(--saboro-ios-top-pad,0px))] before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:-top-24 before:h-24 before:bg-white dark:before:bg-[var(--saboro-surface)]">
       <div className="mx-auto flex max-w-[480px] md:max-w-3xl lg:max-w-5xl items-center justify-between gap-2 px-4 py-3">
-        {/* Esquerda: Logotipo Saborô. + sorriso amarelo proporcional */}
-        <div className="shrink-0 flex flex-col items-start justify-center select-none">
-          <span className="text-[28px] font-extrabold tracking-tight text-[#D92027] leading-none">
-            Saborô<span className="text-[#FFB52E]">.</span>
-          </span>
-          <svg
-            width="64"
-            height="10"
-            viewBox="0 0 64 10"
-            fill="none"
-            aria-hidden="true"
-            className="mt-0.5 ml-1"
-          >
-            <path
-              d="M2 2C18 9 44 9 62 2"
-              stroke="#FFB52E"
-              strokeWidth="3"
-              strokeLinecap="round"
+        {/* Esquerda: Logotipo circular Saborô. */}
+        <div className="shrink-0 flex items-center justify-center select-none">
+          <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-[#FFB52E] bg-[#FFF7ED] shadow-xs shrink-0">
+            <img
+              src="/assets/aistudio/IMG_3189_6f9e44b6.png"
+              alt="Saborô."
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-top"
             />
-          </svg>
+          </div>
         </div>
 
         {/* Centro: Pílula compacta Entregar em / Selecionar bairro v */}

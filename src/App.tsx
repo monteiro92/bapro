@@ -1123,14 +1123,10 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (isNeighborhoodModalOpen && hasChosenNeighborhood) {
-      setNeighborhoodCityFilter(
-        normalizeGeoText(currentNeighborhood.cityState).includes('riachao')
-          ? 'Riachão - MA'
-          : 'Balsas - MA'
-      );
+    if (isNeighborhoodModalOpen) {
+      setNeighborhoodCityFilter('Balsas - MA');
     }
-  }, [isNeighborhoodModalOpen, hasChosenNeighborhood, currentNeighborhood.cityState]);
+  }, [isNeighborhoodModalOpen]);
 
   const activeCoupon = useMemo(
     () =>
@@ -3091,29 +3087,19 @@ export default function App() {
                   Trocar cidade
                 </button>
               </div>
-              <p className="text-xs text-[var(--saboro-muted)] mb-3.5">
-                Selecione seu bairro em Balsas ou Riachão - MA
+              <p className="text-xs text-[var(--saboro-muted)] mb-3.5 text-center">
+                Selecione seu bairro em Balsas - MA
               </p>
-              <div className="flex items-center gap-2 mb-4" role="tablist" aria-label="Filtrar cidade">
-                {(['Balsas - MA', 'Riachão - MA'] as const).map((city) => {
-                  const isActive = neighborhoodCityFilter === city;
-                  return (
-                    <button
-                      key={city}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => setNeighborhoodCityFilter(city)}
-                      className={`flex-1 py-2 px-3.5 rounded-full text-xs font-extrabold transition ${
-                        isActive
-                          ? 'bg-[var(--saboro-red)] text-white shadow-sm'
-                          : 'bg-[var(--saboro-surface-alt)] text-[var(--saboro-text)] border border-[var(--saboro-border)] hover:border-[var(--saboro-red)]/40'
-                      }`}
-                    >
-                      {city}
-                    </button>
-                  );
-                })}
+              <div className="flex items-center justify-center mb-4" role="tablist" aria-label="Filtrar cidade">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={true}
+                  onClick={() => setNeighborhoodCityFilter('Balsas - MA')}
+                  className="py-2 px-6 rounded-full text-xs font-extrabold bg-[var(--saboro-red)] text-white shadow-sm transition"
+                >
+                  Balsas - MA
+                </button>
               </div>
             </div>
             <div className="space-y-4 overflow-y-auto overscroll-contain scroll-smooth no-scrollbar pr-0.5 pb-24">

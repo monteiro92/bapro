@@ -364,7 +364,8 @@
   .splash-steam-2,
   .splash-dot,
   .fome-pulse-ring,
-  .turbo-card-stagger {
+  .turbo-card-stagger,
+  .animate-speech-bubble {
     animation: none !important;
   }
 }
@@ -466,4 +467,20 @@
 .animate-check-circle-pop {
   animation: checkCirclePop 0.26s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
+
+@keyframes speechBubblePop {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-speech-bubble {
+  animation: speechBubblePop 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 

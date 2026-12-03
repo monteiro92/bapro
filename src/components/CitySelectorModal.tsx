@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { BellRing, Check, Search, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BellRing, Check, X } from 'lucide-react';
 import { normalizeGeoText } from '../data/saboroData';
 
 interface CitySelectorModalProps {
@@ -12,14 +12,79 @@ interface CitySelectorModalProps {
   onClose: () => void;
 }
 
-interface CityOption {
-  label: string;
+export interface CityConfigItem {
+  id: string;
+  name: string;
+  shortName: string;
   subtitle: string;
-  isActive: boolean;
+  statusLabel: 'Disponível' | 'Em breve';
+  active: boolean;
+  speech?: string;
 }
 
-const EXPANSION_CITIES = ['Carolina - MA', 'Estreito - MA', 'Imperatriz - MA'];
+const CITY_CONFIGS: CityConfigItem[] = [
+  {
+    id: 'balsas-ma',
+    name: 'Balsas - MA',
+    shortName: 'Balsas',
+    subtitle: 'Entrega ativa na cidade',
+    statusLabel: 'Disponível',
+    active: true,
+    speech: 'Oba! Em Balsas - MA já tá rolando entrega rápida. Bora pedir?',
+  },
+  {
+    id: 'riachao-ma',
+    name: 'Riachão - MA',
+    shortName: 'Riachão',
+    subtitle: 'Entrega ativa na cidade',
+    statusLabel: 'Disponível',
+    active: true,
+    speech: 'Riachão - MA tá on! Escolhe teu prato que a gente entrega.',
+  },
+  {
+    id: 'carolina-ma',
+    name: 'Carolina - MA',
+    shortName: 'Carolina',
+    subtitle: 'Expansão regional Maranhão',
+    statusLabel: 'Em breve',
+    active: false,
+    speech: 'Por enquanto peço em Balsas - MA, mas Carolina - MA tá chegando!',
+  },
+  {
+    id: 'estreito-ma',
+    name: 'Estreito - MA',
+    shortName: 'Estreito',
+    subtitle: 'Expansão regional Maranhão',
+    statusLabel: 'Em breve',
+    active: false,
+    speech: 'Estreito - MA entra já já na rota! Hoje seguimos em Balsas - MA.',
+  },
+  {
+    id: 'imperatriz-ma',
+    name: 'Imperatriz - MA',
+    shortName: 'Imperatriz',
+    subtitle: 'Expansão regional Maranhão',
+    statusLabel: 'Em breve',
+    active: false,
+    speech: 'Imperatriz - MA tá no forno! Enquanto isso, pede por Balsas - MA.',
+  },
+];
+
 const WAITLIST_STORAGE_KEY = 'saboro_waitlist_cities_v1';
+
+function extractShortCityName(name: string): string {
+  return name.split(' - ')[0]?.trim() || name;
+}
+
+function resolveCitySpeech(city: CityConfigItem, activeCity: CityConfigItem): string {
+  if (city.speech && city.speech.trim().length > 0) {
+    return city.speech;
+  }
+  if (city.active) {
+    return `Fechado! Entrega ativa em ${city.name}.`;
+  }
+  return `Por enquanto peço em ${activeCity.name}, mas ${city.name} tá chegando!`;
+}
 
 export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
   isOpen,
@@ -30,29 +95,63 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
   onNotifyComingSoon,
   onClose,
 }) => {
-  const cityOptions = useMemo<CityOption[]>(() => {
+  const cityOptions = useMemo<CityConfigItem[]>(() => {
+    const hasPropCities = activeCities.length > 0;
     const activeSet = new Set(activeCities.map((c) => normalizeGeoText(c)));
-    const actives: CityOption[] = activeCities.map((city) => ({
-      label: city,
-      subtitle: 'Entrega ativa na cidade',
-      isActive: true,
-    }));
+    const configuredNorms = new Set(CITY_CONFIGS.map((c) => normalizeGeoText(c.name)));
 
-    const comingSoon: CityOption[] = EXPANSION_CITIES.filter(
-      (city) => !activeSet.has(normalizeGeoText(city))
-    ).map((city) => ({
-      label: city,
-      subtitle: 'Expansão regional Maranhão',
-      isActive: false,
-    }));
+    const mappedDefaults: CityConfigItem[] = CITY_CONFIGS.map((cfg) => {
+      const isActive = hasPropCities ? activeSet.has(normalizeGeoText(cfg.name)) : cfg.active;
+      return {
+        ...cfg,
+        active: isActive,
+        statusLabel: isActive ? 'Disponível' : 'Em breve',
+        subtitle: isActive ? 'Entrega ativa na cidade' : 'Expansão regional Maranhão',
+      };
+    });
 
-    return [...actives, ...comingSoon];
+    const dynamicExtras: CityConfigItem[] = activeCities
+      .filter((city) => !configuredNorms.has(normalizeGeoText(city)))
+      .map((city) => ({
+        id: normalizeGeoText(city).replace(/\s+/g, '-'),
+        name: city,
+        shortName: extractShortCityName(city),
+        subtitle: 'Entrega ativa na cidade',
+        statusLabel: 'Disponível',
+        active: true,
+      }));
+
+    const combined = [...mappedDefaults, ...dynamicExtras];
+    return [
+      ...combined.filter((c) => c.active),
+      ...combined.filter((c) => !c.active),
+    ];
   }, [activeCities]);
 
-  const [selectedCity, setSelectedCity] = useState<string>(() => {
-    return currentCity || activeCities[0] || EXPANSION_CITIES[0];
-  });
-  const [comingSoonScreenCity, setComingSoonScreenCity] = useState<string | null>(null);
+  const defaultActiveCity = useMemo<CityConfigItem>(() => {
+    const balsas = cityOptions.find(
+      (c) => c.active && normalizeGeoText(c.name) === normalizeGeoText('Balsas - MA')
+    );
+    const matchingCurrent = cityOptions.find(
+      (c) => c.active && normalizeGeoText(c.name) === normalizeGeoText(currentCity)
+    );
+    return (
+      matchingCurrent ||
+      balsas ||
+      cityOptions.find((c) => c.active) ||
+      cityOptions[0]
+    );
+  }, [cityOptions, currentCity]);
+
+  const [selectedActiveName, setSelectedActiveName] = useState<string>(
+    () => defaultActiveCity?.name || 'Balsas - MA'
+  );
+  const [speechCityName, setSpeechCityName] = useState<string>(
+    () => defaultActiveCity?.name || 'Balsas - MA'
+  );
+  const [highlightedInactiveName, setHighlightedInactiveName] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
   const [notifiedCities, setNotifiedCities] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(WAITLIST_STORAGE_KEY);
@@ -65,44 +164,77 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setComingSoonScreenCity(null);
-    const matching = cityOptions.find(
-      (c) => normalizeGeoText(c.label) === normalizeGeoText(currentCity)
-    );
-    setSelectedCity(matching?.label || cityOptions[0]?.label || 'Balsas - MA');
-  }, [isOpen, currentCity, cityOptions]);
+    const initialActive = defaultActiveCity?.name || 'Balsas - MA';
+    setSelectedActiveName(initialActive);
+    setSpeechCityName(initialActive);
+    setHighlightedInactiveName(null);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+  }, [isOpen, defaultActiveCity]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen || !canClose) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (comingSoonScreenCity) {
-          setComingSoonScreenCity(null);
-        } else {
-          onClose();
-        }
+        onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, canClose, comingSoonScreenCity, onClose]);
+  }, [isOpen, canClose, onClose]);
 
   if (!isOpen) return null;
 
-  const selectedOption =
-    cityOptions.find((c) => normalizeGeoText(c.label) === normalizeGeoText(selectedCity)) ||
+  const selectedActiveCity =
+    cityOptions.find(
+      (c) => c.active && normalizeGeoText(c.name) === normalizeGeoText(selectedActiveName)
+    ) ||
+    defaultActiveCity ||
     cityOptions[0];
 
-  const handleConfirm = () => {
-    if (!selectedOption) return;
-    if (selectedOption.isActive) {
-      onSelectActiveCity(selectedOption.label);
+  const speechTargetCity =
+    cityOptions.find((c) => normalizeGeoText(c.name) === normalizeGeoText(speechCityName)) ||
+    selectedActiveCity;
+
+  const speechText = resolveCitySpeech(speechTargetCity, selectedActiveCity);
+  const isSpeechCityNotified = notifiedCities.includes(speechTargetCity.name);
+
+  const handleCityClick = (city: CityConfigItem) => {
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+
+    if (city.active) {
+      setSelectedActiveName(city.name);
+      setSpeechCityName(city.name);
+      setHighlightedInactiveName(null);
       return;
     }
 
+    // Cidade "Em breve": mantém a cidade ativa selecionada e atualiza o balão da mascote
+    setSpeechCityName(city.name);
+    setHighlightedInactiveName(city.name);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedInactiveName(null);
+      highlightTimerRef.current = null;
+    }, 2400);
+  };
+
+  const handleNotifyCity = (cityName: string) => {
     setNotifiedCities((prev) => {
-      if (prev.includes(selectedOption.label)) return prev;
-      const next = [...prev, selectedOption.label];
+      if (prev.includes(cityName)) return prev;
+      const next = [...prev, cityName];
       try {
         localStorage.setItem(WAITLIST_STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -110,8 +242,12 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
       }
       return next;
     });
-    setComingSoonScreenCity(selectedOption.label);
-    onNotifyComingSoon?.(selectedOption.label);
+    onNotifyComingSoon?.(cityName);
+  };
+
+  const handleConfirm = () => {
+    if (!selectedActiveCity) return;
+    onSelectActiveCity(selectedActiveCity.name);
   };
 
   return (
@@ -139,79 +275,129 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
           </button>
         )}
 
-        {/* Tela Principal: Escolha sua cidade */}
         <div className="flex-1 overflow-y-auto overscroll-contain no-scrollbar flex flex-col">
           {/* Hero com foto aérea da cidade de fundo e mascote Saborô */}
           <div
             aria-hidden="true"
-            className="relative h-[208px] sm:h-[228px] shrink-0 overflow-hidden bg-[#FFE9C4]"
+            className="relative h-[186px] sm:h-[204px] shrink-0 overflow-hidden bg-[#FFE9C4]"
           >
-            {/* Foto de fundo da cidade */}
             <img
               src="/assets/aistudio/IMG_3189_98db88d0.webp"
               alt=""
               className="absolute inset-0 w-full h-full object-cover object-center scale-105"
             />
-            {/* Véu suave para legibilidade e contraste */}
             <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-amber-950/10 to-transparent" />
-            {/* Mascote Saborô */}
             <img
               src="/assets/saboro-mascote.jpg"
               alt=""
               className="absolute left-1/2 bottom-0 -translate-x-1/2 z-10 h-[86%] w-auto max-w-[78%] aspect-square rounded-t-full object-cover object-top shadow-[0_8px_22px_rgba(0,0,0,0.28)] ring-2 ring-white/75"
             />
-            {/* Degradê inferior para o fundo creme */}
-            <div className="absolute inset-x-0 bottom-0 z-20 h-[34%] bg-gradient-to-t from-[#FFF7EC] via-[#FFF7EC]/75 to-transparent dark:from-[#1E1512] dark:via-[#1E1512]/75" />
+            <div className="absolute inset-x-0 bottom-0 z-20 h-[32%] bg-gradient-to-t from-[#FFF7EC] via-[#FFF7EC]/75 to-transparent dark:from-[#1E1512] dark:via-[#1E1512]/75" />
           </div>
 
-          <div className="px-[18px] pt-1.5 pb-3 flex flex-col gap-2.5">
-            <h1 className="m-0 text-center text-[25px] font-black text-[#D71920] dark:text-[#FF5A52] tracking-[-0.4px] leading-tight">
+          {/* Balão de fala interativo da mascote */}
+          <div className="px-[18px] -mt-2 relative z-20 mb-2">
+            <div
+              key={`${speechTargetCity.id}:${speechText}`}
+              role="status"
+              aria-live="polite"
+              className="relative mx-auto max-w-[342px] rounded-2xl bg-white dark:bg-[#261A16] border border-[#FDE68A] dark:border-[#F59E0B]/40 px-3.5 py-2.5 shadow-[0_6px_18px_rgba(42,26,20,0.08)] text-center animate-speech-bubble"
+            >
+              {/* Seta apontando para a mascote */}
+              <span
+                aria-hidden="true"
+                className="absolute -top-[7px] left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 bg-white dark:bg-[#261A16] border-l border-t border-[#FDE68A] dark:border-[#F59E0B]/40"
+              />
+              <p className="relative m-0 text-[12.5px] leading-snug font-bold text-[#2A1A14] dark:text-[#FFF7F2]">
+                {speechText}
+              </p>
+
+              {!speechTargetCity.active && (
+                <div className="mt-1.5 flex items-center justify-center">
+                  {isSpeechCityNotified ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#15803D] dark:text-[#4ADE80]">
+                      <Check className="w-3.5 h-3.5" strokeWidth={2.8} />
+                      <span>Aviso ativado!</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyCity(speechTargetCity.name)}
+                      className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#D91E2A] dark:text-[#FF7A73] hover:underline cursor-pointer"
+                    >
+                      <BellRing className="w-3 h-3" strokeWidth={2.4} />
+                      <span>Avise-me quando chegar</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="px-[18px] pt-0.5 pb-3 flex flex-col gap-2.5">
+            <h1 className="m-0 text-center text-[24px] font-black text-[#D71920] dark:text-[#FF5A52] tracking-[-0.4px] leading-tight">
               Escolha sua cidade
             </h1>
-            <p className="m-0 mb-1 text-center text-[13.5px] font-semibold text-[#7A6558] dark:text-[#B9A9A2]">
+            <p className="m-0 mb-0.5 text-center text-[13px] font-semibold text-[#7A6558] dark:text-[#B9A9A2]">
               Selecione onde você quer pedir ou acompanhe nossa expansão.
             </p>
 
-            <div className="flex flex-col gap-2.5" role="radiogroup" aria-label="Cidades disponíveis e em expansão">
+            <div
+              className="flex flex-col gap-2.5"
+              role="radiogroup"
+              aria-label="Cidades disponíveis e em expansão"
+            >
               {cityOptions.map((city) => {
                 const isSelected =
-                  selectedOption &&
-                  normalizeGeoText(selectedOption.label) === normalizeGeoText(city.label);
+                  city.active &&
+                  selectedActiveCity &&
+                  normalizeGeoText(selectedActiveCity.name) === normalizeGeoText(city.name);
+
+                const isInactiveHighlighted =
+                  !city.active &&
+                  highlightedInactiveName !== null &&
+                  normalizeGeoText(highlightedInactiveName) === normalizeGeoText(city.name);
 
                 return (
                   <button
-                    key={city.label}
+                    key={city.id}
                     type="button"
                     role="radio"
-                    aria-checked={isSelected}
-                    onClick={() => setSelectedCity(city.label)}
-                    className={`w-full min-h-[60px] flex items-center gap-3 rounded-[18px] px-3.5 py-2.5 border-2 text-left transition active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#FFB52E] ${
+                    aria-checked={Boolean(isSelected)}
+                    onClick={() => handleCityClick(city)}
+                    className={`w-full min-h-[60px] flex items-center gap-3 rounded-[18px] px-3.5 py-2.5 border-2 text-left transition active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FFB52E] ${
                       isSelected
-                        ? 'border-[#D71920] bg-[#FFF1EC] dark:bg-[#331B18]'
-                        : 'border-[#EADFCF] dark:border-[#3A2924] bg-white dark:bg-[#261A16] hover:border-[#D71920]/40'
+                        ? 'border-[#D91E2A] bg-[#FFF1EC] dark:bg-[#331B18]'
+                        : isInactiveHighlighted
+                          ? 'border-[#F59E0B] bg-[#FFFBEB] dark:bg-[#332614] shadow-[0_4px_14px_rgba(245,158,11,0.18)]'
+                          : 'border-[#EADFCF] dark:border-[#3A2924] bg-white dark:bg-[#261A16] hover:border-[#D91E2A]/40'
                     }`}
                   >
-                    {/* Ícone pin */}
+                    {/* Ícone radial */}
                     <span
                       aria-hidden="true"
                       className={`w-9 h-9 rounded-xl grid place-items-center shrink-0 transition ${
                         isSelected
-                          ? 'bg-[#D71920]'
-                          : 'bg-[#F4E6D2] dark:bg-[#3A2A24]'
+                          ? 'bg-[#D91E2A]'
+                          : isInactiveHighlighted
+                            ? 'bg-[#FEF3C7] dark:bg-[#4A3516]'
+                            : 'bg-[#F4E6D2] dark:bg-[#3A2A24]'
                       }`}
                     >
                       <span
                         className={`w-3 h-3 rounded-full border-[3px] ${
                           isSelected
                             ? 'border-white'
-                            : 'border-[#9a8574] dark:border-[#B9A9A2]'
+                            : isInactiveHighlighted
+                              ? 'border-[#D97706]'
+                              : 'border-[#9a8574] dark:border-[#B9A9A2]'
                         }`}
                       />
                     </span>
 
                     <span className="min-w-0 flex-1">
                       <span className="block font-extrabold text-[15.5px] leading-tight text-[#2A1A14] dark:text-[#FFF7F2] truncate">
-                        {city.label}
+                        {city.name}
                       </span>
                       <span
                         className={`block text-[12px] font-semibold mt-0.5 ${
@@ -227,12 +413,12 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
                     <span className="flex items-center gap-2 shrink-0 ml-auto">
                       <span
                         className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 whitespace-nowrap ${
-                          city.isActive
+                          city.active
                             ? 'bg-[#E6F7ED] text-[#157A40] dark:bg-[#143D25] dark:text-[#6EE7A0]'
                             : 'bg-[#F1E7D8] text-[#7A6558] dark:bg-[#382A23] dark:text-[#C4B2A5]'
                         }`}
                       >
-                        {city.isActive ? 'Disponível' : 'Em breve'}
+                        {city.statusLabel}
                       </span>
 
                       {isSelected && (
@@ -256,59 +442,11 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
           <button
             type="button"
             onClick={handleConfirm}
-            className="w-full min-h-[52px] rounded-[18px] bg-[#D71920] hover:bg-[#BE151B] text-white font-black text-[16px] shadow-[0_8px_18px_rgba(215,25,32,0.35)] active:scale-[0.98] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FFB52E]"
+            className="w-full min-h-[52px] rounded-[18px] bg-[#D91E2A] hover:bg-[#BE151B] text-white font-black text-[16px] shadow-[0_8px_18px_rgba(217,30,42,0.35)] active:scale-[0.98] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FFB52E]"
           >
-            {selectedOption?.isActive
-              ? `Pedir em ${selectedOption.label.split(' - ')[0]} →`
-              : 'Me avise quando chegar'}
+            {`Pedir em ${selectedActiveCity?.shortName || 'Balsas'} →`}
           </button>
         </div>
-
-        {/* Tela secundária: Cidade "Em breve" */}
-        {comingSoonScreenCity && (
-          <div className="absolute inset-0 z-10 bg-[#FFF7EC] dark:bg-[#1E1512] flex flex-col animate-in fade-in duration-150">
-            <div className="bg-[#D71920] text-white pt-5 px-5 pb-5 rounded-b-[28px] shrink-0">
-              <small className="block font-bold opacity-85 text-[13px]">Pedindo em</small>
-              <b className="block text-[22px] font-black leading-tight mt-0.5 pr-10">
-                {comingSoonScreenCity}
-              </b>
-            </div>
-
-            <div className="mx-[18px] mt-3.5 bg-white dark:bg-[#261A16] border-2 border-[#EADFCF] dark:border-[#3A2924] rounded-[16px] px-3.5 py-3 text-[#7A6558] dark:text-[#B9A9A2] font-semibold text-sm flex items-center gap-2 shrink-0">
-              <Search className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-              <span>O que você quer comer?</span>
-            </div>
-
-            <div className="flex-1 flex flex-col items-center text-center px-6 pt-6 pb-[calc(18px+env(safe-area-inset-bottom,0px))] overflow-y-auto no-scrollbar">
-              <img
-                src="/assets/saboro-mascote.jpg"
-                alt="Mascote Saborô"
-                className="w-[144px] h-[144px] rounded-full object-cover object-top border-4 border-white dark:border-[#2A1C18] shadow-[0_8px_20px_rgba(0,0,0,0.18)] shrink-0"
-              />
-              <h2 className="mt-4 mb-1.5 text-[22px] font-black text-[#D71920] dark:text-[#FF5A52] leading-snug">
-                Estamos chegando em {comingSoonScreenCity}
-              </h2>
-              <p className="m-0 text-sm font-medium text-[#7A6558] dark:text-[#B9A9A2] max-w-[300px]">
-                Ainda não há restaurantes ativos por aqui. Volte em breve!
-              </p>
-
-              {notifiedCities.includes(comingSoonScreenCity) && (
-                <div className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-[#E6F7ED] dark:bg-[#143D25] border border-[#1E9E55]/30 px-3.5 py-2 text-xs font-extrabold text-[#157A40] dark:text-[#6EE7A0]">
-                  <BellRing className="w-4 h-4 shrink-0" />
-                  <span>Aviso salvo! Você será notificado no lançamento.</span>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setComingSoonScreenCity(null)}
-                className="mt-auto pt-0 w-full min-h-[54px] rounded-[18px] bg-[#D71920] hover:bg-[#BE151B] text-white font-black text-[16px] shadow-[0_8px_18px_rgba(215,25,32,0.35)] active:scale-[0.98] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FFB52E]"
-              >
-                Escolher outra cidade
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

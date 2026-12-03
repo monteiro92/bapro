@@ -9,6 +9,24 @@ interface StoriesBarProps {
   onOpenStory: (storyId: string) => void;
 }
 
+function getStoryBadgeStyle(badgeText?: string): string {
+  const normalized = (badgeText || '').toLowerCase();
+  if (normalized.includes('aberto') || normalized.includes('novo')) {
+    return 'bg-[#15803D] text-white';
+  }
+  if (
+    normalized.includes('grátis') ||
+    normalized.includes('gratis') ||
+    normalized.includes('20m') ||
+    normalized.includes('turbo') ||
+    normalized.includes('cupom') ||
+    normalized === 'ia'
+  ) {
+    return 'bg-[#F59E0B] text-neutral-950';
+  }
+  return 'bg-[#D91E2A] text-white';
+}
+
 export const StoriesBar: React.FC<StoriesBarProps> = ({
   stories,
   stores,
@@ -33,8 +51,8 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
   if (activeStories.length === 0) return null;
 
   return (
-    <section aria-label="Stories promocionais" className="px-4 pt-3 pb-1">
-      <div className="flex items-start gap-3 overflow-x-auto no-scrollbar pb-1">
+    <section aria-label="Stories promocionais" className="w-full py-2">
+      <div className="flex gap-4 overflow-x-auto px-4 pb-1 no-scrollbar">
         {activeStories.map((story) => {
           const isViewed = viewedStoryIds.includes(story.id);
           const matchedStore = stores.find((s) => s.id === story.storeId);
@@ -45,7 +63,8 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
                 bgClass: 'bg-red-100',
                 bgHex: story.avatarBgHex || '#FEE2E2',
               };
-          const avatarUrl = story.avatarUrl || matchedStore?.logoUrl;
+          const useMascotAvatar = Boolean(story.avatarUrl);
+          const thumbUrl = story.avatarUrl || story.imageUrl || matchedStore?.logoUrl;
 
           return (
             <button
@@ -53,27 +72,38 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
               type="button"
               onClick={() => onOpenStory(story.id)}
               aria-label={`Ver story de ${story.storeName}: ${story.title}`}
-              className="flex flex-col items-center gap-1.5 shrink-0 w-[72px] group cursor-pointer active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-[#FFB52E] rounded-2xl py-0.5"
+              className="flex flex-col items-center shrink-0 w-[76px] group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB52E] rounded-2xl py-0.5"
             >
-              <div className="relative">
+              <div className="relative flex flex-col items-center">
+                {/* Anel com gradiente vermelho e amarelo Saborô */}
                 <div
-                  className={`w-[62px] h-[62px] rounded-full p-[3px] transition-transform duration-150 group-active:scale-95 ${
+                  className={`w-[68px] h-[68px] rounded-full p-[2.5px] shadow-sm transition-transform duration-150 group-active:scale-95 ${
                     isViewed
                       ? 'bg-[var(--saboro-border)]'
-                      : 'bg-[conic-gradient(#D71920,#F5B400,#D71920)]'
+                      : 'bg-gradient-to-tr from-[#B91C1C] via-[#EF4444] to-[#F59E0B]'
                   }`}
                 >
-                  <div className="w-full h-full rounded-full bg-[#FFE9C4] dark:bg-[#2F1E18] border-2 border-[var(--saboro-bg)] flex items-center justify-center overflow-hidden">
-                    {avatarUrl ? (
-                      <img
-                        src={avatarUrl}
-                        alt={story.storeName}
-                        className="w-full h-full rounded-full object-cover"
-                      />
+                  <div className="w-full h-full rounded-full bg-white dark:bg-[var(--saboro-surface)] p-[2px]">
+                    {thumbUrl ? (
+                      useMascotAvatar ? (
+                        <div className="w-full h-full rounded-full overflow-hidden bg-[radial-gradient(circle_at_50%_42%,#FFFBEB_0%,#FDE68A_100%)] flex items-end justify-center">
+                          <img
+                            src={thumbUrl}
+                            alt={story.storeName}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain object-bottom pt-1"
+                          />
+                        </div>
+                      ) : (
+                        <img
+                          src={thumbUrl}
+                          alt={story.storeName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full rounded-full object-cover"
+                        />
+                      )
                     ) : (
-                      <div
-                        className="w-full h-full rounded-full flex items-center justify-center text-2xl select-none"
-                      >
+                      <div className="w-full h-full rounded-full bg-[#FFE9C4] dark:bg-[#2F1E18] flex items-center justify-center text-2xl select-none">
                         {story.isOfficial ? (
                           <span className="font-black text-base text-[#D92027]">
                             S<span className="text-[#FFB52E]">.</span>
@@ -86,14 +116,20 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
                   </div>
                 </div>
 
+                {/* Selo inferior sobreposto */}
                 {story.badgeText && (
-                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-[1px] rounded-[9px] bg-[#D92027] text-white text-[10px] font-black shadow-xs border-2 border-[var(--saboro-bg)]">
+                  <span
+                    className={`-mt-2.5 z-10 px-2 py-0.5 rounded-full text-[10px] font-bold leading-tight shadow-sm whitespace-nowrap ${getStoryBadgeStyle(
+                      story.badgeText
+                    )}`}
+                  >
                     {story.badgeText}
                   </span>
                 )}
               </div>
 
-              <span className="text-[11px] font-extrabold text-[var(--saboro-text)] truncate w-full text-center leading-tight mt-0.5">
+              {/* Nome do restaurante */}
+              <span className="mt-1.5 text-[12px] font-medium text-[var(--saboro-text)] truncate w-full text-center leading-tight">
                 {story.shortLabel || story.storeName}
               </span>
             </button>

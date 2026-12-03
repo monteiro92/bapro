@@ -363,11 +363,49 @@ export default function App() {
   });
 
   const [stories, setStories] = useState<PromoStory[]>(() => {
+    const now = Date.now();
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.STORIES);
       if (saved) {
         const parsed = JSON.parse(saved) as PromoStory[];
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const defaultMap = new Map(INITIAL_STORIES.map((s) => [s.id, s]));
+          const refreshed = parsed.map((story) => {
+            if (story.active === false) return story;
+            const exp = Date.parse(story.expiresAt);
+            const isExpired = Number.isFinite(exp) && exp <= now;
+            const fallbackDefault = defaultMap.get(story.id);
+            let nextStory = story;
+            if (
+              story.id === 'story-oficial-saboro' &&
+              fallbackDefault &&
+              (!story.avatarUrl || story.shortLabel === 'Saborô.')
+            ) {
+              nextStory = {
+                ...story,
+                storeName: fallbackDefault.storeName,
+                shortLabel: fallbackDefault.shortLabel,
+                avatarUrl: fallbackDefault.avatarUrl,
+                avatarBgHex: fallbackDefault.avatarBgHex,
+                badgeText: fallbackDefault.badgeText,
+              };
+            }
+            if (isExpired && fallbackDefault) {
+              return {
+                ...nextStory,
+                createdAt: fallbackDefault.createdAt,
+                expiresAt: fallbackDefault.expiresAt,
+              };
+            }
+            return nextStory;
+          });
+          const hasAnyActive = refreshed.some((s) => {
+            if (s.active === false) return false;
+            const exp = Date.parse(s.expiresAt);
+            return !Number.isFinite(exp) || exp > now;
+          });
+          return hasAnyActive ? refreshed : INITIAL_STORIES;
+        }
       }
     } catch {
       // ignore

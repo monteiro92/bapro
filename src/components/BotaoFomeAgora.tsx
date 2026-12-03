@@ -47,11 +47,13 @@ export function BotaoFomeAgora({
             ? `Abrir Entrega Turbo em até 20 minutos (${quantidadeLojas} opções)`
             : 'Abrir Entrega Turbo em até 20 minutos'
         }
-        className="min-h-[44px] rounded-full bg-gradient-to-b from-[#FFC93C] to-[#F5A300] text-[#2A1A14] px-3.5 py-2.5 font-black text-[13px] shadow-[0_8px_18px_rgba(245,163,0,0.45)] hover:brightness-105 active:scale-95 transition flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#222]"
+        className="w-16 h-16 aspect-square shrink-0 rounded-full bg-gradient-to-b from-[#FFC93C] to-[#F5A300] text-[#2A1A14] p-1.5 font-black shadow-[0_8px_18px_rgba(245,163,0,0.45)] hover:brightness-105 active:scale-95 transition flex flex-col items-center justify-center gap-0.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#222]"
       >
         <Zap className="w-4 h-4 fill-[#D92027] text-[#D92027] shrink-0" />
-        <span className="tracking-tight">FOME</span>
-        <span className="text-[11px] font-extrabold bg-white/60 text-[#2A1A14] rounded-[10px] px-1.5 py-0.5 tabular-nums leading-none">
+        <span className="text-[11px] font-black tracking-tight leading-none">
+          FOME
+        </span>
+        <span className="text-[9.5px] font-extrabold bg-white/65 text-[#2A1A14] rounded-full px-1.5 py-[2px] tabular-nums leading-none">
           20 min
         </span>
       </button>

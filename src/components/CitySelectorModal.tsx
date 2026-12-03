@@ -141,42 +141,27 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
 
         {/* Tela Principal: Escolha sua cidade */}
         <div className="flex-1 overflow-y-auto overscroll-contain no-scrollbar flex flex-col">
-          {/* Hero ilustrado com mascote e beira-rio */}
+          {/* Hero com foto aérea da cidade de fundo e mascote Saborô */}
           <div
             aria-hidden="true"
-            className="relative h-[200px] sm:h-[225px] shrink-0 overflow-hidden bg-[linear-gradient(180deg,#FFD9A0_0%,#FFE9C4_45%,#F7C98B_100%)]"
+            className="relative h-[208px] sm:h-[228px] shrink-0 overflow-hidden bg-[#FFE9C4]"
           >
-            {/* Sol */}
-            <div className="absolute right-12 top-8 w-[52px] h-[52px] rounded-full bg-[#FFF3C9] shadow-[0_0_40px_18px_#FFE3A0]" />
-            {/* Ponte */}
-            <div className="absolute right-0 bottom-[31%] w-[46%] h-3 bg-[#C9A27E] rounded-tl-[6px]" />
-            {/* Casario colorido */}
-            <div className="absolute left-0 right-0 bottom-[30%] h-[38px] flex items-end gap-[3px] px-1.5">
-              <i className="flex-1 h-[30px] rounded-t-[4px] bg-[#F2A65A]" />
-              <i className="flex-1 h-[38px] rounded-t-[4px] bg-[#E86F6F]" />
-              <i className="flex-1 h-[26px] rounded-t-[4px] bg-[#F7D26B]" />
-              <i className="flex-1 h-[34px] rounded-t-[4px] bg-[#7CC6A4]" />
-              <i className="flex-1 h-[28px] rounded-t-[4px] bg-[#F2A65A]" />
-              <i className="flex-1 h-[36px] rounded-t-[4px] bg-[#E86F6F]" />
-              <i className="flex-1 h-[30px] rounded-t-[4px] bg-[#9BC4E8]" />
-            </div>
-            {/* Palmeiras */}
-            <div className="absolute left-[8%] bottom-[28%] w-1.5 h-[70px] bg-[#6b4a2e] rounded-[3px]">
-              <span className="absolute -left-[18px] -top-3 w-[42px] h-[22px] bg-[#4C9A5B] rounded-[50%_50%_10%_10%]" />
-            </div>
-            <div className="absolute left-[88%] bottom-[28%] w-1.5 h-[56px] bg-[#6b4a2e] rounded-[3px]">
-              <span className="absolute -left-[18px] -top-3 w-[42px] h-[22px] bg-[#4C9A5B] rounded-[50%_50%_10%_10%]" />
-            </div>
-            {/* Rio */}
-            <div className="absolute inset-x-0 bottom-0 h-[34%] bg-[linear-gradient(180deg,#7FC4D8,#4FA3C2)]" />
+            {/* Foto de fundo da cidade */}
+            <img
+              src="/assets/aistudio/IMG_3189_98db88d0.webp"
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover object-center scale-105"
+            />
+            {/* Véu suave para legibilidade e contraste */}
+            <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-amber-950/10 to-transparent" />
             {/* Mascote Saborô */}
             <img
               src="/assets/saboro-mascote.jpg"
               alt=""
-              className="absolute left-1/2 -bottom-1.5 -translate-x-1/2 w-[54%] max-w-[215px] aspect-square rounded-t-full object-cover object-top drop-shadow-[0_8px_14px_rgba(0,0,0,0.25)]"
+              className="absolute left-1/2 bottom-0 -translate-x-1/2 z-10 h-[86%] w-auto max-w-[78%] aspect-square rounded-t-full object-cover object-top shadow-[0_8px_22px_rgba(0,0,0,0.28)] ring-2 ring-white/75"
             />
             {/* Degradê inferior para o fundo creme */}
-            <div className="absolute inset-x-0 bottom-0 h-[30%] bg-gradient-to-b from-transparent to-[#FFF7EC] dark:to-[#1E1512]" />
+            <div className="absolute inset-x-0 bottom-0 z-20 h-[34%] bg-gradient-to-t from-[#FFF7EC] via-[#FFF7EC]/75 to-transparent dark:from-[#1E1512] dark:via-[#1E1512]/75" />
           </div>
 
           <div className="px-[18px] pt-1.5 pb-3 flex flex-col gap-2.5">

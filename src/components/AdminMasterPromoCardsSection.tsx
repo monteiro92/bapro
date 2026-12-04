@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -83,6 +83,12 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
   const [cfgDays, setCfgDays] = useState<string>(String(promoBoostConfig.durationDays));
   const [cfgMode, setCfgMode] = useState<'manual' | 'automatico'>(promoBoostConfig.approvalMode);
   const [savingCfg, setSavingCfg] = useState(false);
+
+  useEffect(() => {
+    setCfgPrice(String(promoBoostConfig.pricePerPeriod));
+    setCfgDays(String(promoBoostConfig.durationDays));
+    setCfgMode(promoBoostConfig.approvalMode);
+  }, [promoBoostConfig.pricePerPeriod, promoBoostConfig.durationDays, promoBoostConfig.approvalMode]);
 
   // Editor de Card (Oficial ou Edição de card de loja)
   const [editingCard, setEditingCard] = useState<PromoCarouselCard | null>(null);
@@ -301,13 +307,13 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
   return (
     <div className="space-y-5">
       {/* 1. CONFIGURAÇÃO GLOBAL DE IMPULSIONAMENTO DE CARDS */}
-      <div className="bg-white rounded-[22px] p-4 sm:p-5 border border-gray-200/80 shadow-xs space-y-4">
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-4">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-neutral-900 text-[#FFB52E] text-[11px] font-extrabold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#D71920] text-[11px] font-extrabold">
               <Settings className="w-3 h-3" /> Regras do Carrossel Promocional (142×188)
             </span>
-            <h2 className="text-base font-extrabold text-gray-950 mt-1">
+            <h2 className="text-base font-extrabold text-[#1F1713] mt-1">
               Configurações de Preço, Duração e Aprovação (Cards)
             </h2>
           </div>
@@ -357,7 +363,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
           <button
             type="submit"
             disabled={savingCfg}
-            className="min-h-[42px] px-4 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold transition disabled:opacity-60"
+            className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold transition disabled:opacity-60 whitespace-nowrap"
           >
             {savingCfg ? 'Salvando...' : 'Salvar Regra de Cards'}
           </button>
@@ -365,13 +371,13 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
       </div>
 
       {/* 2. FILA DE IMPULSIONAMENTOS DE LOJAS (SEPARADA DOS CARDS OFICIAIS) */}
-      <div className="bg-white rounded-[22px] p-4 sm:p-5 border border-gray-200/80 shadow-xs space-y-3.5">
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 text-[#EA580C] text-[11px] font-extrabold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#D71920] text-[11px] font-extrabold">
               <Sparkles className="w-3 h-3" /> Fila de Impulsionamentos de Lojas
             </span>
-            <h2 className="text-base font-extrabold text-gray-950 mt-1">
+            <h2 className="text-base font-extrabold text-[#1F1713] mt-1">
               Cards Promocionais Enviados por Lojistas ({merchantCards.length})
             </h2>
             <p className="text-xs text-gray-500">
@@ -552,13 +558,13 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
       </div>
 
       {/* 3. CARDS OFICIAIS DA PLATAFORMA + EDITOR */}
-      <div className="bg-white rounded-[22px] p-4 sm:p-5 border border-gray-200/80 shadow-xs space-y-4">
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-neutral-900 text-[#FFB52E] text-[11px] font-extrabold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#D71920] text-[11px] font-extrabold">
               <Crown className="w-3 h-3" /> Cards Oficiais da Plataforma ({officialCards.length})
             </span>
-            <h2 className="text-base font-extrabold text-gray-950 mt-1">
+            <h2 className="text-base font-extrabold text-[#1F1713] mt-1">
               {editingCard
                 ? `Editando: ${editingCard.title} (${editingCard.isOfficial ? 'Oficial' : 'Loja'})`
                 : 'Gerenciar Cards Oficiais da Home'}
@@ -909,7 +915,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
 
             <button
               type="submit"
-              className="min-h-[42px] px-5 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-[#FFB52E] text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+              className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition"
             >
               <Plus className="w-4 h-4" />
               <span>{editingCard ? 'Salvar Alterações do Card' : 'Publicar Card Oficial'}</span>

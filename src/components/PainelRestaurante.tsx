@@ -11,25 +11,39 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { ArrowLeft, LogOut, Store } from 'lucide-react';
+import { ArrowLeft, Crown, LogOut, ShieldCheck, Store } from 'lucide-react';
 import {
   OwnerCouponInput,
   OwnerCouponsSection,
   OwnerMenuSection,
 } from './OwnerMenuAndCoupons';
 import { OwnerStoreIdentityEditor } from './OwnerStoreIdentityEditor';
+import { OwnerBoostSection } from './OwnerStoriesAndBoost';
+import { AdminMasterBoostsSection } from './AdminMasterBoostsAndStories';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
-import { formatBRL, getStoreAvatarTheme, isStoreTurboDelivery } from '../data/saboroData';
+import {
+  DEFAULT_BOOST_PACKAGES,
+  DEFAULT_MASTER_PIX_KEY,
+  DEFAULT_MASTER_WHATSAPP,
+  DEFAULT_PROMO_BOOST_CONFIG,
+  formatBRL,
+  getStoreAvatarTheme,
+  isStoreTurboDelivery,
+} from '../data/saboroData';
 import {
   db,
   FirestoreOrderDoc,
   handleFirestoreError,
+  isVerifiedAdminUser,
   OperationType,
   PartnerStoreDoc,
   syncStoreTurboDelivery,
 } from '../firebase';
 import {
   AdminOrderLifecycleStatus,
+  BoostPackageConfig,
+  BoostRequest,
+  BoostSpaceId,
   BranchOrder,
   CategoryKey,
   Coupon,
@@ -66,12 +80,30 @@ export interface PainelRestauranteProps {
   promoBoostConfig?: PromoBoostConfig;
   onSavePromoCard?: (card: PromoCarouselCard) => void;
   onDeletePromoCard?: (cardId: string) => void;
+  onMovePromoCardPriority?: (cardId: string, direction: 'up' | 'down', groupOfficial: boolean) => void;
+  onSavePromoBoostConfig?: (config: PromoBoostConfig) => Promise<void> | void;
+  boostPackages?: BoostPackageConfig[];
+  boostRequests?: BoostRequest[];
+  masterPixKey?: string;
+  masterWhatsapp?: string;
+  onUpdateBoostPackagePrice?: (spaceId: BoostSpaceId, price: number) => void;
+  onUpdateMasterPixKey?: (pixKey: string) => void;
+  onUpdateMasterWhatsapp?: (wa: string) => void;
+  onApproveBoostRequest?: (requestId: string) => void;
+  onRejectBoostRequest?: (requestId: string) => void;
+  onMasterSetStoreBoost?: (
+    storeId: string,
+    spaceId: BoostSpaceId,
+    mode: 'activate_paid' | 'activate_free_trial' | 'pause'
+  ) => void;
+  onRequestStoreBoost?: (storeId: string, spaceId: BoostSpaceId, fallbackStore?: Restaurant) => void;
+  onOpenMasterAdmin?: () => void;
   onSyncCustomerOrderStatus?: (orderId: string, status: OrderStatus) => void;
   onExitToClient?: () => void;
   onToast?: (msg: string) => void;
 }
 
-type StoreSubTab = 'orders' | 'menu' | 'coupons';
+type StoreSubTab = 'orders' | 'menu' | 'coupons' | 'admin';
 
 function formatWhatsappDisplay(raw: string): string {
   const nums = raw.replace(/\D/g, '');
@@ -95,11 +127,31 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   onUpdateCoupon,
   onDeleteCoupon,
   onToggleCouponActive,
+  promoCards = [],
+  promoBoostConfig = DEFAULT_PROMO_BOOST_CONFIG,
+  onSavePromoCard,
+  onDeletePromoCard,
+  onMovePromoCardPriority,
+  onSavePromoBoostConfig,
+  boostPackages = DEFAULT_BOOST_PACKAGES,
+  boostRequests = [],
+  masterPixKey = DEFAULT_MASTER_PIX_KEY,
+  masterWhatsapp = DEFAULT_MASTER_WHATSAPP,
+  onUpdateBoostPackagePrice,
+  onUpdateMasterPixKey,
+  onUpdateMasterWhatsapp,
+  onApproveBoostRequest,
+  onRejectBoostRequest,
+  onMasterSetStoreBoost,
+  onRequestStoreBoost,
+  onOpenMasterAdmin,
   onSyncCustomerOrderStatus,
   onExitToClient,
   onToast,
 }) => {
+  const isAdminPartner = isVerifiedAdminUser(user);
   const [storeSubTab, setStoreSubTab] = useState<StoreSubTab>('orders');
+  const [adminViewMode, setAdminViewMode] = useState<'master_home' | 'store_boost'>('master_home');
   const [remoteStore, setRemoteStore] = useState<PartnerStoreDoc | null>(null);
   const [loadingStore, setLoadingStore] = useState(true);
   const [remoteOrders, setRemoteOrders] = useState<FirestoreOrderDoc[]>([]);
@@ -229,6 +281,10 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     if (coupons) return coupons.filter((c) => c.restaurantId === user.uid);
     return localCoupons;
   }, [coupons, localCoupons, user.uid]);
+  const storePromoCards = useMemo(
+    () => promoCards.filter((card) => card.storeId === user.uid),
+    [promoCards, user.uid]
+  );
 
   const totalRevenue = useMemo(() => {
     const ordersSum = mergedOrders.reduce(
@@ -756,17 +812,43 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             onSave={handleUpdateStoreIdentity}
             onToast={notify}
           />
+
+          {isAdminPartner && (
+            <div className="pt-3 border-t border-[#EADFCF] grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setStoreSubTab('admin');
+                  setAdminViewMode('master_home');
+                }}
+                className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] active:scale-[0.99] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition"
+              >
+                <Crown className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Cards Oficiais, Espaços &amp; PIX Master</span>
+              </button>
+              {onOpenMasterAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenMasterAdmin}
+                  className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-[0.99] text-[#1F1713] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#D71920] shrink-0" />
+                  <span className="truncate">Abrir Painel Master Completo</span>
+                </button>
+              )}
+            </div>
+          )}
         </section>
 
-        {/* 3 Abas Horizontais Sem Cortes */}
+        {/* 4 Abas Horizontais Sem Cortes */}
         <nav
           aria-label="Navegação do Painel do Lojista"
-          className="grid grid-cols-3 gap-2"
+          className="grid grid-cols-4 gap-1.5 sm:gap-2"
         >
           <button
             type="button"
             onClick={() => setStoreSubTab('orders')}
-            className={`min-h-[44px] px-2 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
+            className={`min-h-[44px] px-1.5 sm:px-2 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
               storeSubTab === 'orders'
                 ? 'bg-[#D71920] text-white shadow-xs'
                 : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
@@ -789,7 +871,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           <button
             type="button"
             onClick={() => setStoreSubTab('menu')}
-            className={`min-h-[44px] px-2 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
+            className={`min-h-[44px] px-1.5 sm:px-2 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
               storeSubTab === 'menu'
                 ? 'bg-[#D71920] text-white shadow-xs'
                 : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
@@ -812,7 +894,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           <button
             type="button"
             onClick={() => setStoreSubTab('coupons')}
-            className={`min-h-[44px] px-2 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
+            className={`min-h-[44px] px-1.5 sm:px-2 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
               storeSubTab === 'coupons'
                 ? 'bg-[#D71920] text-white shadow-xs'
                 : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
@@ -830,6 +912,32 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                 {storeCoupons.length}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStoreSubTab('admin')}
+            className={`min-h-[44px] px-1.5 sm:px-2 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
+              storeSubTab === 'admin'
+                ? 'bg-[#D71920] text-white shadow-xs'
+                : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
+            }`}
+          >
+            <span
+              className={`inline-flex items-center justify-center shrink-0 ${
+                storeSubTab === 'admin'
+                  ? 'w-4 h-4'
+                  : 'w-5 h-5 rounded-md bg-[#D71920]'
+              }`}
+            >
+              <img
+                src="/assets/aistudio/lucros_4415bfec.png"
+                alt=""
+                aria-hidden="true"
+                className="w-3.5 h-3.5 object-contain brightness-0 invert"
+              />
+            </span>
+            <span>Ads</span>
           </button>
         </nav>
 
@@ -951,6 +1059,82 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
               onToggleCoupon={handleToggleCoupon}
               onToast={notify}
             />
+          </section>
+        )}
+
+        {/* ABA 4: ADMIN HOME / ESPAÇOS PAGOS / PREÇOS SEMANAIS & PIX MASTER */}
+        {storeSubTab === 'admin' && (
+          <section className="space-y-4">
+            {isAdminPartner && (
+              <div className="bg-white rounded-3xl p-3 border border-[#EADFCF] shadow-xs grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAdminViewMode('master_home')}
+                  className={`min-h-[42px] px-3 py-2 rounded-2xl text-xs font-extrabold transition ${
+                    adminViewMode === 'master_home'
+                      ? 'bg-[#D71920] text-white shadow-xs'
+                      : 'bg-[#FFF7EC] text-[#5C493F] hover:bg-[#F7EBDC]'
+                  }`}
+                >
+                  Admin Home &amp; PIX Master
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminViewMode('store_boost')}
+                  className={`min-h-[42px] px-3 py-2 rounded-2xl text-xs font-extrabold transition ${
+                    adminViewMode === 'store_boost'
+                      ? 'bg-[#D71920] text-white shadow-xs'
+                      : 'bg-[#FFF7EC] text-[#5C493F] hover:bg-[#F7EBDC]'
+                  }`}
+                >
+                  Impulsionar Esta Loja
+                </button>
+              </div>
+            )}
+
+            {isAdminPartner && adminViewMode === 'master_home' ? (
+              <AdminMasterBoostsSection
+                stores={stores || [currentRestaurantObj]}
+                coupons={coupons || storeCoupons}
+                packages={boostPackages}
+                requests={boostRequests}
+                promoCards={promoCards}
+                promoBoostConfig={promoBoostConfig}
+                masterPixKey={masterPixKey}
+                masterWhatsapp={masterWhatsapp}
+                onUpdatePackagePrice={(spaceId, price) =>
+                  onUpdateBoostPackagePrice?.(spaceId, price)
+                }
+                onUpdateMasterPixKey={(pix) => onUpdateMasterPixKey?.(pix)}
+                onUpdateMasterWhatsapp={(wa) => onUpdateMasterWhatsapp?.(wa)}
+                onApproveRequest={(reqId) => onApproveBoostRequest?.(reqId)}
+                onRejectRequest={(reqId) => onRejectBoostRequest?.(reqId)}
+                onMasterSetStoreBoost={(storeId, spaceId, mode) =>
+                  onMasterSetStoreBoost?.(storeId, spaceId, mode)
+                }
+                onSavePromoCard={onSavePromoCard}
+                onDeletePromoCard={onDeletePromoCard}
+                onMovePromoCardPriority={onMovePromoCardPriority}
+                onSavePromoBoostConfig={onSavePromoBoostConfig}
+                onToast={notify}
+              />
+            ) : (
+              <OwnerBoostSection
+                store={currentRestaurantObj}
+                storeCoupons={storeCoupons}
+                storePromoCards={storePromoCards}
+                promoBoostConfig={promoBoostConfig}
+                packages={boostPackages}
+                masterPixKey={masterPixKey}
+                masterWhatsapp={masterWhatsapp}
+                onRequestBoost={(spaceId) =>
+                  onRequestStoreBoost?.(user.uid, spaceId, currentRestaurantObj)
+                }
+                onSavePromoCard={onSavePromoCard}
+                onDeletePromoCard={onDeletePromoCard}
+                onToast={notify}
+              />
+            )}
           </section>
         )}
       </main>

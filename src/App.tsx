@@ -1654,14 +1654,20 @@ export default function App() {
     showToast('Story removido.');
   };
 
-  const handleRequestStoreBoost = (storeId: string, spaceId: BoostSpaceId) => {
-    const store = stores.find((s) => s.id === storeId);
+  const handleRequestStoreBoost = (
+    storeId: string,
+    spaceId: BoostSpaceId,
+    fallbackStore?: Restaurant
+  ) => {
+    const store = stores.find((s) => s.id === storeId) || fallbackStore;
     const pkg = boostPackages.find((p) => p.id === spaceId);
     if (!store || !pkg) return;
 
     const nowStr = new Date().toISOString();
-    setStores((prev) =>
-      prev.map((s) =>
+    setStores((prev) => {
+      const exists = prev.some((s) => s.id === storeId);
+      const baseList = exists ? prev : [store, ...prev];
+      return baseList.map((s) =>
         s.id === storeId
           ? {
               ...s,
@@ -1675,8 +1681,8 @@ export default function App() {
               },
             }
           : s
-      )
-    );
+      );
+    });
 
     const newReq: BoostRequest = {
       id: `req-${storeId}-${spaceId}-${Date.now()}`,
@@ -2156,6 +2162,20 @@ export default function App() {
               promoBoostConfig={promoBoostConfig}
               onSavePromoCard={handleSavePromoCard}
               onDeletePromoCard={handleDeletePromoCard}
+              onMovePromoCardPriority={handleMovePromoCardPriority}
+              onSavePromoBoostConfig={handleSavePromoBoostConfig}
+              boostPackages={boostPackages}
+              boostRequests={boostRequests}
+              masterPixKey={masterPixKey}
+              masterWhatsapp={masterWhatsapp}
+              onUpdateBoostPackagePrice={handleUpdateBoostPackagePrice}
+              onUpdateMasterPixKey={setMasterPixKey}
+              onUpdateMasterWhatsapp={setMasterWhatsapp}
+              onApproveBoostRequest={handleApproveBoostRequest}
+              onRejectBoostRequest={handleRejectBoostRequest}
+              onMasterSetStoreBoost={handleMasterSetStoreBoost}
+              onRequestStoreBoost={handleRequestStoreBoost}
+              onOpenMasterAdmin={() => void handleOpenAdmin()}
               onSyncCustomerOrderStatus={handleSyncCustomerOrderStatus}
               onExitToClient={() => {
                 setIsPartnerAuthOpen(false);
@@ -2205,6 +2225,12 @@ export default function App() {
           authUser={authUser}
           onSignInGoogle={() => void handleGoogleSignIn()}
           onSignOutGoogle={() => void handleGoogleSignOut()}
+          onOpenStorePanel={() => {
+            setIsMasterUnlocked(false);
+            setPortalFocus(null);
+            setIsPartnerAuthOpen(true);
+            clearPanelRouteFromUrl();
+          }}
           onExitAdmin={() => {
             setIsMasterUnlocked(false);
             setPortalFocus(null);

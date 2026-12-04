@@ -370,14 +370,14 @@ export const OwnerBoostSection: React.FC<OwnerBoostSectionProps> = ({
 
   return (
     <section className="space-y-4">
-      <div className="bg-white rounded-[22px] p-4 sm:p-5 border border-gray-200/80 shadow-xs space-y-1.5">
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-1.5">
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#D71920] text-[11px] font-extrabold">
           <Sparkles className="w-3 h-3" /> Espaços Pagos de Destaque
         </span>
-        <h2 className="text-base sm:text-lg font-extrabold text-gray-950">
+        <h2 className="text-base sm:text-lg font-extrabold text-[#1F1713]">
           Impulsionar {store.name} no App Cliente
         </h2>
-        <p className="text-xs text-gray-500 leading-relaxed">
+        <p className="text-xs text-[#6E5C52] leading-relaxed">
           Escolha um dos 3 espaços exclusivos da tela inicial, faça o PIX para o Master e envie o comprovante para ativação imediata por 7 dias.
         </p>
       </div>
@@ -413,17 +413,17 @@ export const OwnerBoostSection: React.FC<OwnerBoostSectionProps> = ({
           return (
             <div
               key={pkg.id}
-              className={`bg-white rounded-[22px] p-4 sm:p-5 border shadow-xs flex flex-col justify-between space-y-4 ${
+              className={`bg-white rounded-3xl p-4 sm:p-5 border shadow-xs flex flex-col justify-between space-y-4 ${
                 status === 'ativo'
                   ? 'border-emerald-300'
                   : status === 'aguardando_aprovacao'
                     ? 'border-amber-300'
-                    : 'border-gray-200/80'
+                    : 'border-[#EADFCF]'
               }`}
             >
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 text-[10px] font-extrabold">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[10px] font-extrabold">
                     {pkg.badge}
                   </span>
                   {status === 'ativo' && (
@@ -437,24 +437,24 @@ export const OwnerBoostSection: React.FC<OwnerBoostSectionProps> = ({
                     </span>
                   )}
                   {status === 'inativo' && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[10px] font-extrabold">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#FFF7EC] text-[#6E5C52] text-[10px] font-extrabold">
                       Inativo
                     </span>
                   )}
                 </div>
 
-                <h3 className="text-sm font-extrabold text-gray-950 leading-snug">
+                <h3 className="text-sm font-extrabold text-[#1F1713] leading-snug">
                   {pkg.title}
                 </h3>
-                <p className="text-xs text-gray-500 leading-relaxed">
+                <p className="text-xs text-[#6E5C52] leading-relaxed">
                   {pkg.description}
                 </p>
 
                 <div className="pt-1">
-                  <span className="text-xl font-black text-[#D92027] tabular-nums">
+                  <span className="text-xl font-black text-[#D71920] tabular-nums">
                     {formatBRL(pkg.weeklyPrice)}
                   </span>
-                  <span className="text-xs font-bold text-gray-500"> / semana (7 dias)</span>
+                  <span className="text-xs font-bold text-[#6E5C52]"> / semana (7 dias)</span>
                 </div>
               </div>
 
@@ -462,7 +462,7 @@ export const OwnerBoostSection: React.FC<OwnerBoostSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => onRequestBoost(pkg.id)}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#D92027] hover:bg-red-700 text-white text-xs font-extrabold shadow-xs transition active:scale-95"
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold shadow-xs transition active:scale-[0.98]"
                 >
                   Contratar Impulsionamento
                 </button>

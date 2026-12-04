@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
+import { ArrowLeft, LogOut, Store } from 'lucide-react';
 import {
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
@@ -93,6 +94,7 @@ interface AdminMasterPanelProps {
   authUser: User | null;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
+  onOpenStorePanel?: () => void;
   onExitAdmin: () => void;
   onSignOutMaster: () => void;
   onToast: (msg: string) => void;
@@ -155,6 +157,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   authUser,
   onSignInGoogle,
   onSignOutGoogle,
+  onOpenStorePanel,
   onExitAdmin,
   onSignOutMaster,
   onToast,
@@ -482,65 +485,84 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   }
 
   return (
-    <div className="min-h-dvh bg-[#F6F7F9] text-[#1A1A1A] pb-16">
+    <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] pb-16">
       {/* Cabeçalho Exclusivo Master */}
-      <header className="bg-neutral-950 text-white border-b border-neutral-800 sticky top-0 z-40">
+      <header className="bg-white border-b border-[#EADFCF] sticky top-0 z-40">
         <div className="max-w-5xl mx-auto px-3 sm:px-4 h-[60px] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={onExitAdmin}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-xs font-extrabold text-white transition whitespace-nowrap shrink-0"
+              className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-95 text-xs font-extrabold text-[#1F1713] inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
             >
-              &lt; App Cliente
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span>Voltar</span>
             </button>
-            <h1 className="text-xs sm:text-sm md:text-base font-extrabold tracking-tight text-white truncate">
-              👑 <span className="text-[#FFB52E]">Saborô.</span> Master — Controle Geral
-            </h1>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-['Nunito',sans-serif] text-xl font-black tracking-tight text-[#D71920] leading-none shrink-0">
+                Saborô<span className="text-[#F2A20C]">.</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[11px] font-extrabold whitespace-nowrap truncate">
+                Master
+              </span>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onSignOutMaster}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-red-600/90 hover:bg-red-600 text-white text-xs font-extrabold transition whitespace-nowrap shrink-0"
-          >
-            Sair
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenStorePanel && (
+              <button
+                type="button"
+                onClick={onOpenStorePanel}
+                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-95 text-[#1F1713] text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+              >
+                <Store className="w-3.5 h-3.5 text-[#D71920] shrink-0" />
+                <span>Admin Loja</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onSignOutMaster}
+              className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FFF0F0] border border-[#F3C8CA] hover:bg-[#FFE3E3] active:scale-95 text-[#D71920] text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Sair</span>
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-3 sm:px-4 pt-5 space-y-5">
         {/* KPIs Globais da Plataforma em grade 2x2 */}
         <section aria-label="Indicadores da plataforma" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums">
-          <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
-            <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
+          <div className="bg-white rounded-3xl p-3.5 sm:p-5 border border-[#EADFCF] shadow-xs">
+            <p className="text-[11px] sm:text-xs font-bold text-[#6E5C52] leading-snug">
               Volume Total (GMV)
             </p>
-            <p className="text-lg sm:text-2xl font-extrabold text-gray-950 mt-1">
+            <p className="text-lg sm:text-2xl font-extrabold text-[#1F1713] mt-1">
               {formatBRL(totalGmv)}
             </p>
           </div>
-          <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
-            <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
-              Receita Impulsionamentos (R$)
+          <div className="bg-white rounded-3xl p-3.5 sm:p-5 border border-[#EADFCF] shadow-xs">
+            <p className="text-[11px] sm:text-xs font-bold text-[#6E5C52] leading-snug">
+              Receita Impulsionamentos
             </p>
-            <p className="text-lg sm:text-2xl font-extrabold text-amber-600 mt-1">
+            <p className="text-lg sm:text-2xl font-extrabold text-[#B45309] mt-1">
               {formatBRL(boostRevenue)}
             </p>
           </div>
-          <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
-            <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
+          <div className="bg-white rounded-3xl p-3.5 sm:p-5 border border-[#EADFCF] shadow-xs">
+            <p className="text-[11px] sm:text-xs font-bold text-[#6E5C52] leading-snug">
               Lucro Master (Comissões + Ads)
             </p>
-            <p className="text-lg sm:text-2xl font-extrabold text-[#D92027] mt-1">
+            <p className="text-lg sm:text-2xl font-extrabold text-[#D71920] mt-1">
               {formatBRL(masterTotalProfit)}
             </p>
           </div>
-          <div className="bg-white rounded-[20px] p-3.5 sm:p-5 border border-gray-200/80 shadow-xs">
-            <p className="text-[11px] sm:text-xs font-bold text-gray-500 leading-snug">
+          <div className="bg-white rounded-3xl p-3.5 sm:p-5 border border-[#EADFCF] shadow-xs">
+            <p className="text-[11px] sm:text-xs font-bold text-[#6E5C52] leading-snug">
               Lojas Abertas Agora
             </p>
-            <p className="text-lg sm:text-2xl font-extrabold text-emerald-600 mt-1">
+            <p className="text-lg sm:text-2xl font-extrabold text-emerald-700 mt-1">
               {openStoresCount} de {stores.length}
             </p>
           </div>
@@ -554,21 +576,21 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               id: 'boosts' as const,
               label:
                 pendingBoostsCount > 0
-                  ? `🚀 Impulsionamentos & Ads (${pendingBoostsCount})`
-                  : '🚀 Impulsionamentos & Ads',
+                  ? `🚀 Cards, Espaços & PIX (${pendingBoostsCount})`
+                  : '🚀 Cards, Espaços & PIX',
             },
             { id: 'stories' as const, label: `📸 Stories Oficiais (${stories.length})` },
-            { id: 'popup' as const, label: '🎟️ Cupons Pop-up Central' },
-            { id: 'settings' as const, label: '⚙️ Configurações & Taxas' },
+            { id: 'popup' as const, label: '🎟️ Cupons Pop-up' },
+            { id: 'settings' as const, label: '⚙️ Configurações' },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setMasterSubTab(tab.id)}
-              className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
+              className={`min-h-[44px] px-4 py-2 rounded-2xl text-xs whitespace-nowrap shrink-0 transition ${
                 masterSubTab === tab.id
-                  ? 'font-extrabold bg-neutral-900 text-white shadow-xs'
-                  : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+                  ? 'font-extrabold bg-[#D71920] text-white shadow-xs'
+                  : 'font-bold bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
               }`}
             >
               {tab.label}
@@ -581,15 +603,15 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-extrabold text-gray-950">Rede de Lojas</h2>
-                <p className="text-xs text-gray-500">
+                <h2 className="text-lg font-extrabold text-[#1F1713]">Rede de Lojas</h2>
+                <p className="text-xs text-[#6E5C52]">
                   Lojas ativas em Balsas - MA e Riachão - MA
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowNewStoreModal(true)}
-                className="min-h-[42px] px-4 py-2.5 rounded-xl bg-[#D92027] text-white text-xs font-extrabold shadow-sm hover:bg-red-700 transition"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] text-white text-xs font-extrabold shadow-xs hover:bg-[#B8141A] transition"
               >
                 + Cadastrar Nova Loja &amp; Dono
               </button>
@@ -601,7 +623,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 return (
                   <div
                     key={store.id}
-                    className="bg-white rounded-[20px] p-4 sm:p-5 border border-gray-200/80 shadow-xs flex flex-col justify-between space-y-4"
+                    className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs flex flex-col justify-between space-y-4"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
@@ -679,9 +701,9 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => toggleStoreOpenById(store.id)}
-                        className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-extrabold transition ${
+                        className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs font-extrabold transition ${
                           store.isOpen
-                            ? 'bg-gray-100 hover:bg-gray-200 text-gray-800'
+                            ? 'bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#1F1713]'
                             : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                         }`}
                       >
@@ -690,9 +712,9 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => setInspectedStoreId(store.id)}
-                        className="min-h-[42px] px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold transition"
+                        className="min-h-[44px] px-3 py-2 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold transition"
                       >
-                        Acessar Painel da Loja →
+                        Acessar Painel da Loja
                       </button>
                     </div>
                   </div>
@@ -746,11 +768,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         {/* ABA 4: CUPONS POP-UP CENTRAL */}
         {masterSubTab === 'popup' && (
           <section className="space-y-4">
-            <div className="bg-white rounded-[20px] p-4 sm:p-5 border border-gray-200/80 shadow-xs">
-              <h2 className="text-base font-extrabold mb-1">
+            <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs">
+              <h2 className="text-base font-black text-[#1F1713] mb-1">
                 Publicar Cupom no Botão Central do App
               </h2>
-              <p className="text-xs text-gray-500 mb-4">
+              <p className="text-xs text-[#6E5C52] mb-4">
                 Aparece no pop-up laranja central &quot;Cupons&quot; e na aba Cupons do App do Cliente
               </p>
               <form
@@ -763,7 +785,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   onChange={(e) => setMcCode(e.target.value)}
                   placeholder="Código (ex: BRASA60)"
                   required
-                  className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-bold uppercase focus:outline-none focus:border-[#D92027]"
+                  className="px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm font-bold uppercase text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                 />
                 <input
                   type="text"
@@ -771,7 +793,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   onChange={(e) => setMcStore(e.target.value)}
                   placeholder="Loja (ex: Brasa & Pão)"
                   required
-                  className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#D92027]"
+                  className="px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                 />
                 <input
                   type="text"
@@ -779,11 +801,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   onChange={(e) => setMcOff(e.target.value)}
                   placeholder="Desconto (ex: 50% OFF)"
                   required
-                  className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#D92027]"
+                  className="px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                 />
                 <button
                   type="submit"
-                  className="min-h-[42px] px-4 py-2.5 rounded-xl bg-[#D92027] hover:bg-red-700 text-white text-xs sm:text-sm font-extrabold transition"
+                  className="min-h-[42px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs sm:text-sm font-extrabold transition"
                 >
                   + Ativar no Pop-up
                 </button>
@@ -796,26 +818,26 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 return (
                   <div
                     key={c.id}
-                    className="bg-white rounded-[20px] p-3.5 sm:p-4 border border-gray-200/80 shadow-xs flex flex-col justify-between"
+                    className="bg-white rounded-3xl p-3.5 sm:p-4 border border-[#EADFCF] shadow-xs flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-red-50 text-[#D92027] font-extrabold text-[11px] sm:text-xs">
+                        <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-[#FFF1EE] text-[#D71920] font-extrabold text-[11px] sm:text-xs">
                           {c.code}
                         </span>
-                        <span className="text-[11px] sm:text-xs font-extrabold text-amber-600 tabular-nums">
+                        <span className="text-[11px] sm:text-xs font-extrabold text-amber-700 tabular-nums">
                           {c.discountLabel} {c.discountSuffix}
                         </span>
                       </div>
-                      <p className="text-xs sm:text-sm font-bold text-gray-900 mt-2.5 leading-snug">
+                      <p className="text-xs sm:text-sm font-bold text-[#1F1713] mt-2.5 leading-snug">
                         {c.storeTitle}
                       </p>
-                      <p className="text-[11px] sm:text-xs text-gray-500 mt-0.5 leading-snug">
+                      <p className="text-[11px] sm:text-xs text-[#6E5C52] mt-0.5 leading-snug">
                         {c.conditionLabel}
                       </p>
                     </div>
-                    <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-1.5">
-                      <span className="text-[10px] sm:text-[11px] font-medium text-gray-500 truncate">
+                    <div className="mt-3 pt-2.5 border-t border-[#F4ECE0] flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] sm:text-[11px] font-medium text-[#6E5C52] truncate">
                         Pop-up Central
                       </span>
                       <button
@@ -823,8 +845,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                         onClick={() => onToggleCouponActive(c.id)}
                         className={`px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold shrink-0 transition ${
                           isActive
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-gray-100 text-gray-500'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-[#FFF7EC] text-[#6E5C52] border border-[#EADFCF]'
                         }`}
                       >
                         {isActive ? 'Ativo ✓' : 'Oculto'}
@@ -841,17 +863,17 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         {masterSubTab === 'settings' && (
           <section className="space-y-4">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="bg-white rounded-[20px] p-5 border border-gray-200/80 shadow-xs space-y-4">
+              <div className="bg-white rounded-3xl p-5 border border-[#EADFCF] shadow-xs space-y-4">
                 <div>
-                  <h2 className="text-base font-extrabold text-gray-950">
+                  <h2 className="text-base font-black text-[#1F1713]">
                     Comissão Padrão da Plataforma
                   </h2>
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-[#6E5C52]">
                     Percentual aplicado sobre o volume bruto (GMV) das lojas parceiras.
                   </p>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-600 mb-1.5">
+                  <label className="block text-xs font-bold text-[#6E5C52] mb-1.5">
                     Taxa de Comissão Padrão (%)
                   </label>
                   <input
@@ -862,17 +884,17 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     onChange={(e) =>
                       setCommissionPct(Math.max(0, Math.min(50, Number(e.target.value) || 0)))
                     }
-                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-extrabold tabular-nums focus:outline-none focus:border-[#D92027]"
+                    className="w-full px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm font-extrabold text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
                   />
                 </div>
               </div>
 
-              <div className="bg-white rounded-[20px] p-5 border border-gray-200/80 shadow-xs space-y-4">
+              <div className="bg-white rounded-3xl p-5 border border-[#EADFCF] shadow-xs space-y-4">
                 <div>
-                  <h2 className="text-base font-extrabold text-gray-950">
+                  <h2 className="text-base font-black text-[#1F1713]">
                     Cidades Ativas na Plataforma
                   </h2>
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-[#6E5C52]">
                     Ative ou pause cidades exibidas no cadastro de lojas e filtros do app.
                   </p>
                 </div>
@@ -882,23 +904,23 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     return (
                       <div
                         key={city}
-                        className="flex items-center justify-between rounded-2xl border border-gray-100 bg-gray-50 px-4 py-3"
+                        className="flex items-center justify-between rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] px-4 py-3"
                       >
                         <div className="flex items-center gap-2.5">
                           <span
                             className={`h-2.5 w-2.5 rounded-full ${
-                              isActive ? 'bg-emerald-600' : 'bg-gray-300'
+                              isActive ? 'bg-emerald-600' : 'bg-[#D6C7B5]'
                             }`}
                           />
-                          <span className="text-sm font-extrabold text-gray-900">{city}</span>
+                          <span className="text-sm font-extrabold text-[#1F1713]">{city}</span>
                         </div>
                         <button
                           type="button"
                           onClick={() => onToggleCityActive?.(city)}
                           className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
                             isActive
-                              ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
-                              : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                              : 'bg-[#FFF7EC] text-[#6E5C52] border border-[#EADFCF] hover:bg-[#F5E9D6]'
                           }`}
                         >
                           {isActive ? 'Ativa ✓' : 'Pausada'}
@@ -911,14 +933,14 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             </div>
 
             {/* Sincronização avançada Firestore (Cidades & Destaques) para Master Google conectado */}
-            <div className="bg-white rounded-[20px] p-4 border border-gray-200/80 flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-white rounded-3xl p-4 border border-[#EADFCF] flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-extrabold text-gray-900">
+                <p className="text-xs font-extrabold text-[#1F1713]">
                   {isVerifiedAdminUser(authUser)
                     ? '🔥 Conta Google Master conectada'
                     : 'Conecte sua Conta Google Master para gerenciar destaques e cidades na nuvem'}
                 </p>
-                <p className="text-[11px] text-gray-500">
+                <p className="text-[11px] text-[#6E5C52]">
                   {authUser?.email || 'Sincronização em nuvem opcional'}
                 </p>
               </div>
@@ -926,7 +948,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 <button
                   type="button"
                   onClick={onSignOutGoogle}
-                  className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-extrabold"
+                  className="px-3.5 py-2 rounded-2xl bg-[#FFF7EC] hover:bg-[#F5E9D6] border border-[#EADFCF] text-[#1F1713] text-xs font-extrabold"
                 >
                   Desconectar Google
                 </button>
@@ -934,7 +956,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 <button
                   type="button"
                   onClick={onSignInGoogle}
-                  className="px-4 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold"
+                  className="px-4 py-2 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold"
                 >
                   Conectar Google Master
                 </button>

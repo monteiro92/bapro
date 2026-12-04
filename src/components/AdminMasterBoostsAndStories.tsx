@@ -107,25 +107,25 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
         )}
 
       {/* 1. Fila de Aprovação de Solicitações */}
-      <div className="bg-white rounded-[22px] p-4 sm:p-5 border border-gray-200/80 shadow-xs space-y-3">
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-extrabold text-gray-950">
+            <h2 className="text-base font-extrabold text-[#1F1713]">
               Solicitações de Impulsionamento ({pendingRequests.length})
             </h2>
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-[#6E5C52]">
               Aprove após conferir o comprovante PIX enviado pelo lojista no WhatsApp.
             </p>
           </div>
           {pendingRequests.length > 0 && (
-            <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
+            <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold whitespace-nowrap">
               {pendingRequests.length} pendente{pendingRequests.length > 1 ? 's' : ''}
             </span>
           )}
         </div>
 
         {pendingRequests.length === 0 ? (
-          <div className="rounded-2xl bg-gray-50 border border-gray-100 p-4 text-center text-xs font-semibold text-gray-500">
+          <div className="rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] p-4 text-center text-xs font-semibold text-[#6E5C52]">
             Nenhuma solicitação pendente de pagamento no momento.
           </div>
         ) : (
@@ -175,12 +175,12 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
       </div>
 
       {/* 2. Controle Manual por Loja (Ativar / Pausar / +7 dias grátis) */}
-      <div className="bg-white rounded-[22px] p-4 sm:p-5 border border-gray-200/80 shadow-xs space-y-3.5">
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3.5">
         <div>
-          <h2 className="text-base font-extrabold text-gray-950">
+          <h2 className="text-base font-extrabold text-[#1F1713]">
             Controle de Espaços Pagos por Loja
           </h2>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-[#6E5C52]">
             Ative, pause ou libere 7 dias de teste grátis para qualquer restaurante em tempo real.
           </p>
         </div>
@@ -189,15 +189,15 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
           {stores.map((store) => (
             <div
               key={store.id}
-              className="rounded-2xl border border-gray-200/80 bg-gray-50/70 p-3.5 space-y-3"
+              className="rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] p-3.5 space-y-3"
             >
               <div className="flex items-center gap-2.5">
                 <StoreAvatarBadge store={store} size="sm" />
                 <div className="min-w-0">
-                  <h3 className="text-sm font-extrabold text-gray-950 truncate">
+                  <h3 className="text-sm font-extrabold text-[#1F1713] truncate">
                     {store.name}
                   </h3>
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-[11px] text-[#6E5C52]">
                     {store.city} · {store.isOpen ? 'Loja Aberta' : 'Loja Fechada'}
                   </p>
                 </div>
@@ -275,12 +275,12 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
       </div>
 
       {/* 3. Preços dos Pacotes & Chave PIX Master */}
-      <div className="bg-white rounded-[22px] p-4 sm:p-5 border border-gray-200/80 shadow-xs space-y-4">
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-4">
         <div>
-          <h2 className="text-base font-extrabold text-gray-950">
+          <h2 className="text-base font-extrabold text-[#1F1713]">
             Preços Semanais &amp; Recebimento PIX Master
           </h2>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-[#6E5C52]">
             Valores exibidos para os donos na aba &quot;Impulsionar Loja&quot;.
           </p>
         </div>

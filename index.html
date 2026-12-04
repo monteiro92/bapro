@@ -9,12 +9,11 @@
     <script>
       (function () {
         try {
-          var pref = localStorage.getItem('saboro_theme_v1') || 'light';
-          var isDark = pref === 'dark' || (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          if (isDark) document.documentElement.classList.add('dark');
-          document.documentElement.dataset.themePref = pref;
+          localStorage.removeItem('saboro_theme_v1');
+          document.documentElement.classList.remove('dark');
+          document.documentElement.dataset.themePref = 'light';
           var meta = document.getElementById('saboro-theme-color');
-          if (meta) meta.setAttribute('content', isDark ? '#211613' : '#FFFFFF');
+          if (meta) meta.setAttribute('content', '#FFFFFF');
         } catch (e) {}
       })();
     </script>

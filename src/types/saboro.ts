@@ -240,6 +240,7 @@ export interface CartItem {
   price: number;
   qty: number;
   notes?: string;
+  imageUrl?: string;
 }
 
 export interface CartState {

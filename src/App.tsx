@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Camera, Monitor, Moon, Sun, Trash2, X } from 'lucide-react';
+import { Bell, Camera, Trash2, X } from 'lucide-react';
 import { useCidadesAtendidas } from './hooks/useCidadesAtendidas';
 import type { User } from 'firebase/auth';
 import { AccountPhotoModal } from './components/AccountPhotoModal';
@@ -11,7 +11,7 @@ import { CategoriasCarousel } from './components/CategoriasCarousel';
 import { ManagementPortal, PortalInitialFocus } from './components/ManagementPortal';
 import { PainelRestaurante } from './components/PainelRestaurante';
 import { PainelRestauranteProtegido } from './components/PainelRestauranteProtegido';
-import { OfflineIndicator, PWAInstallMenuRow } from './components/PWAInstallBanner';
+import { OfflineIndicator } from './components/PWAInstallBanner';
 import { RestaurantMenuSheet } from './components/RestaurantMenuSheet';
 import { BannerCarrossel3 } from './components/RestaurantesDestaqueCarousel';
 import { VitrineEntregaGratis } from './components/VitrineEntregaGratis';
@@ -21,7 +21,7 @@ import { CardsPromocionaisCarrossel } from './components/CardsPromocionaisCarros
 import { CitySelectorModal } from './components/CitySelectorModal';
 import { EntregaTurboModal } from './components/EntregaTurboModal';
 import { HeaderSaboro } from './components/HeaderSaboro';
-import { AvatarBadge, SeletorAvatarPerfil } from './components/SeletorAvatarPerfil';
+import { AvatarBadge } from './components/SeletorAvatarPerfil';
 import { SplashScreen } from './components/SplashScreen';
 import { StoriesBar } from './components/StoriesBar';
 import { StoryViewerModal } from './components/StoryViewerModal';
@@ -92,8 +92,6 @@ import {
   TabKey,
 } from './types/saboro';
 
-type ThemeMode = 'light' | 'dark' | 'system';
-
 const STORAGE_KEYS = {
   CART: 'saboro_cart_v1',
   ORDERS: 'saboro_orders_v2',
@@ -104,7 +102,6 @@ const STORAGE_KEYS = {
   STORES: 'saboro_stores_v2',
   COUPONS_LIST: 'saboro_coupons_list_v2',
   COMMISSION: 'saboro_commission_v1',
-  THEME: 'saboro_theme_v1',
   STORIES: 'saboro_stories_v1',
   VIEWED_STORIES: 'saboro_viewed_stories_v1',
   BOOST_PACKAGES: 'saboro_boost_packages_v1',
@@ -214,42 +211,21 @@ export default function App() {
   const [homeSearch, setHomeSearch] = useState('');
   const [tabSearch, setTabSearch] = useState('');
   const [isTurboModalOpen, setIsTurboModalOpen] = useState(false);
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.THEME);
-      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
-    } catch {
-      // ignore
-    }
-    return 'light';
-  });
   const lojasSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.THEME, themeMode);
+      localStorage.removeItem('saboro_theme_v1');
     } catch {
       // ignore
     }
-
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const applyTheme = () => {
-      const isDark =
-        themeMode === 'dark' || (themeMode === 'system' && mediaQuery.matches);
-      document.documentElement.classList.toggle('dark', isDark);
-      document.documentElement.dataset.themePref = themeMode;
-      const metaTheme = document.getElementById('saboro-theme-color');
-      if (metaTheme) {
-        metaTheme.setAttribute('content', isDark ? '#211613' : '#FFFFFF');
-      }
-    };
-
-    applyTheme();
-    if (themeMode !== 'system') return;
-
-    mediaQuery.addEventListener('change', applyTheme);
-    return () => mediaQuery.removeEventListener('change', applyTheme);
-  }, [themeMode]);
+    document.documentElement.classList.remove('dark');
+    document.documentElement.dataset.themePref = 'light';
+    const metaTheme = document.getElementById('saboro-theme-color');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#FFFFFF');
+    }
+  }, []);
 
   const [selectedNeighborhoodId, setSelectedNeighborhoodId] = useState<string>(() => {
     try {
@@ -1430,6 +1406,7 @@ export default function App() {
             return {
               ...i,
               qty: i.qty + safeQty,
+              ...(item.imageUrl && !i.imageUrl ? { imageUrl: item.imageUrl } : {}),
               ...(mergedNotes ? { notes: mergedNotes } : {}),
             };
           })
@@ -1441,6 +1418,7 @@ export default function App() {
               description: item.description,
               price: item.price,
               qty: safeQty,
+              ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}),
               ...(cleanNotes ? { notes: cleanNotes } : {}),
             },
           ];
@@ -2795,71 +2773,6 @@ export default function App() {
               </div>
             </div>
 
-            <div className="mt-4">
-              <SeletorAvatarPerfil
-                userId={authUser?.uid}
-                avatarAtual={customerAvatarId}
-                onSalvar={setCustomerAvatarId}
-                onErro={showToast}
-              />
-            </div>
-
-            {/* Aparência / Tema do App */}
-            <section
-              aria-label="Aparência do aplicativo"
-              className="mt-4 bg-[var(--saboro-surface)] rounded-2xl p-4 shadow-sm border border-[var(--saboro-border)] space-y-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-extrabold text-[var(--saboro-text)] text-sm">Aparência</h2>
-                  <p className="text-[11px] text-[var(--saboro-muted)]">
-                    Escolha entre o tema claro Saborô ou modo escuro
-                  </p>
-                </div>
-              </div>
-
-              <div
-                role="radiogroup"
-                aria-label="Tema do aplicativo"
-                className="grid grid-cols-3 gap-1.5 bg-[var(--saboro-surface-alt)] p-1 rounded-2xl border border-[var(--saboro-border)]"
-              >
-                {[
-                  { id: 'light' as ThemeMode, label: 'Claro', icon: Sun },
-                  { id: 'dark' as ThemeMode, label: 'Escuro', icon: Moon },
-                  { id: 'system' as ThemeMode, label: 'Automático', icon: Monitor },
-                ].map((opt) => {
-                  const Icon = opt.icon;
-                  const active = themeMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => {
-                        setThemeMode(opt.id);
-                        showToast(
-                          opt.id === 'light'
-                            ? 'Tema Claro Saborô ativado.'
-                            : opt.id === 'dark'
-                              ? 'Tema Escuro ativado.'
-                              : 'Tema Automático (sistema) ativado.'
-                        );
-                      }}
-                      className={`min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
-                        active
-                          ? 'bg-[var(--saboro-red)] text-white shadow-sm'
-                          : 'text-[var(--saboro-muted)] hover:text-[var(--saboro-text)]'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span>{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
             <div className="mt-4 bg-[var(--saboro-surface)] rounded-3xl overflow-hidden shadow-sm border border-[var(--saboro-border)] divide-y divide-[var(--saboro-border)]">
               <button
                 type="button"
@@ -2926,23 +2839,6 @@ export default function App() {
                 </div>
                 <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => setShowSplash(true)}
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-lg">✨</span>
-                  <div>
-                    <p className="text-sm font-bold text-[var(--saboro-text)]">Tela de abertura (Splash)</p>
-                    <p className="text-xs text-[var(--saboro-muted)]">Reproduzir animação inicial do Saborô.</p>
-                  </div>
-                </div>
-                <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
-              </button>
-
-              <PWAInstallMenuRow onToast={showToast} />
 
               <button
                 type="button"

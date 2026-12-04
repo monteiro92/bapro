@@ -12,7 +12,12 @@ import {
   Tag,
   X,
 } from 'lucide-react';
-import { formatBRL, getEffectiveDeliveryFee } from '../data/saboroData';
+import {
+  formatBRL,
+  getEffectiveDeliveryFee,
+  getMenuItemFallbackImage,
+  resolveMenuItemImage,
+} from '../data/saboroData';
 import {
   DeliveryMode,
   FormularioEntregaSaboro,
@@ -506,61 +511,91 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
           ) : (
             <>
               <div className="divide-y divide-[#EADFCF]/80 dark:divide-[var(--saboro-border)]">
-                {cart.items.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-start justify-between gap-3 py-3 first:pt-1"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline justify-between gap-2">
+                {cart.items.map((item) => {
+                  const matchedMenuItem = restaurant.menu.find((m) => m.id === item.id);
+                  const productPhoto = resolveMenuItemImage(
+                    {
+                      id: item.id,
+                      name: item.name,
+                      imageUrl: item.imageUrl || matchedMenuItem?.imageUrl,
+                    },
+                    restaurant.category
+                  );
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-start gap-3 py-3 first:pt-1"
+                    >
+                      <div className="w-14 h-14 rounded-2xl overflow-hidden bg-[#FFF7EC] dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] shrink-0">
+                        <img
+                          src={productPhoto}
+                          alt={item.name}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const fallback = getMenuItemFallbackImage(
+                              { id: item.id, name: item.name },
+                              restaurant.category
+                            );
+                            if (e.currentTarget.src !== fallback) {
+                              e.currentTarget.src = fallback;
+                            }
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
                         <p className="text-[13px] font-extrabold text-[#1F1713] dark:text-[var(--saboro-text)] leading-snug">
                           {item.name}
                         </p>
-                        <span className="text-xs font-extrabold text-[#1F1713] dark:text-[var(--saboro-text)] tabular-nums shrink-0">
-                          {formatBRL(item.price * item.qty)}
-                        </span>
+
+                        <p className="text-[11px] font-bold text-[#D71920] mt-0.5 tabular-nums">
+                          {formatBRL(item.price)} cada
+                        </p>
+
+                        {item.description && (
+                          <p className="text-[11px] text-[#6F6259] dark:text-[var(--saboro-muted)] mt-0.5 line-clamp-2 leading-snug">
+                            {item.description}
+                          </p>
+                        )}
+
+                        {item.notes && (
+                          <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 mt-1 break-words">
+                            Obs: {item.notes}
+                          </p>
+                        )}
                       </div>
 
-                      <p className="text-[11px] font-bold text-[#D71920] mt-0.5 tabular-nums">
-                        {formatBRL(item.price)} cada
-                      </p>
-
-                      {item.description && (
-                        <p className="text-[11px] text-[#6F6259] dark:text-[var(--saboro-muted)] mt-0.5 line-clamp-2 leading-snug">
-                          {item.description}
-                        </p>
-                      )}
-
-                      {item.notes && (
-                        <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 mt-1 break-words">
-                          Obs: {item.notes}
-                        </p>
-                      )}
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <span className="text-xs font-extrabold text-[#1F1713] dark:text-[var(--saboro-text)] tabular-nums">
+                          {formatBRL(item.price * item.qty)}
+                        </span>
+                        <div className="flex items-center gap-1 bg-[#FFF7EC] dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] rounded-xl p-1">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateQty(item.id, -1)}
+                            aria-label={`Diminuir quantidade de ${item.name}`}
+                            className="w-7 h-7 rounded-lg bg-white dark:bg-[var(--saboro-surface)] text-[#1F1713] dark:text-[var(--saboro-text)] flex items-center justify-center shadow-xs active:scale-95 transition"
+                          >
+                            <Minus className="w-3.5 h-3.5" strokeWidth={2.6} />
+                          </button>
+                          <span className="w-5 text-center text-xs font-extrabold tabular-nums">
+                            {item.qty}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateQty(item.id, 1)}
+                            aria-label={`Aumentar quantidade de ${item.name}`}
+                            className="w-7 h-7 rounded-lg bg-[#D71920] hover:bg-[#B8131A] text-white flex items-center justify-center active:scale-95 transition"
+                          >
+                            <Plus className="w-3.5 h-3.5" strokeWidth={2.6} />
+                          </button>
+                        </div>
+                      </div>
                     </div>
-
-                    <div className="flex items-center gap-1 bg-[#FFF7EC] dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] rounded-xl p-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateQty(item.id, -1)}
-                        aria-label={`Diminuir quantidade de ${item.name}`}
-                        className="w-8 h-8 rounded-lg bg-white dark:bg-[var(--saboro-surface)] text-[#1F1713] dark:text-[var(--saboro-text)] flex items-center justify-center shadow-xs active:scale-95 transition"
-                      >
-                        <Minus className="w-3.5 h-3.5" strokeWidth={2.6} />
-                      </button>
-                      <span className="w-6 text-center text-xs font-extrabold tabular-nums">
-                        {item.qty}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateQty(item.id, 1)}
-                        aria-label={`Aumentar quantidade de ${item.name}`}
-                        className="w-8 h-8 rounded-lg bg-[#D71920] hover:bg-[#B8131A] text-white flex items-center justify-center active:scale-95 transition"
-                      >
-                        <Plus className="w-3.5 h-3.5" strokeWidth={2.6} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Cupom Inline + Botão Aplicar */}

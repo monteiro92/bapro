@@ -52,7 +52,11 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
 
   return (
     <section aria-label="Stories promocionais" className="w-full py-2">
-      <div className="flex gap-4 overflow-x-auto px-4 pb-1 no-scrollbar">
+      <div
+        className={`flex gap-1.5 sm:gap-4 overflow-x-auto px-2.5 sm:px-4 pb-1 no-scrollbar ${
+          activeStories.length === 5 ? 'justify-between sm:justify-start' : 'justify-start'
+        }`}
+      >
         {activeStories.map((story) => {
           const isViewed = viewedStoryIds.includes(story.id);
           const matchedStore = stores.find((s) => s.id === story.storeId);
@@ -72,12 +76,12 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
               type="button"
               onClick={() => onOpenStory(story.id)}
               aria-label={`Ver story de ${story.storeName}: ${story.title}`}
-              className="flex flex-col items-center shrink-0 w-[76px] group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB52E] rounded-2xl py-0.5"
+              className="flex flex-col items-center shrink-0 w-[63px] sm:w-[76px] group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB52E] rounded-2xl py-0.5"
             >
               <div className="relative flex flex-col items-center">
                 {/* Anel com gradiente vermelho e amarelo Saborô */}
                 <div
-                  className={`w-[68px] h-[68px] rounded-full p-[2.5px] shadow-sm transition-transform duration-150 group-active:scale-95 ${
+                  className={`w-[58px] h-[58px] sm:w-[68px] sm:h-[68px] rounded-full p-[2.5px] shadow-sm transition-transform duration-150 group-active:scale-95 ${
                     isViewed
                       ? 'bg-[var(--saboro-border)]'
                       : 'bg-gradient-to-tr from-[#B91C1C] via-[#EF4444] to-[#F59E0B]'
@@ -103,9 +107,9 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
                         />
                       )
                     ) : (
-                      <div className="w-full h-full rounded-full bg-[#FFE9C4] dark:bg-[#2F1E18] flex items-center justify-center text-2xl select-none">
+                      <div className="w-full h-full rounded-full bg-[#FFE9C4] dark:bg-[#2F1E18] flex items-center justify-center text-xl sm:text-2xl select-none">
                         {story.isOfficial ? (
-                          <span className="font-black text-base text-[#D92027]">
+                          <span className="font-black text-sm sm:text-base text-[#D92027]">
                             S<span className="text-[#FFB52E]">.</span>
                           </span>
                         ) : (
@@ -119,7 +123,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
                 {/* Selo inferior sobreposto */}
                 {story.badgeText && (
                   <span
-                    className={`-mt-2.5 z-10 px-2 py-0.5 rounded-full text-[10px] font-bold leading-tight shadow-sm whitespace-nowrap ${getStoryBadgeStyle(
+                    className={`-mt-2.5 z-10 px-1.5 sm:px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold leading-tight shadow-sm whitespace-nowrap ${getStoryBadgeStyle(
                       story.badgeText
                     )}`}
                   >
@@ -129,7 +133,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
               </div>
 
               {/* Nome do restaurante */}
-              <span className="mt-1.5 text-[12px] font-medium text-[var(--saboro-text)] truncate w-full text-center leading-tight">
+              <span className="mt-1.5 text-[10.5px] sm:text-[12px] font-medium text-[var(--saboro-text)] truncate w-full text-center leading-tight">
                 {story.shortLabel || story.storeName}
               </span>
             </button>

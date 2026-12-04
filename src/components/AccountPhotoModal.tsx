@@ -14,6 +14,8 @@ interface AccountPhotoModalProps {
   onSaveCustomPhoto: (dataUrl: string) => void;
   onClearCustomPhoto: () => void;
   onOpenFullProfile: () => void;
+  onOpenPartnerPortal?: () => void;
+  onOpenAdmin?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -57,6 +59,8 @@ export const AccountPhotoModal: React.FC<AccountPhotoModalProps> = ({
   onSaveCustomPhoto,
   onClearCustomPhoto,
   onOpenFullProfile,
+  onOpenPartnerPortal,
+  onOpenAdmin,
   onToast,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -289,6 +293,35 @@ export const AccountPhotoModal: React.FC<AccountPhotoModalProps> = ({
             <UserIcon className="w-3.5 h-3.5" />
             <span>Abrir meu perfil completo →</span>
           </button>
+
+          {(onOpenPartnerPortal || onOpenAdmin) && (
+            <div className="pt-2.5 border-t border-[var(--saboro-border)] grid grid-cols-2 gap-2">
+              {onOpenPartnerPortal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenPartnerPortal();
+                  }}
+                  className="min-h-[42px] px-3 py-2 rounded-2xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-xs font-extrabold text-[#1F1713] transition active:scale-[0.98]"
+                >
+                  Painel da Loja
+                </button>
+              )}
+              {onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAdmin();
+                  }}
+                  className="min-h-[42px] px-3 py-2 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-xs font-extrabold text-white transition active:scale-[0.98]"
+                >
+                  Abrir Admin
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -11,6 +11,7 @@ import { CategoriasCarousel } from './components/CategoriasCarousel';
 import { ManagementPortal, PortalInitialFocus } from './components/ManagementPortal';
 import { PainelRestaurante } from './components/PainelRestaurante';
 import { PainelRestauranteProtegido } from './components/PainelRestauranteProtegido';
+import { PrivateAdminGate } from './components/PrivateAdminGate';
 import { OfflineIndicator } from './components/PWAInstallBanner';
 import { RestaurantMenuSheet } from './components/RestaurantMenuSheet';
 import { BannerCarrossel3 } from './components/RestaurantesDestaqueCarousel';
@@ -894,6 +895,42 @@ export default function App() {
       showToast(`Conectado como ${user.email || user.displayName || 'Google'}`);
     } catch {
       showToast('Não foi possível conectar a conta Google agora.');
+    }
+  };
+
+  const handleOpenAdmin = async () => {
+    if (isVerifiedAdminUser(authUser)) {
+      setPortalFocus(null);
+      setIsPartnerAuthOpen(false);
+      setIsMasterUnlocked(true);
+      if (typeof window !== 'undefined') {
+        window.history.pushState({}, '', '/#/admin');
+      }
+      return;
+    }
+
+    if (!authUser) {
+      try {
+        const signedInUser = await signInWithGoogle();
+        if (isVerifiedAdminUser(signedInUser)) {
+          setPortalFocus(null);
+          setIsPartnerAuthOpen(false);
+          setIsMasterUnlocked(true);
+          if (typeof window !== 'undefined') {
+            window.history.pushState({}, '', '/#/admin');
+          }
+          showToast(`Painel Admin aberto (${signedInUser.email})`);
+          return;
+        }
+      } catch {
+        showToast('Não foi possível conectar a conta Google agora.');
+      }
+    }
+
+    setIsPartnerAuthOpen(false);
+    setPortalFocus('master');
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/#/admin');
     }
   };
 
@@ -2179,25 +2216,35 @@ export default function App() {
           }}
           onToast={showToast}
         />
-      ) : portalFocus ? (
-        <ManagementPortal
+      ) : portalFocus === 'master' ? (
+        <PrivateAdminGate
           authUser={authUser}
-          initialFocus={portalFocus}
           onEnterMaster={() => {
             if (!isVerifiedAdminUser(authUser)) {
-              showToast('Conecte uma Conta Google Master verificada.');
+              showToast('Conecte a Conta Google autorizada.');
               return;
             }
             setPortalFocus(null);
             setIsMasterUnlocked(true);
             if (typeof window !== 'undefined') {
-              window.history.replaceState({}, '', '/#/master');
+              window.history.replaceState({}, '', '/admin');
             }
           }}
+          onSignInGoogle={() => handleGoogleSignIn()}
+          onSignOutGoogle={() => handleGoogleSignOut()}
+          onExitToClient={() => {
+            setPortalFocus(null);
+            clearPanelRouteFromUrl();
+          }}
+        />
+      ) : portalFocus ? (
+        <ManagementPortal
+          authUser={authUser}
           onOpenPartnerEmailAuth={() => {
             setPortalFocus(null);
             setIsPartnerAuthOpen(true);
           }}
+          onEnterAdmin={handleOpenAdmin}
           onSignInGoogle={() => handleGoogleSignIn()}
           onSignOutGoogle={() => handleGoogleSignOut()}
           onExitToClient={() => {
@@ -2864,18 +2911,25 @@ export default function App() {
               </button>
             </div>
 
-            <div className="mt-6 pb-2 text-center">
+            <div className="mt-5 pb-2 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => {
-                  setPortalFocus('choice');
+                  setPortalFocus('dono');
                   if (typeof window !== 'undefined') {
                     window.history.pushState({}, '', '/#/gestao');
                   }
                 }}
-                className="text-xs font-semibold text-[var(--saboro-muted)] hover:text-[var(--saboro-red)] underline underline-offset-4 transition py-2 px-3"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white border border-[#EADFCF] hover:bg-[#FFF7EC] text-xs font-extrabold text-[#1F1713] shadow-xs transition active:scale-[0.98]"
               >
-                Área do Parceiro / Gestão
+                Painel da Loja
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleOpenAdmin()}
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-xs font-extrabold text-white shadow-xs transition active:scale-[0.98]"
+              >
+                Abrir Admin
               </button>
             </div>
           </div>
@@ -3382,6 +3436,13 @@ export default function App() {
         onSaveCustomPhoto={(dataUrl) => setCustomerPhotoUrl(dataUrl)}
         onClearCustomPhoto={() => setCustomerPhotoUrl(null)}
         onOpenFullProfile={() => setActiveTab('perfil')}
+        onOpenPartnerPortal={() => {
+          setPortalFocus('dono');
+          if (typeof window !== 'undefined') {
+            window.history.pushState({}, '', '/#/gestao');
+          }
+        }}
+        onOpenAdmin={() => void handleOpenAdmin()}
         onToast={showToast}
       />
 

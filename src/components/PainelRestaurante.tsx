@@ -11,7 +11,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { LogOut, Store } from 'lucide-react';
+import { ArrowLeft, LogOut, Store } from 'lucide-react';
 import {
   OwnerCouponInput,
   OwnerCouponsSection,
@@ -106,15 +106,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   const [localOrderStatusMap, setLocalOrderStatusMap] = useState<
     Record<string, AdminOrderLifecycleStatus>
   >({});
-  const [localMenu, setLocalMenu] = useState<MenuItem[]>([
-    {
-      id: `item-${user.uid.slice(0, 6)}`,
-      name: 'Prato Destaque da Casa',
-      description: 'Preparado na hora pelo restaurante parceiro',
-      price: 29.9,
-      available: true,
-    },
-  ]);
+  const [localMenu, setLocalMenu] = useState<MenuItem[]>([]);
   const [localCoupons, setLocalCoupons] = useState<Coupon[]>([]);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
 
@@ -633,9 +625,10 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
               <button
                 type="button"
                 onClick={onExitToClient}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-95 text-xs font-extrabold text-[#1F1713] transition whitespace-nowrap"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-95 text-xs font-extrabold text-[#1F1713] inline-flex items-center gap-1.5 transition whitespace-nowrap"
               >
-                &lt; App Cliente
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <span>App Cliente</span>
               </button>
             )}
           </div>

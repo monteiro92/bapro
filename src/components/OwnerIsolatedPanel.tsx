@@ -49,7 +49,6 @@ interface OwnerIsolatedPanelProps {
   masterWhatsapp?: string;
   onToggleOpen: () => void;
   onToggleTurbo: () => void;
-  onSimulateOrder: () => void;
   onOrderStatusChange: (orderId: string, status: AdminOrderLifecycleStatus) => void;
   onAddMenuItem: (item: MenuItem) => void;
   onUpdateMenuItem: (itemId: string, patch: Partial<MenuItem>) => void;
@@ -88,7 +87,6 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
   masterWhatsapp = DEFAULT_MASTER_WHATSAPP,
   onToggleOpen,
   onToggleTurbo,
-  onSimulateOrder,
   onOrderStatusChange,
   onAddMenuItem,
   onUpdateMenuItem,
@@ -117,7 +115,7 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
   ).length;
 
   return (
-    <div className="min-h-dvh bg-[#F6F7F9] text-[#1A1A1A] pb-16">
+    <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] pb-16">
       {/* Barra exclusiva do Master somente quando o próprio Master entra para inspecionar */}
       {masterBanner && (
         <div className="bg-neutral-950 text-white px-4 py-2.5 border-b border-white/10">
@@ -137,13 +135,13 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
       )}
 
       {/* Cabeçalho discreto e isolado (sem acesso ao Master ou a outras lojas) */}
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-40">
+      <header className="bg-white border-b border-[#EADFCF] sticky top-0 z-40">
         <div className="max-w-5xl mx-auto px-3 sm:px-4 h-[58px] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#D92027] leading-none shrink-0">
-              Saborô<span className="text-[#FFB52E]">.</span>
+            <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#D71920] leading-none shrink-0">
+              Saborô<span className="text-[#F2A20C]">.</span>
             </span>
-            <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-gray-100 text-gray-800 truncate">
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-[#FFF7EC] border border-[#EADFCF] text-[#1F1713] truncate">
               {avatarTheme.icon} {store.name}
             </span>
           </div>
@@ -151,30 +149,30 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
           <button
             type="button"
             onClick={onExitToClient}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 active:scale-95 text-xs font-extrabold text-gray-800 transition whitespace-nowrap shrink-0"
+            className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-95 text-xs font-extrabold text-[#1F1713] transition whitespace-nowrap shrink-0"
           >
-            Sair / Ir para o App
+            &lt; App Cliente
           </button>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-3 sm:px-4 pt-5 space-y-5">
         {/* Cabeçalho exclusivo da Loja */}
-        <section className="bg-white rounded-[22px] p-4 sm:p-5 border border-gray-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <StoreAvatarBadge store={store} size="lg" animated />
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-lg sm:text-xl font-extrabold text-gray-950 truncate">
+                <h1 className="text-lg sm:text-xl font-extrabold text-[#1F1713] truncate">
                   {store.name}
                 </h1>
-                <span className="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 text-[11px] font-bold">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[11px] font-bold">
                   {store.city}
                 </span>
               </div>
-              <p className="text-xs text-gray-500 mt-1 tabular-nums">
-                WhatsApp: {store.whatsappDisplay} · Faturamento da loja:{' '}
-                <strong className="text-gray-900">{formatBRL(store.revenue)}</strong>
+              <p className="text-xs text-[#6E5C52] mt-1 tabular-nums">
+                WhatsApp: {store.whatsappDisplay} · Faturamento:{' '}
+                <strong className="text-[#1F1713]">{formatBRL(store.revenue)}</strong>
               </p>
             </div>
           </div>
@@ -182,10 +180,10 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
           <button
             type="button"
             onClick={onToggleOpen}
-            className={`min-h-[48px] px-6 py-3 rounded-2xl text-white text-xs sm:text-sm font-extrabold tracking-wide shadow-sm transition active:scale-95 shrink-0 ${
+            className={`min-h-[46px] px-6 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold tracking-wide shadow-xs transition active:scale-95 shrink-0 ${
               store.isOpen
-                ? 'bg-emerald-600 hover:bg-emerald-700'
-                : 'bg-gray-700 hover:bg-gray-800'
+                ? 'bg-[#D71920] hover:bg-[#B8141A] text-white'
+                : 'bg-[#FFF0F0] hover:bg-[#FFE3E3] text-[#D71920] border-2 border-[#D71920]'
             }`}
           >
             {store.isOpen ? 'LOJA ABERTA' : 'LOJA FECHADA'}
@@ -276,27 +274,18 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
         {/* ABA 1: PEDIDOS AO VIVO */}
         {activeTab === 'orders' && (
           <section className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-extrabold text-gray-950">
-                  Fila de Pedidos — {store.name}
-                </h2>
-                <p className="text-xs text-gray-500">
-                  Aceite, envie para entrega e avise o cliente pelo WhatsApp
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onSimulateOrder}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold transition shrink-0"
-              >
-                + Simular Pedido
-              </button>
+            <div>
+              <h2 className="text-base font-extrabold text-[#1F1713]">
+                Pedidos da Loja — {store.name}
+              </h2>
+              <p className="text-xs text-[#6E5C52]">
+                Aceite, envie para entrega e avise o cliente pelo WhatsApp
+              </p>
             </div>
 
             {store.liveOrders.length === 0 ? (
-              <div className="bg-white rounded-[20px] p-8 text-center text-xs text-gray-500 border border-gray-200/80">
-                Nenhum pedido na fila agora. Clique em &quot;+ Simular Pedido&quot; ou receba um pedido pelo App do Cliente.
+              <div className="bg-white rounded-3xl p-8 text-center text-xs text-[#6E5C52] border border-[#EADFCF]">
+                Aguardando pedidos reais dos clientes pelo App Cliente.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -11,14 +11,12 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { LogOut, Plus, Store, Rocket } from 'lucide-react';
-import { ImpulsionarTab } from './ImpulsionarTab';
+import { LogOut, Store } from 'lucide-react';
 import {
   OwnerCouponInput,
   OwnerCouponsSection,
   OwnerMenuSection,
 } from './OwnerMenuAndCoupons';
-import { OwnerNeighborhoodFeesSection } from './OwnerNeighborhoodFeesSection';
 import { OwnerStoreIdentityEditor } from './OwnerStoreIdentityEditor';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { formatBRL, getStoreAvatarTheme, isStoreTurboDelivery } from '../data/saboroData';
@@ -28,7 +26,6 @@ import {
   handleFirestoreError,
   OperationType,
   PartnerStoreDoc,
-  subscribeStorePromoCards,
   syncStoreTurboDelivery,
 } from '../firebase';
 import {
@@ -41,7 +38,6 @@ import {
   PromoBoostConfig,
   PromoCarouselCard,
   Restaurant,
-  StoreNeighborhoodFee,
 } from '../types/saboro';
 import { AdminOrderCard } from './AdminOrderCard';
 
@@ -75,7 +71,7 @@ export interface PainelRestauranteProps {
   onToast?: (msg: string) => void;
 }
 
-type StoreSubTab = 'orders' | 'menu' | 'coupons' | 'neighborhoods' | 'boost';
+type StoreSubTab = 'orders' | 'menu' | 'coupons';
 
 function formatWhatsappDisplay(raw: string): string {
   const nums = raw.replace(/\D/g, '');
@@ -99,20 +95,17 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   onUpdateCoupon,
   onDeleteCoupon,
   onToggleCouponActive,
-  promoCards,
-  promoBoostConfig,
-  onSavePromoCard,
-  onDeletePromoCard,
   onSyncCustomerOrderStatus,
   onExitToClient,
   onToast,
 }) => {
   const [storeSubTab, setStoreSubTab] = useState<StoreSubTab>('orders');
   const [remoteStore, setRemoteStore] = useState<PartnerStoreDoc | null>(null);
-  const [remotePromoCards, setRemotePromoCards] = useState<PromoCarouselCard[]>([]);
   const [loadingStore, setLoadingStore] = useState(true);
   const [remoteOrders, setRemoteOrders] = useState<FirestoreOrderDoc[]>([]);
-  const [localFallbackOrders, setLocalFallbackOrders] = useState<BranchOrder[]>([]);
+  const [localOrderStatusMap, setLocalOrderStatusMap] = useState<
+    Record<string, AdminOrderLifecycleStatus>
+  >({});
   const [localMenu, setLocalMenu] = useState<MenuItem[]>([
     {
       id: `item-${user.uid.slice(0, 6)}`,
@@ -123,7 +116,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     },
   ]);
   const [localCoupons, setLocalCoupons] = useState<Coupon[]>([]);
-  const [localNeighborhoodFees, setLocalNeighborhoodFees] = useState<StoreNeighborhoodFee[]>([]);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
 
   // Setup rápido se usuário autenticou sem documento de loja ainda
@@ -183,26 +175,12 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     return () => unsub();
   }, [user.uid]);
 
-  useEffect(() => {
-    const unsub = subscribeStorePromoCards(user.uid, setRemotePromoCards);
-    return () => unsub();
-  }, [user.uid]);
-
-  const storePromoCards = useMemo(() => {
-    const map = new Map<string, PromoCarouselCard>();
-    (promoCards || [])
-      .filter((c) => c.storeId === user.uid && !c.isOfficial)
-      .forEach((c) => map.set(c.id, c));
-    remotePromoCards.forEach((c) => map.set(c.id, c));
-    return Array.from(map.values());
-  }, [promoCards, remotePromoCards, user.uid]);
-
   const syncedStore = useMemo(
     () => stores?.find((s) => s.id === user.uid) || null,
     [stores, user.uid]
   );
 
-  const remoteStoreExtended = remoteStore as (PartnerStoreDoc & { cidade?: string; emDestaque?: boolean; destaqueAte?: string; saldoCupons?: number; bannerUrl?: string }) | null;
+  const remoteStoreExtended = remoteStore as (PartnerStoreDoc & { cidade?: string }) | null;
 
   const storeName =
     remoteStore?.nome || syncedStore?.name || user.displayName || 'Minha Loja';
@@ -221,18 +199,22 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   const storeWhatsapp = formatWhatsappDisplay(
     remoteStore?.whatsapp || syncedStore?.whatsappDisplay || ''
   );
+  const storeCity = remoteStoreExtended?.cidade || syncedStore?.city || 'Balsas - MA';
 
   const mergedOrders = useMemo<BranchOrder[]>(() => {
     const map = new Map<string, BranchOrder>();
 
     syncedStore?.liveOrders.forEach((o) => {
-      map.set(o.id.replace(/^#/, '').toLowerCase(), o);
+      const key = o.id.replace(/^#/, '').toLowerCase();
+      map.set(key, {
+        ...o,
+        status: localOrderStatusMap[key] || o.status,
+      });
     });
-    localFallbackOrders.forEach((o) => {
-      map.set(o.id.replace(/^#/, '').toLowerCase(), o);
-    });
+
     remoteOrders.forEach((ro) => {
-      map.set(ro.id.replace(/^#/, '').toLowerCase(), {
+      const key = ro.id.replace(/^#/, '').toLowerCase();
+      map.set(key, {
         id: `#${ro.codigo.replace(/^#/, '')}`,
         customer: ro.clienteNome,
         phone: ro.clienteTelefone,
@@ -240,7 +222,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         items: ro.resumoItens,
         total: ro.total,
         payment: ro.formaPagamento,
-        status: ro.status,
+        status: localOrderStatusMap[key] || ro.status,
         horario: ro.horario,
         restaurantId: ro.restaurantId,
         lojaNome: ro.lojaNome,
@@ -248,13 +230,9 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     });
 
     return Array.from(map.values());
-  }, [syncedStore, localFallbackOrders, remoteOrders]);
+  }, [syncedStore, remoteOrders, localOrderStatusMap]);
 
   const menuItems = syncedStore?.menu || localMenu;
-  const neighborhoodFees =
-    syncedStore?.neighborhoodFees ||
-    remoteStore?.neighborhoodFees ||
-    localNeighborhoodFees;
   const storeCoupons = useMemo(() => {
     if (coupons) return coupons.filter((c) => c.restaurantId === user.uid);
     return localCoupons;
@@ -280,7 +258,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       displayPart1: parts[0] || storeName,
       displayPart2: parts.slice(1).join(' ') || 'Parceiro',
       subtitle: 'Parceiro Saborô',
-      city: 'Balsas - MA',
+      city: storeCity,
       category: cat,
       icon: remoteStore?.icone || getStoreAvatarTheme({ name: storeName, category: cat }).icon,
       ...(remoteStore?.logoUrl ? { logoUrl: remoteStore.logoUrl } : {}),
@@ -300,6 +278,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   }, [
     syncedStore,
     storeName,
+    storeCity,
     remoteStore,
     user.uid,
     user.email,
@@ -364,7 +343,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       await syncStoreTurboDelivery(user.uid, nextTurbo);
       notify(
         nextTurbo
-          ? `⚡ Entrega Turbo (20 min) ativada para ${storeName}!`
+          ? `Entrega Turbo (20 min) ativada para ${storeName}!`
           : `Entrega Turbo (20 min) desativada para ${storeName}.`
       );
     } catch (error) {
@@ -408,6 +387,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     novoStatus: AdminOrderLifecycleStatus
   ) => {
     const normalizedId = orderId.replace(/^#/, '');
+    const key = normalizedId.toLowerCase();
     const customerStatusMap: Record<AdminOrderLifecycleStatus, OrderStatus> = {
       aguardando_pix: 'recebido',
       pix_recebido: 'preparo',
@@ -415,6 +395,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       concluido: 'entregue',
       recusado: 'recusado',
     };
+
+    setLocalOrderStatusMap((prev) => ({
+      ...prev,
+      [key]: novoStatus,
+    }));
 
     if (onSyncCustomerOrderStatus) {
       onSyncCustomerOrderStatus(normalizedId, customerStatusMap[novoStatus]);
@@ -436,55 +421,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         )
       );
     }
-
-    setLocalFallbackOrders((prev) =>
-      prev.map((ord) =>
-        ord.id === orderId || ord.id.replace(/^#/, '') === normalizedId
-          ? { ...ord, status: novoStatus }
-          : ord
-      )
-    );
-  };
-
-  const handleSimulateOrder = () => {
-    const code = `#SB-${Math.floor(8510 + Math.random() * 480)}`;
-    const firstAvailable =
-      menuItems.find((m) => m.available !== false) || menuItems[0];
-    const orderTotal = firstAvailable ? firstAvailable.price : 34.9;
-    const simulated: BranchOrder = {
-      id: code,
-      customer: 'Cliente Saborô',
-      phone: '5599999999999',
-      address: 'Centro · Balsas - MA',
-      items: firstAvailable ? `1x ${firstAvailable.name}` : '1x Combo Especial',
-      total: orderTotal,
-      payment: 'PIX (Aguardando)',
-      status: 'aguardando_pix',
-      horario: new Date().toLocaleTimeString('pt-BR', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      restaurantId: user.uid,
-      lojaNome: storeName,
-    };
-
-    if (setStores && syncedStore) {
-      setStores((prev) =>
-        prev.map((s) =>
-          s.id === user.uid
-            ? {
-                ...s,
-                revenue: s.revenue + orderTotal,
-                liveOrders: [simulated, ...s.liveOrders],
-              }
-            : s
-        )
-      );
-    } else {
-      setLocalFallbackOrders((prev) => [simulated, ...prev]);
-    }
-
-    notify(`Pedido simulado ${code} recebido!`);
   };
 
   const handleAddMenuItem = (newItem: MenuItem) => {
@@ -587,7 +523,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       type: input.type,
       value: input.value,
       minOrder: input.minOrder,
-      leftBg: '#1F2937',
+      leftBg: '#1F1713',
       accentText: 'text-amber-400',
       emoji: '🎟️',
       active: true,
@@ -625,31 +561,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     setLocalCoupons((prev) =>
       prev.map((c) => (c.id === couponId ? { ...c, active: c.active === false } : c))
     );
-  };
-
-  const handleUpdateNeighborhoodFees = async (nextEntries: StoreNeighborhoodFee[]) => {
-    setLocalNeighborhoodFees(nextEntries);
-    if (setStores) {
-      setStores((prev) => {
-        const exists = prev.some((s) => s.id === user.uid);
-        if (exists) {
-          return prev.map((s) =>
-            s.id === user.uid ? { ...s, neighborhoodFees: nextEntries } : s
-          );
-        }
-        return [{ ...currentRestaurantObj, neighborhoodFees: nextEntries }, ...prev];
-      });
-    }
-    if (remoteStore) {
-      try {
-        await updateDoc(doc(db, 'stores', user.uid), {
-          neighborhoodFees: nextEntries.slice(0, 50),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, `stores/${user.uid}`);
-      }
-    }
   };
 
   const handleUpdateStoreIdentity = async (patch: {
@@ -701,11 +612,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   };
 
   return (
-    <div className="min-h-dvh bg-[#F6F7F9] text-[#1A1A1A] pb-16">
+    <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] pb-16">
       {localNotice && (
         <div
           role="status"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-[420px] bg-gray-900/95 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-md"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-[420px] bg-[#1F1713]/95 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-md"
         >
           <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-extrabold shrink-0">
             ✓
@@ -714,68 +625,59 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         </div>
       )}
 
-      {/* Cabeçalho Sticky */}
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-40">
-        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+      {/* Top Bar Mobile-First sem cortes */}
+      <header className="bg-white border-b border-[#EADFCF] sticky top-0 z-40">
+        <div className="max-w-3xl mx-auto px-3 sm:px-4 h-[60px] grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div className="justify-self-start">
             {onExitToClient && (
               <button
                 type="button"
                 onClick={onExitToClient}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 active:scale-95 text-xs font-extrabold text-gray-800 transition whitespace-nowrap shrink-0"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-95 text-xs font-extrabold text-[#1F1713] transition whitespace-nowrap"
               >
                 &lt; App Cliente
               </button>
             )}
-            <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#D92027] leading-none shrink-0">
-              Saborô<span className="text-[#FFB52E]">.</span>
-            </span>
-            <span className="px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-extrabold bg-gray-100 text-gray-800 whitespace-nowrap truncate max-w-[160px]">
-              {getStoreAvatarTheme(currentRestaurantObj).icon} {storeName}
-            </span>
           </div>
 
-          <div className="flex items-center gap-2 min-w-0">
-            {onExitToClient && (
-              <button
-                type="button"
-                onClick={onExitToClient}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 active:scale-95 text-xs font-extrabold text-gray-800 transition whitespace-nowrap shrink-0"
-              >
-                Sair / Ir para o App
-              </button>
-            )}
+          <span className="justify-self-center font-['Nunito',sans-serif] text-[22px] sm:text-2xl font-black tracking-tight text-[#D71920] leading-none whitespace-nowrap">
+            Saborô<span className="text-[#F2A20C]">.</span>
+          </span>
+
+          <div className="justify-self-end">
             <button
               type="button"
               onClick={() => void onLogout()}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-[#D92027] text-xs font-extrabold flex items-center gap-1.5 transition shrink-0"
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF0F0] border border-[#F3C8CA] hover:bg-[#FFE3E3] active:scale-95 text-[#D71920] text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Encerrar Sessão</span>
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Sair</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-3 sm:px-4 pt-5 space-y-5">
+      <main className="max-w-3xl mx-auto px-3.5 sm:px-4 pt-4 sm:pt-5 space-y-4">
+        {/* Card de Cadastro Inicial (separado do card da loja) */}
         {!loadingStore && !remoteStore && !syncedStore && (
           <form
             onSubmit={handleCreateQuickStore}
-            className="bg-white rounded-[20px] p-5 border border-orange-200 shadow-xs space-y-3"
+            className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3.5"
           >
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-[#EA580C]/10 text-[#EA580C] flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#D71920]/10 text-[#D71920] flex items-center justify-center shrink-0">
                 <Store className="w-5 h-5" />
               </div>
-              <div>
-                <h2 className="text-sm font-extrabold text-gray-900">
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-extrabold text-[#1F1713]">
                   Finalize o cadastro da sua loja
                 </h2>
-                <p className="text-xs text-gray-500">
-                  Vincule o nome e WhatsApp do restaurante à sua conta ({user.email}).
+                <p className="text-xs text-[#6E5C52] truncate">
+                  Vincule o restaurante e WhatsApp à conta ({user.email}).
                 </p>
               </div>
             </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <input
                 type="text"
@@ -784,7 +686,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                 value={setupNome}
                 onChange={(e) => setSetupNome(e.target.value)}
                 placeholder="Nome do Restaurante"
-                className="px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                className="px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
               />
               <input
                 type="tel"
@@ -793,168 +695,176 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                 value={setupWhatsapp}
                 onChange={(e) => setSetupWhatsapp(e.target.value)}
                 placeholder="WhatsApp com DDD"
-                className="px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                className="px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
               />
               <button
                 type="submit"
                 disabled={savingSetup}
-                className="min-h-[42px] px-4 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-extrabold transition disabled:opacity-60"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] active:scale-[0.98] text-white text-xs sm:text-sm font-extrabold transition disabled:opacity-60"
               >
-                {savingSetup ? 'Salvando...' : 'Ativar Minha Loja'}
+                {savingSetup ? 'Ativando...' : 'Ativar Minha Loja'}
               </button>
             </div>
           </form>
         )}
 
-        {/* Card Principal da Loja */}
-        <div className="bg-white rounded-[20px] p-4 sm:p-5 border border-gray-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <StoreAvatarBadge store={currentRestaurantObj} size="lg" animated />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-base sm:text-lg font-extrabold text-gray-950 truncate">
-                  {storeName}
-                </h1>
-                <span className="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 text-[11px] font-bold">
-                  {remoteStoreExtended?.cidade || syncedStore?.city || 'Balsas - MA'}
-                </span>
+        {/* Card Resumo da Loja Ativa */}
+        <section className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <StoreAvatarBadge store={currentRestaurantObj} size="lg" animated />
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-base sm:text-lg font-extrabold text-[#1F1713] truncate">
+                    {storeName}
+                  </h1>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[11px] font-bold whitespace-nowrap">
+                    {storeCity}
+                  </span>
+                </div>
+                <p className="text-xs text-[#6E5C52] tabular-nums">
+                  WhatsApp: {storeWhatsapp}
+                </p>
+                <p className="text-xs text-[#6E5C52] tabular-nums">
+                  Faturamento:{' '}
+                  <strong className="text-[#1F1713] font-extrabold">
+                    {formatBRL(totalRevenue)}
+                  </strong>
+                </p>
               </div>
-              <p className="text-xs text-gray-500 mt-0.5 tabular-nums">
-                WhatsApp: {storeWhatsapp} · Faturamento:{' '}
-                <strong className="text-gray-900">{formatBRL(totalRevenue)}</strong>
-              </p>
             </div>
+
+            <button
+              type="button"
+              disabled={togglingOpen}
+              onClick={() => void handleToggleStoreOpen()}
+              className={`w-full sm:w-auto min-h-[46px] px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold tracking-wide transition active:scale-[0.98] shrink-0 disabled:opacity-70 inline-flex items-center justify-center gap-2 ${
+                storeIsOpen
+                  ? 'bg-[#D71920] hover:bg-[#B8141A] text-white shadow-xs'
+                  : 'bg-[#FFF0F0] hover:bg-[#FFE3E3] text-[#D71920] border-2 border-[#D71920]'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  storeIsOpen ? 'bg-white animate-pulse' : 'bg-[#D71920]'
+                }`}
+              />
+              <span>{storeIsOpen ? 'LOJA ABERTA' : 'LOJA FECHADA'}</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            disabled={togglingOpen}
-            onClick={() => void handleToggleStoreOpen()}
-            className={`min-h-[46px] px-5 py-2.5 rounded-2xl text-white text-xs font-extrabold tracking-wide transition shrink-0 disabled:opacity-70 ${
-              storeIsOpen
-                ? 'bg-emerald-600 hover:bg-emerald-700'
-                : 'bg-gray-700 hover:bg-gray-800'
-            }`}
-          >
-            {storeIsOpen ? 'LOJA ABERTA' : 'LOJA FECHADA'}
-          </button>
-        </div>
+          <OwnerStoreIdentityEditor
+            storeId={user.uid}
+            storeName={storeName}
+            category={currentRestaurantObj.category}
+            icon={getStoreAvatarTheme(currentRestaurantObj).icon}
+            logoUrl={currentRestaurantObj.logoUrl}
+            embedded
+            onSave={handleUpdateStoreIdentity}
+            onToast={notify}
+          />
+        </section>
 
-        <OwnerStoreIdentityEditor
-          storeId={user.uid}
-          storeName={storeName}
-          category={currentRestaurantObj.category}
-          icon={getStoreAvatarTheme(currentRestaurantObj).icon}
-          logoUrl={currentRestaurantObj.logoUrl}
-          onSave={handleUpdateStoreIdentity}
-          onToast={notify}
-        />
-
-        {/* 5 Abas da Loja */}
-        <div className="flex gap-2 overflow-x-auto no-scrollbar">
+        {/* 3 Abas Horizontais Sem Cortes */}
+        <nav
+          aria-label="Navegação do Painel do Lojista"
+          className="grid grid-cols-3 gap-2"
+        >
           <button
             type="button"
             onClick={() => setStoreSubTab('orders')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
+            className={`min-h-[44px] px-2 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
               storeSubTab === 'orders'
-                ? 'font-extrabold bg-[#D92027] text-white'
-                : 'font-bold bg-white border border-gray-200 text-gray-700'
+                ? 'bg-[#D71920] text-white shadow-xs'
+                : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
             }`}
           >
-            🛵 Pedidos ao Vivo ({mergedOrders.length})
+            <span>Pedidos</span>
+            {mergedOrders.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                  storeSubTab === 'orders'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#FFF7EC] text-[#D71920]'
+                }`}
+              >
+                {mergedOrders.length}
+              </span>
+            )}
           </button>
+
           <button
             type="button"
             onClick={() => setStoreSubTab('menu')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
+            className={`min-h-[44px] px-2 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
               storeSubTab === 'menu'
-                ? 'font-extrabold bg-[#D92027] text-white'
-                : 'font-bold bg-white border border-gray-200 text-gray-700'
+                ? 'bg-[#D71920] text-white shadow-xs'
+                : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
             }`}
           >
-            🍔 Meu Cardápio ({menuItems.length})
+            <span>Cardápio</span>
+            {menuItems.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                  storeSubTab === 'menu'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#FFF7EC] text-[#D71920]'
+                }`}
+              >
+                {menuItems.length}
+              </span>
+            )}
           </button>
+
           <button
             type="button"
             onClick={() => setStoreSubTab('coupons')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
+            className={`min-h-[44px] px-2 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
               storeSubTab === 'coupons'
-                ? 'font-extrabold bg-[#D92027] text-white'
-                : 'font-bold bg-white border border-gray-200 text-gray-700'
+                ? 'bg-[#D71920] text-white shadow-xs'
+                : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
             }`}
           >
-            🎟️ Meus Cupons &amp; Turbo ({storeCoupons.length})
+            <span>Cupons</span>
+            {storeCoupons.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                  storeSubTab === 'coupons'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#FFF7EC] text-[#D71920]'
+                }`}
+              >
+                {storeCoupons.length}
+              </span>
+            )}
           </button>
-          <button
-            type="button"
-            onClick={() => setStoreSubTab('neighborhoods')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
-              storeSubTab === 'neighborhoods'
-                ? 'font-extrabold bg-[#D92027] text-white'
-                : 'font-bold bg-white border border-gray-200 text-gray-700'
-            }`}
-          >
-            📍 Bairros &amp; Taxas ({neighborhoodFees.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStoreSubTab('boost')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
-              storeSubTab === 'boost'
-                ? 'font-extrabold bg-[#D92027] text-white'
-                : 'font-bold bg-white border border-gray-200 text-gray-700'
-            }`}
-          >
-            <Rocket className="w-3.5 h-3.5 inline mr-1" /> Impulsionar
-          </button>
-        </div>
+        </nav>
 
-        {storeSubTab === 'boost' && (
-          <ImpulsionarTab
-            loja={{
-              id: user.uid,
-              nome: storeName,
-              cidade: remoteStoreExtended?.cidade || 'Balsas - MA',
-              email: user.email || '',
-              emDestaque: Boolean(remoteStoreExtended?.emDestaque),
-              destaqueAte: remoteStoreExtended?.destaqueAte,
-              saldoCupons: Number(remoteStoreExtended?.saldoCupons || 0),
-              bannerUrl: remoteStoreExtended?.bannerUrl,
-            }}
-            storeCoupons={storeCoupons}
-            storePromoCards={storePromoCards}
-            promoBoostConfig={promoBoostConfig}
-            onSavePromoCard={onSavePromoCard}
-            onDeletePromoCard={onDeletePromoCard}
-            onIrParaCupons={() => setStoreSubTab('coupons')}
-            onToast={notify}
-          />
-        )}
-
-        {/* ABA 1: PEDIDOS AO VIVO */}
+        {/* ABA 1: PEDIDOS DA LOJA (SOMENTE PEDIDOS REAIS) */}
         {storeSubTab === 'orders' && (
-          <section className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-base font-extrabold text-gray-900">
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-3 px-0.5">
+              <h2 className="text-base font-extrabold text-[#1F1713]">
                 Pedidos da Loja
               </h2>
-              <button
-                type="button"
-                onClick={handleSimulateOrder}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Simular Pedido</span>
-              </button>
+              <span className="text-[11px] font-bold text-[#6E5C52] tabular-nums">
+                {mergedOrders.length === 0
+                  ? 'Tempo real'
+                  : `${mergedOrders.length} ${mergedOrders.length === 1 ? 'pedido' : 'pedidos'}`}
+              </span>
             </div>
 
             {mergedOrders.length === 0 ? (
-              <div className="bg-white rounded-[20px] p-8 text-center text-xs text-gray-500 border border-gray-200/80">
-                Nenhum pedido na fila agora. Novos pedidos dos clientes aparecerão
-                aqui em tempo real.
+              <div className="bg-white rounded-3xl p-8 text-center border border-[#EADFCF] shadow-xs space-y-1.5">
+                <p className="text-sm font-extrabold text-[#1F1713]">
+                  Aguardando pedidos dos clientes
+                </p>
+                <p className="text-xs text-[#6E5C52] max-w-sm mx-auto leading-relaxed">
+                  Assim que um cliente finalizar um pedido real na sua loja pelo App Cliente, ele aparecerá aqui automaticamente.
+                </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {mergedOrders.map((o) => {
                   const cleanOrderId = o.id.replace(/^#/, '');
                   return (
@@ -983,7 +893,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           </section>
         )}
 
-        {/* ABA 2: MEU CARDÁPIO */}
+        {/* ABA 2: CARDÁPIO */}
         {storeSubTab === 'menu' && (
           <OwnerMenuSection
             storeName={storeName}
@@ -996,37 +906,38 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           />
         )}
 
-        {/* ABA 3: MEUS CUPONS & TURBO */}
+        {/* ABA 3: CUPONS */}
         {storeSubTab === 'coupons' && (
           <section className="space-y-4">
-            <div className="bg-white rounded-[20px] p-4 sm:p-5 border border-amber-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
               <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">
-                  ⚡ Entrega Expressa Saborô
-                </div>
-                <h3 className="text-sm sm:text-base font-extrabold text-gray-950">
-                  Ativar Entrega Turbo (até 20 min)
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#D71920] text-[11px] font-extrabold">
+                  ⚡ Entrega Expressa
+                </span>
+                <h3 className="text-sm sm:text-base font-extrabold text-[#1F1713]">
+                  Entrega Turbo (até 20 min)
                 </h3>
-                <p className="text-xs text-gray-500">
-                  Quando ativado, sua loja aparece no pop-up &quot;⚡ FOME 20m&quot; do App do Cliente.
+                <p className="text-xs text-[#6E5C52]">
+                  Destaca sua loja na opção rápida de entrega do App Cliente.
                 </p>
               </div>
+
               <button
                 type="button"
                 role="switch"
                 aria-checked={storeTurboDelivery}
                 aria-label="Ativar Entrega Turbo (até 20 min)"
                 onClick={() => void handleToggleTurboDelivery()}
-                className={`min-h-[44px] px-4 py-2 rounded-2xl inline-flex items-center gap-3 font-extrabold text-xs transition shrink-0 ${
+                className={`min-h-[44px] px-4 py-2 rounded-2xl inline-flex items-center justify-between sm:justify-center gap-3 font-extrabold text-xs transition shrink-0 ${
                   storeTurboDelivery
-                    ? 'bg-[#FFB52E] text-neutral-950 shadow-xs'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                    ? 'bg-[#D71920] text-white shadow-xs'
+                    : 'bg-[#FFF7EC] border border-[#EADFCF] text-[#4A3B33] hover:bg-[#F7EBDC]'
                 }`}
               >
-                <span>{storeTurboDelivery ? '⚡ Turbo Ativado' : 'Desativado'}</span>
+                <span>{storeTurboDelivery ? 'Turbo Ativado' : 'Turbo Desativado'}</span>
                 <span
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                    storeTurboDelivery ? 'bg-neutral-950/20' : 'bg-gray-300'
+                    storeTurboDelivery ? 'bg-white/25' : 'bg-[#DECBB5]'
                   }`}
                 >
                   <span
@@ -1048,18 +959,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
               onToast={notify}
             />
           </section>
-        )}
-
-        {/* ABA 4: BAIRROS & TAXAS */}
-        {storeSubTab === 'neighborhoods' && (
-          <OwnerNeighborhoodFeesSection
-            storeName={storeName}
-            storeCity={remoteStoreExtended?.cidade || syncedStore?.city || 'Balsas - MA'}
-            entries={neighborhoodFees}
-            baseDeliveryFee={syncedStore?.deliveryFee ?? 0}
-            onChangeEntries={(entries) => void handleUpdateNeighborhoodFees(entries)}
-            onToast={notify}
-          />
         )}
       </main>
     </div>

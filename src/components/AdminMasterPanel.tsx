@@ -364,40 +364,6 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         onRequestBoost={(spaceId) => onRequestStoreBoost?.(inspectedStore.id, spaceId)}
         onSavePromoCard={onSavePromoCard}
         onDeletePromoCard={onDeletePromoCard}
-        onSimulateOrder={() => {
-          const code = `#SB-${Math.floor(8510 + Math.random() * 480)}`;
-          const firstAvailable =
-            inspectedStore.menu.find((m) => m.available !== false) || inspectedStore.menu[0];
-          const orderTotal = firstAvailable ? firstAvailable.price : 34.9;
-          setStores((prev) =>
-            prev.map((s) =>
-              s.id === inspectedStore.id
-                ? {
-                    ...s,
-                    revenue: s.revenue + orderTotal,
-                    liveOrders: [
-                      {
-                        id: code,
-                        customer: 'Cliente Saborô',
-                        phone: '5599999999999',
-                        address: `Centro - ${s.city}`,
-                        items: firstAvailable ? `1x ${firstAvailable.name}` : '1x Combo Especial',
-                        total: orderTotal,
-                        payment: 'PIX (Aguardando)',
-                        status: 'aguardando_pix',
-                        horario: new Date().toLocaleTimeString('pt-BR', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        }),
-                      },
-                      ...s.liveOrders,
-                    ],
-                  }
-                : s
-            )
-          );
-          onToast(`Novo pedido ${code} recebido!`);
-        }}
         onOrderStatusChange={(orderId: string, novoStatus: AdminOrderLifecycleStatus) => {
           const normalizedId = orderId.replace(/^#/, '');
           const customerStatusMap: Record<AdminOrderLifecycleStatus, OrderStatus> = {

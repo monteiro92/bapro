@@ -30,8 +30,8 @@ export const PainelRestauranteProtegido: React.FC<
 
   if (verificando) {
     return (
-      <div className="min-h-dvh bg-[#FAF8F5] flex items-center justify-center p-6">
-        <p className="text-sm text-gray-500 animate-pulse">
+      <div className="min-h-dvh bg-[#FFF7EC] flex items-center justify-center p-6">
+        <p className="text-sm font-semibold text-[#6E5C52] animate-pulse">
           Verificando acesso...
         </p>
       </div>

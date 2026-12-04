@@ -187,16 +187,16 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
       <form
         ref={formRef}
         onSubmit={handleSubmit}
-        className={`bg-white rounded-[20px] p-4 sm:p-5 border shadow-xs space-y-3 transition ${
-          editingId ? 'border-amber-300 ring-2 ring-amber-100' : 'border-gray-200/80'
+        className={`bg-white rounded-3xl p-4 sm:p-5 border shadow-xs space-y-3 transition ${
+          editingId ? 'border-[#D71920] ring-2 ring-[#D71920]/15' : 'border-[#EADFCF]'
         }`}
       >
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm sm:text-base font-extrabold text-gray-950">
+            <h3 className="text-sm sm:text-base font-extrabold text-[#1F1713]">
               {editingId ? 'Editar Produto do Cardápio' : 'Cardápio Completo · Novo Produto'}
             </h3>
-            <p className="text-[11px] text-gray-500">
+            <p className="text-[11px] text-[#6E5C52]">
               {counts.total} itens · {counts.available} disponíveis · {counts.soldout} esgotados
             </p>
           </div>
@@ -204,7 +204,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
             <button
               type="button"
               onClick={resetForm}
-              className="px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold inline-flex items-center gap-1 transition"
+              className="px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#4A3B33] text-xs font-bold inline-flex items-center gap-1 transition"
             >
               <X className="w-3.5 h-3.5" />
               <span>Cancelar</span>
@@ -219,7 +219,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
             onChange={(e) => setName(e.target.value)}
             placeholder="Nome do produto *"
             required
-            className="sm:col-span-2 px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#D92027]"
+            className="sm:col-span-2 px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
           />
           <input
             type="number"
@@ -229,7 +229,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
             onChange={(e) => setPriceText(e.target.value)}
             placeholder="Preço R$ *"
             required
-            className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-bold tabular-nums focus:outline-none focus:border-[#D92027]"
+            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-bold text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
           />
         </div>
 
@@ -238,20 +238,20 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Descrição completa (ingredientes, tamanho, acompanhamentos...)"
-          className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm resize-none focus:outline-none focus:border-[#D92027]"
+          className="w-full px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm text-[#1F1713] resize-none focus:outline-none focus:border-[#D71920]"
         />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <div className="relative">
-              <Tag className="w-3.5 h-3.5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Tag className="w-3.5 h-3.5 text-[#8C7A70] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
                 placeholder="Etiqueta opcional (ex: Mais pedido)"
                 maxLength={28}
-                className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-gray-200 text-xs font-semibold focus:outline-none focus:border-[#D92027]"
+                className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-xs font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -262,8 +262,8 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                   onClick={() => setTag(tag === preset ? '' : preset)}
                   className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition ${
                     tag === preset
-                      ? 'bg-neutral-900 text-white'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      ? 'bg-[#D71920] text-white'
+                      : 'bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] hover:bg-[#F7EBDC]'
                   }`}
                 >
                   {preset}
@@ -275,16 +275,16 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
-                <ImageIcon className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <ImageIcon className="w-3.5 h-3.5 text-[#8C7A70] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
                   placeholder="Foto obrigatória * (cole URL ou escolha abaixo)"
-                  className="w-full pl-8 pr-3 py-2.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#D92027]"
+                  className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-xs text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                 />
               </div>
-              <label className="min-h-[38px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition">
+              <label className="min-h-[38px] px-3 py-2 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#1F1713] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition">
                 <Upload className="w-3.5 h-3.5" />
                 <span>{uploadingImage ? '...' : 'Foto'}</span>
                 <input
@@ -298,7 +298,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
             </div>
 
             <div className="space-y-1">
-              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wide block">
+              <span className="text-[10px] font-bold text-[#6E5C52] uppercase tracking-wide block">
                 Seleção rápida de imagem ilustrativa
               </span>
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -311,8 +311,8 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                       onClick={() => setImageUrl(selected ? '' : preset.url)}
                       className={`shrink-0 flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl border text-[10px] font-bold transition ${
                         selected
-                          ? 'border-[#D92027] bg-red-50 text-[#D92027] ring-1 ring-[#D92027]/30'
-                          : 'border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100'
+                          ? 'border-[#D71920] bg-[#FFF0F0] text-[#D71920] ring-1 ring-[#D71920]/30'
+                          : 'border-[#EADFCF] bg-[#FFFDF9] text-[#4A3B33] hover:bg-[#FFF7EC]'
                       }`}
                     >
                       <img
@@ -328,12 +328,12 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
             </div>
 
             {imageUrl && (
-              <div className="flex items-center gap-2 bg-gray-50 p-1.5 rounded-xl border border-gray-100">
+              <div className="flex items-center gap-2 bg-[#FFF7EC] p-1.5 rounded-xl border border-[#EADFCF]">
                 <img
                   src={imageUrl}
                   alt="Prévia do produto"
                   referrerPolicy="no-referrer"
-                  className="w-10 h-10 rounded-lg object-cover border border-gray-200 shrink-0"
+                  className="w-10 h-10 rounded-lg object-cover border border-[#EADFCF] shrink-0"
                 />
                 <span className="text-[11px] font-bold text-emerald-700 truncate flex-1">
                   Foto vinculada ao produto
@@ -341,7 +341,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => setImageUrl('')}
-                  className="px-2 py-1 rounded-lg text-[11px] font-bold text-red-600 hover:bg-red-50"
+                  className="px-2 py-1 rounded-lg text-[11px] font-bold text-[#D71920] hover:bg-[#FFF0F0]"
                 >
                   Remover
                 </button>
@@ -353,7 +353,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
         <button
           type="submit"
           disabled={uploadingImage}
-          className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl bg-[#D92027] hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+          className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition disabled:opacity-50"
         >
           {editingId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
           <span>{editingId ? 'Salvar Alterações' : 'Adicionar ao Cardápio'}</span>
@@ -362,15 +362,15 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
 
       <div className="space-y-2.5">
         {items.length > 0 && (
-          <div className="bg-white rounded-2xl p-3 border border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="bg-white rounded-2xl p-3 border border-[#EADFCF] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-[#8C7A70] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar item no cardápio..."
-                className="w-full pl-8 pr-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-xs focus:outline-none focus:border-[#D92027]"
+                className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-xs text-[#1F1713] focus:outline-none focus:border-[#D71920]"
               />
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -387,8 +387,8 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                   onClick={() => setStatusFilter(tab.id)}
                   className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold transition ${
                     statusFilter === tab.id
-                      ? 'bg-neutral-900 text-white'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      ? 'bg-[#D71920] text-white'
+                      : 'bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] hover:bg-[#F7EBDC]'
                   }`}
                 >
                   {tab.label}
@@ -399,7 +399,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
         )}
 
         {filteredItems.length === 0 ? (
-          <div className="bg-white rounded-[20px] p-8 text-center text-xs text-gray-500 border border-gray-200/80">
+          <div className="bg-white rounded-3xl p-8 text-center text-xs text-[#6E5C52] border border-[#EADFCF]">
             {items.length === 0
               ? 'Seu cardápio ainda está vazio. Adicione o primeiro item acima.'
               : 'Nenhum item encontrado com esse filtro.'}
@@ -413,8 +413,8 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
             return (
               <div
                 key={item.id}
-                className={`bg-white rounded-2xl p-3.5 border shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
-                  isEditingThis ? 'border-amber-300 bg-amber-50/30' : 'border-gray-200/80'
+                className={`bg-white rounded-3xl p-3.5 border shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
+                  isEditingThis ? 'border-[#D71920] bg-[#FFF0F0]/30' : 'border-[#EADFCF]'
                 }`}
               >
                 <div className="flex items-start gap-3 min-w-0">
@@ -632,17 +632,17 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
       <form
         ref={formRef}
         onSubmit={handleSubmit}
-        className={`bg-white rounded-[20px] p-4 sm:p-5 border shadow-xs space-y-3 transition ${
-          editingId ? 'border-amber-300 ring-2 ring-amber-100' : 'border-gray-200/80'
+        className={`bg-white rounded-3xl p-4 sm:p-5 border shadow-xs space-y-3 transition ${
+          editingId ? 'border-[#D71920] ring-2 ring-[#D71920]/15' : 'border-[#EADFCF]'
         }`}
       >
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm sm:text-base font-extrabold text-gray-950 inline-flex items-center gap-1.5">
-              <Ticket className="w-4 h-4 text-[#D92027]" />
+            <h3 className="text-sm sm:text-base font-extrabold text-[#1F1713] inline-flex items-center gap-1.5">
+              <Ticket className="w-4 h-4 text-[#D71920]" />
               <span>{editingId ? 'Editar Cupom da Loja' : 'Criar Cupom Exclusivo da Loja'}</span>
             </h3>
-            <p className="text-[11px] text-gray-500">
+            <p className="text-[11px] text-[#6E5C52]">
               {coupons.length} cupons cadastrados para {storeName}
             </p>
           </div>
@@ -650,7 +650,7 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             <button
               type="button"
               onClick={resetForm}
-              className="px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold inline-flex items-center gap-1 transition"
+              className="px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#4A3B33] text-xs font-bold inline-flex items-center gap-1 transition"
             >
               <X className="w-3.5 h-3.5" />
               <span>Cancelar</span>
@@ -666,17 +666,17 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             placeholder="Código (ex: LOJA20) *"
             maxLength={20}
             required
-            className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-extrabold uppercase focus:outline-none focus:border-[#D92027]"
+            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-extrabold uppercase text-[#1F1713] focus:outline-none focus:border-[#D71920]"
           />
 
-          <div className="flex rounded-xl border border-gray-200 overflow-hidden bg-gray-50">
+          <div className="flex rounded-xl border border-[#EADFCF] overflow-hidden bg-[#FFF7EC]">
             <button
               type="button"
               onClick={() => setDiscountType('percent')}
               className={`flex-1 py-2 text-xs font-extrabold transition ${
                 discountType === 'percent'
-                  ? 'bg-neutral-900 text-white'
-                  : 'text-gray-600 hover:text-gray-900'
+                  ? 'bg-[#D71920] text-white'
+                  : 'text-[#5C493F] hover:text-[#1F1713]'
               }`}
             >
               % OFF
@@ -686,8 +686,8 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
               onClick={() => setDiscountType('fixed')}
               className={`flex-1 py-2 text-xs font-extrabold transition ${
                 discountType === 'fixed'
-                  ? 'bg-neutral-900 text-white'
-                  : 'text-gray-600 hover:text-gray-900'
+                  ? 'bg-[#D71920] text-white'
+                  : 'text-[#5C493F] hover:text-[#1F1713]'
               }`}
             >
               R$ OFF
@@ -703,7 +703,7 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             onChange={(e) => setValueText(e.target.value)}
             placeholder={discountType === 'percent' ? 'Valor % (ex: 20) *' : 'Valor R$ (ex: 10) *'}
             required
-            className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-bold tabular-nums focus:outline-none focus:border-[#D92027]"
+            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-bold text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
           />
 
           <input
@@ -713,7 +713,7 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             value={minOrderText}
             onChange={(e) => setMinOrderText(e.target.value)}
             placeholder="Pedido mín. R$ (opcional)"
-            className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm tabular-nums focus:outline-none focus:border-[#D92027]"
+            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
           />
         </div>
 
@@ -724,11 +724,11 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             onChange={(e) => setConditionText(e.target.value)}
             placeholder={`Regra/descrição curta (padrão: exclusivo ${storeName})`}
             maxLength={60}
-            className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:border-[#D92027]"
+            className="flex-1 px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-xs font-medium text-[#1F1713] focus:outline-none focus:border-[#D71920]"
           />
           <button
             type="submit"
-            className="min-h-[42px] px-5 py-2.5 rounded-xl bg-[#D92027] hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 transition"
+            className="min-h-[42px] px-5 py-2.5 rounded-xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 transition"
           >
             {editingId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             <span>{editingId ? 'Salvar Cupom' : 'Criar Cupom da Loja'}</span>
@@ -737,7 +737,7 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
       </form>
 
       {coupons.length === 0 ? (
-        <div className="bg-white rounded-[20px] p-8 text-center text-xs text-gray-500 border border-gray-200/80">
+        <div className="bg-white rounded-3xl p-8 text-center text-xs text-[#6E5C52] border border-[#EADFCF]">
           Nenhum cupom exclusivo cadastrado para {storeName}.
         </div>
       ) : (
@@ -750,16 +750,16 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             return (
               <div
                 key={c.id}
-                className={`bg-white rounded-[20px] p-4 border shadow-xs flex flex-col justify-between gap-3 transition ${
-                  isEditingThis ? 'border-amber-300 bg-amber-50/30' : 'border-gray-200/80'
+                className={`bg-white rounded-3xl p-4 border shadow-xs flex flex-col justify-between gap-3 transition ${
+                  isEditingThis ? 'border-[#D71920] bg-[#FFF0F0]/30' : 'border-[#EADFCF]'
                 }`}
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 text-xs font-extrabold">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#FFF7EC] border border-[#EADFCF] text-[#1F1713] text-xs font-extrabold">
                       {c.code}
                     </span>
-                    <span className="text-xs font-extrabold text-[#D92027] tabular-nums">
+                    <span className="text-xs font-extrabold text-[#D71920] tabular-nums">
                       {c.discountLabel} {c.discountSuffix}
                     </span>
                   </div>

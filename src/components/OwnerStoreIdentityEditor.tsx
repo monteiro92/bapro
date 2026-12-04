@@ -21,6 +21,7 @@ interface OwnerStoreIdentityEditorProps {
   category: Exclude<CategoryKey, 'Todos'>;
   icon: string;
   logoUrl?: string;
+  embedded?: boolean;
   onSave: (patch: {
     category: Exclude<CategoryKey, 'Todos'>;
     icon: string;
@@ -35,6 +36,7 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
   category,
   icon,
   logoUrl,
+  embedded = false,
   onSave,
   onToast,
 }) => {
@@ -115,31 +117,46 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
   };
 
   return (
-    <div className="bg-white rounded-[20px] border border-gray-200/80 shadow-xs overflow-hidden">
+    <div
+      className={
+        embedded
+          ? 'pt-3.5 border-t border-[#EADFCF]'
+          : 'bg-white rounded-3xl border border-[#EADFCF] shadow-xs overflow-hidden'
+      }
+    >
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-gray-50 transition"
+        className={`w-full flex items-center justify-between gap-3 text-left transition ${
+          embedded
+            ? 'py-1 rounded-2xl hover:bg-[#FFF7EC]/70 px-1.5 -mx-1.5'
+            : 'px-4 py-3.5 hover:bg-[#FFF7EC]/60'
+        }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <Palette className="w-4 h-4 text-[#D92027] shrink-0" />
+          <div className="w-8 h-8 rounded-xl bg-[#D71920]/10 text-[#D71920] flex items-center justify-center shrink-0">
+            <Palette className="w-4 h-4" />
+          </div>
           <div className="min-w-0">
-            <p className="text-xs font-extrabold text-gray-900">
-              Ícone, Categoria &amp; Logótipo Oficial
+            <p className="text-xs font-extrabold text-[#1F1713]">
+              Ícone, categoria e logo
             </p>
-            <p className="text-[11px] text-gray-500 truncate">
-              Personalize como {storeName} aparece no cabeçalho do App Cliente
+            <p className="text-[11px] text-[#6E5C52] truncate">
+              Personalize como {storeName} aparece no App Cliente
             </p>
           </div>
         </div>
-        <span className="px-2.5 py-1 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-extrabold shrink-0">
+        <span className="px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] text-[#D71920] text-[11px] font-extrabold shrink-0">
           {isOpen ? 'Fechar' : 'Personalizar'}
         </span>
       </button>
 
       {isOpen && (
-        <form onSubmit={handleSubmit} className="px-4 pb-4 pt-2 border-t border-gray-100 space-y-3.5">
-          <div className="flex items-center gap-3 p-3 rounded-2xl bg-gray-50 border border-gray-100">
+        <form
+          onSubmit={handleSubmit}
+          className={`${embedded ? 'pt-3.5 mt-3' : 'px-4 pb-4 pt-3'} border-t border-[#EADFCF] space-y-3.5`}
+        >
+          <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#FFF7EC] border border-[#EADFCF]">
             <StoreAvatarBadge
               store={{
                 id: storeId,
@@ -152,15 +169,15 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
               animated
             />
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-extrabold text-gray-900 truncate">{storeName}</p>
-              <p className="text-[11px] text-gray-500">
-                Prévia do cabeçalho no App Cliente ({draftCategory})
+              <p className="text-xs font-extrabold text-[#1F1713] truncate">{storeName}</p>
+              <p className="text-[11px] text-[#6E5C52]">
+                Prévia no App Cliente ({draftCategory})
               </p>
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <span className="block text-[11px] font-bold text-gray-600">Categoria da Loja</span>
+            <span className="block text-[11px] font-bold text-[#6E5C52]">Categoria da Loja</span>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {CATEGORIES.map((cat) => (
                 <button
@@ -169,8 +186,8 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
                   onClick={() => handleCategoryPick(cat)}
                   className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition ${
                     draftCategory === cat
-                      ? 'bg-[#D92027] text-white border-[#D92027]'
-                      : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                      ? 'bg-[#D71920] text-white border-[#D71920]'
+                      : 'bg-white text-[#4A3B33] border-[#EADFCF] hover:bg-[#FFF7EC]'
                   }`}
                 >
                   {cat}
@@ -180,7 +197,7 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
           </div>
 
           <div className="space-y-1.5">
-            <span className="block text-[11px] font-bold text-gray-600">Ícone Temático</span>
+            <span className="block text-[11px] font-bold text-[#6E5C52]">Ícone Temático</span>
             <div className="flex flex-wrap gap-1.5">
               {STORE_ICON_OPTIONS.map((opt) => {
                 const selected = draftIcon === opt.icon && !draftLogoUrl.trim();
@@ -194,8 +211,8 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
                     }}
                     className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition ${
                       selected
-                        ? 'border-[#D92027] bg-red-50 text-[#D92027] ring-1 ring-[#D92027]/30'
-                        : 'border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100'
+                        ? 'border-[#D71920] bg-[#FFF0F0] text-[#D71920] ring-1 ring-[#D71920]/30'
+                        : 'border-[#EADFCF] bg-[#FFFDF9] text-[#4A3B33] hover:bg-[#FFF7EC]'
                     }`}
                   >
                     <span>{opt.icon}</span>
@@ -207,21 +224,21 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
           </div>
 
           <div className="space-y-1.5">
-            <span className="block text-[11px] font-bold text-gray-600">
+            <span className="block text-[11px] font-bold text-[#6E5C52]">
               URL do Logótipo Oficial (opcional — substitui o ícone)
             </span>
             <div className="flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
-                <ImageIcon className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <ImageIcon className="w-3.5 h-3.5 text-[#8C7A70] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={draftLogoUrl}
                   onChange={(e) => setDraftLogoUrl(e.target.value)}
-                  placeholder="https://... (deixe vazio para usar o ícone acima)"
-                  className="w-full pl-8 pr-3 py-2.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#D92027]"
+                  placeholder="https://... (deixe vazio para usar o ícone)"
+                  className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-xs text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                 />
               </div>
-              <label className="min-h-[38px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition">
+              <label className="min-h-[38px] px-3 py-2 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#1F1713] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition">
                 <Upload className="w-3.5 h-3.5" />
                 <span>{uploading ? '...' : 'Enviar'}</span>
                 <input
@@ -237,7 +254,7 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
                   type="button"
                   onClick={() => setDraftLogoUrl('')}
                   aria-label="Remover logótipo"
-                  className="min-h-[38px] px-2.5 rounded-xl bg-red-50 text-[#D92027] hover:bg-red-100 transition"
+                  className="min-h-[38px] px-2.5 rounded-xl bg-[#FFF0F0] border border-[#F3C8CA] text-[#D71920] hover:bg-[#FFE3E3] transition"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -249,14 +266,14 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
             <button
               type="button"
               onClick={() => setIsOpen(false)}
-              className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-extrabold transition"
+              className="px-4 py-2 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#4A3B33] text-xs font-extrabold transition"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={uploading || saving}
-              className="px-4 py-2 rounded-xl bg-[#D92027] hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition disabled:opacity-50"
+              className="px-4 py-2 rounded-xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition disabled:opacity-50"
             >
               <Check className="w-3.5 h-3.5" />
               <span>{saving ? 'Salvando...' : 'Salvar Aparência'}</span>

@@ -115,43 +115,43 @@ export const AdminOrderCard: React.FC<AdminOrderCardProps> = ({
   const badgeAtual = badges[normalizedStatus];
 
   return (
-    <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 space-y-3">
+    <div className="bg-white rounded-3xl p-4 shadow-xs border border-[#EADFCF] space-y-3">
       {/* Cabeçalho do Card */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="font-bold text-gray-900 text-base truncate">
+          <h3 className="font-extrabold text-[#1F1713] text-base truncate">
             {pedido.clienteNome}
           </h3>
-          <p className="text-xs text-gray-500 tabular-nums">
+          <p className="text-xs text-[#6E5C52] tabular-nums">
             Pedido #{cleanCodigo} • {pedido.horario || 'Agora mesmo'}
           </p>
         </div>
         <span
-          className={`text-xs font-semibold px-3 py-1 rounded-full shrink-0 ${badgeAtual.cor}`}
+          className={`text-[11px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${badgeAtual.cor}`}
         >
           {badgeAtual.texto}
         </span>
       </div>
 
       {/* Resumo dos Itens e Pagamento */}
-      <div className="bg-gray-50 rounded-xl p-3 text-sm space-y-1 text-gray-700">
+      <div className="bg-[#FFF7EC] border border-[#EADFCF] rounded-2xl p-3 text-sm space-y-1 text-[#3B2E28]">
         <p>
-          <span className="text-gray-500">Item:</span>{' '}
+          <span className="text-[#6E5C52]">Item:</span>{' '}
           <strong>{pedido.resumoItens}</strong>
         </p>
         <p className="flex items-center justify-between gap-2 flex-wrap">
           <span>
-            <span className="text-gray-500">Forma:</span>{' '}
-            <strong className="text-[#D94E1F]">{pedido.formaPagamento}</strong>
+            <span className="text-[#6E5C52]">Forma:</span>{' '}
+            <strong className="text-[#D71920]">{pedido.formaPagamento}</strong>
           </span>
           {typeof pedido.total === 'number' && (
-            <strong className="text-gray-900 tabular-nums">
+            <strong className="text-[#1F1713] tabular-nums">
               {formatBRL(pedido.total)}
             </strong>
           )}
         </p>
         {pedido.endereco && (
-          <p className="text-xs text-gray-500 pt-1">📍 {pedido.endereco}</p>
+          <p className="text-xs text-[#6E5C52] pt-1">📍 {pedido.endereco}</p>
         )}
       </div>
 
@@ -163,7 +163,7 @@ export const AdminOrderCard: React.FC<AdminOrderCardProps> = ({
               type="button"
               disabled={loading}
               onClick={() => void atualizarStatus('pix_recebido')}
-              className="flex-1 bg-[#D92027] hover:bg-red-700 text-white font-extrabold py-2.5 px-3.5 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[42px] disabled:opacity-60"
+              className="flex-1 bg-[#D71920] hover:bg-[#B8141A] text-white font-extrabold py-2.5 px-3.5 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[42px] disabled:opacity-60"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>Aceitar</span>

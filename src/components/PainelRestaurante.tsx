@@ -894,16 +894,30 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           <button
             type="button"
             onClick={() => setStoreSubTab('coupons')}
-            className={`min-h-[44px] px-1.5 sm:px-2 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
+            className={`min-h-[44px] px-1 sm:px-2 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-[3px] sm:gap-1.5 whitespace-nowrap transition ${
               storeSubTab === 'coupons'
                 ? 'bg-[#D71920] text-white shadow-xs'
                 : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
             }`}
           >
+            <span
+              className={`inline-flex items-center justify-center shrink-0 ${
+                storeSubTab === 'coupons'
+                  ? 'w-4 h-4'
+                  : 'w-4 h-4 sm:w-5 sm:h-5 rounded-md bg-[#D71920]'
+              }`}
+            >
+              <img
+                src="/assets/aistudio/lucros_4415bfec.png"
+                alt=""
+                aria-hidden="true"
+                className="w-3 h-3 sm:w-3.5 sm:h-3.5 object-contain brightness-0 invert"
+              />
+            </span>
             <span>Cupons</span>
             {storeCoupons.length > 0 && (
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                className={`px-1 sm:px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold tabular-nums ${
                   storeSubTab === 'coupons'
                     ? 'bg-white/20 text-white'
                     : 'bg-[#FFF7EC] text-[#D71920]'

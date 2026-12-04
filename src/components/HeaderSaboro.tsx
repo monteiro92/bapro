@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bell, ChevronDown, MapPin } from 'lucide-react';
 
 type HeaderSaboroProps = {
   bairroSelecionado?: string | null;
   notificacoesNaoLidas: number;
   avatarInicial?: string;
+  avatarPhotoUrl?: string | null;
   onAbrirSeletorBairro: () => void;
   onAbrirNotificacoes: () => void;
   onAbrirPainelAdmin: () => void;
@@ -14,12 +15,20 @@ export function HeaderSaboro({
   bairroSelecionado,
   notificacoesNaoLidas,
   avatarInicial = 'K',
+  avatarPhotoUrl = null,
   onAbrirSeletorBairro,
   onAbrirNotificacoes,
   onAbrirPainelAdmin,
 }: HeaderSaboroProps) {
+  const [photoError, setPhotoError] = useState(false);
+
+  useEffect(() => {
+    setPhotoError(false);
+  }, [avatarPhotoUrl]);
+
   const textoBairro = bairroSelecionado?.trim() || 'Selecionar bairro';
   const inicialLimpa = (avatarInicial?.trim()[0] || 'K').toUpperCase();
+  const mostrarFoto = Boolean(avatarPhotoUrl && !photoError);
 
   return (
     <header className="sticky top-0 z-40 w-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 backdrop-blur-md border-b border-gray-100 dark:border-[var(--saboro-border)] pt-[calc(env(safe-area-inset-top,0px)+var(--saboro-ios-top-pad,0px))] before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:-top-24 before:h-24 before:bg-white dark:before:bg-[var(--saboro-surface)]">
@@ -67,7 +76,7 @@ export function HeaderSaboro({
           </div>
         </div>
 
-        {/* Direita: Notificações + Avatar 'K' */}
+        {/* Direita: Notificações + Avatar / Foto Google */}
         <div className="justify-self-end flex items-center gap-1.5 shrink-0">
           <button
             type="button"
@@ -89,12 +98,26 @@ export function HeaderSaboro({
 
           <button
             type="button"
-            aria-label="Abrir meu perfil"
-            title="Meu Perfil"
+            aria-label="Conta Google e foto de perfil"
+            title="Conta Google e foto"
             onClick={onAbrirPainelAdmin}
-            className="flex w-9 h-9 items-center justify-center rounded-full bg-[#7F1D1D] hover:bg-[#6B1616] text-white text-xs font-black shadow-xs transition active:scale-95 shrink-0"
+            className={`relative flex w-9 h-9 items-center justify-center rounded-full overflow-hidden text-xs font-black shadow-xs transition active:scale-95 shrink-0 ${
+              mostrarFoto
+                ? 'bg-[var(--saboro-surface-alt)] ring-2 ring-[#7F1D1D]/20'
+                : 'bg-[#7F1D1D] hover:bg-[#6B1616] text-white'
+            }`}
           >
-            {inicialLimpa}
+            {mostrarFoto ? (
+              <img
+                src={avatarPhotoUrl || ''}
+                alt="Foto do perfil"
+                referrerPolicy="no-referrer"
+                onError={() => setPhotoError(true)}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              inicialLimpa
+            )}
           </button>
         </div>
       </div>

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Monitor, Moon, Sun, Trash2, X } from 'lucide-react';
+import { Bell, Camera, Monitor, Moon, Sun, Trash2, X } from 'lucide-react';
 import { useCidadesAtendidas } from './hooks/useCidadesAtendidas';
 import type { User } from 'firebase/auth';
+import { AccountPhotoModal } from './components/AccountPhotoModal';
 import { AdminMasterPanel } from './components/AdminMasterPanel';
 import { CheckoutOverlay } from './components/CheckoutOverlay';
 import { CouponsPopupModal } from './components/CouponsPopupModal';
@@ -113,6 +114,7 @@ const STORAGE_KEYS = {
   MASTER_PIX: 'saboro_master_pix_v1',
   MASTER_WA: 'saboro_master_wa_v1',
   NOTIFICATIONS: 'saboro_notifications_v1',
+  CUSTOMER_PHOTO: 'saboro_customer_photo_v1',
 };
 
 function extractTrackedOrderIdFromUrl(): string | null {
@@ -578,8 +580,31 @@ export default function App() {
   const [couponBtnBouncing, setCouponBtnBouncing] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [customerAvatarId, setCustomerAvatarId] = useState('chef-laranja');
+  const [customerPhotoUrl, setCustomerPhotoUrl] = useState<string | null>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.CUSTOMER_PHOTO);
+      return saved && saved.trim() ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isAccountPhotoModalOpen, setIsAccountPhotoModalOpen] = useState(false);
   const [isPartnerAuthOpen, setIsPartnerAuthOpen] = useState<boolean>(false);
   const [isPartnerStoreOwner, setIsPartnerStoreOwner] = useState(false);
+
+  const activeUserPhotoUrl = customerPhotoUrl || authUser?.photoURL || null;
+
+  useEffect(() => {
+    try {
+      if (customerPhotoUrl) {
+        localStorage.setItem(STORAGE_KEYS.CUSTOMER_PHOTO, customerPhotoUrl);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.CUSTOMER_PHOTO);
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [customerPhotoUrl]);
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -2225,9 +2250,10 @@ export default function App() {
             authUser?.email?.trim()?.[0] ||
             'K'
           }
+          avatarPhotoUrl={activeUserPhotoUrl}
           onAbrirSeletorBairro={() => setIsNeighborhoodModalOpen(true)}
           onAbrirNotificacoes={() => setIsNotificationsOpen(true)}
-          onAbrirPainelAdmin={() => setActiveTab('perfil')}
+          onAbrirPainelAdmin={() => setIsAccountPhotoModalOpen(true)}
         />
       )}
 
@@ -2736,7 +2762,26 @@ export default function App() {
         {activeTab === 'perfil' && (
           <div className="px-4 pt-4">
             <div className="bg-[var(--saboro-surface)] rounded-3xl p-5 shadow-sm border border-[var(--saboro-border)] flex items-center gap-4">
-              <AvatarBadge avatarId={customerAvatarId} size="lg" />
+              <button
+                type="button"
+                onClick={() => setIsAccountPhotoModalOpen(true)}
+                aria-label="Alterar foto de perfil ou conta Google"
+                className="relative shrink-0 group cursor-pointer"
+              >
+                {activeUserPhotoUrl ? (
+                  <img
+                    src={activeUserPhotoUrl}
+                    alt={authUser?.displayName || 'Foto do perfil'}
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-16 rounded-full object-cover border-2 border-[var(--saboro-surface)] shadow-sm"
+                  />
+                ) : (
+                  <AvatarBadge avatarId={customerAvatarId} size="lg" />
+                )}
+                <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#D92027] text-white border-2 border-[var(--saboro-surface)] shadow-xs flex items-center justify-center group-hover:scale-105 transition">
+                  <Camera className="w-3 h-3" />
+                </span>
+              </button>
               <div className="min-w-0">
                 <h1 className="text-lg font-extrabold text-[var(--saboro-text)] truncate">
                   {authUser?.displayName || authUser?.email?.split('@')[0] || 'Cliente Saborô'}
@@ -3319,10 +3364,16 @@ export default function App() {
         stores={stores}
         coupons={coupons}
         neighborhood={currentNeighborhood}
+        neighborhoods={availableNeighborhoods}
         hasChosenNeighborhood={hasChosenNeighborhood}
         activeCoupon={activeCoupon}
         onClose={() => setIsCheckoutOpen(false)}
         onUpdateQty={handleUpdateCartQty}
+        onSelectCouponId={(couponId) => setActiveCouponId(couponId)}
+        onSelectNeighborhoodId={(neighborhoodId) => {
+          setSelectedNeighborhoodId(neighborhoodId);
+          setHasChosenNeighborhood(true);
+        }}
         onOpenNeighborhoodModal={() => setIsNeighborhoodModalOpen(true)}
         onOpenCouponsTab={() => setActiveTab('cupons')}
         onCopyText={handleCopyText}
@@ -3416,6 +3467,26 @@ export default function App() {
           setHasChosenCity(true);
           setIsCityModalOpen(false);
         }}
+      />
+
+      {/* Modal Conta Google e Foto */}
+      <AccountPhotoModal
+        isOpen={isAccountPhotoModalOpen}
+        authUser={authUser}
+        avatarInicial={
+          authUser?.displayName?.trim()?.[0] ||
+          authUser?.email?.trim()?.[0] ||
+          'K'
+        }
+        activePhotoUrl={activeUserPhotoUrl}
+        hasCustomPhoto={Boolean(customerPhotoUrl)}
+        onClose={() => setIsAccountPhotoModalOpen(false)}
+        onGoogleSignIn={handleGoogleSignIn}
+        onGoogleSignOut={handleGoogleSignOut}
+        onSaveCustomPhoto={(dataUrl) => setCustomerPhotoUrl(dataUrl)}
+        onClearCustomPhoto={() => setCustomerPhotoUrl(null)}
+        onOpenFullProfile={() => setActiveTab('perfil')}
+        onToast={showToast}
       />
 
       {/* Splash Screen Inicial */}

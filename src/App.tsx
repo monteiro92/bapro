@@ -19,7 +19,6 @@ import { VitrineEntregaGratis } from './components/VitrineEntregaGratis';
 import { ListaLojasSaboro } from './components/ListaLojasSaboro';
 import { BotaoFomeAgora } from './components/BotaoFomeAgora';
 import { CardsPromocionaisCarrossel } from './components/CardsPromocionaisCarrossel';
-import { CitySelectorModal } from './components/CitySelectorModal';
 import { EntregaTurboModal } from './components/EntregaTurboModal';
 import { HeaderSaboro } from './components/HeaderSaboro';
 import { AvatarBadge } from './components/SeletorAvatarPerfil';
@@ -54,19 +53,25 @@ import {
 } from './data/saboroData';
 import {
   createFirestoreOrder,
+  deleteAdminCouponFirestore,
   deletePromoCardFirestore,
   getPartnerStoreByUid,
   isVerifiedAdminUser,
   PartnerStoreDoc,
+  saveAdminCouponFirestore,
   savePromoBoostConfigFirestore,
+  setStoreStatusFirestore,
   signInWithGoogle,
   signOutFirebase,
+  subscribeAllCouponsForAdmin,
   subscribeAllPromoCardsForAdmin,
   subscribeAuthState,
   subscribeEntregaTurbo,
   subscribeOrdersForUser,
   subscribePromoBoostConfig,
+  subscribePublicCoupons,
   subscribePublicPromoCards,
+  subscribeStoreStatus,
   syncStoreTurboDelivery,
   upsertPromoCardFirestore,
 } from './firebase';
@@ -99,7 +104,6 @@ const STORAGE_KEYS = {
   COUPON: 'saboro_coupon_v1',
   NEIGHBORHOOD: 'saboro_neighborhood_v1',
   NEIGHBORHOOD_CHOSEN: 'saboro_neighborhood_chosen_v1',
-  CITY_CHOSEN: 'saboro_city_chosen_v1',
   STORES: 'saboro_stores_v2',
   COUPONS_LIST: 'saboro_coupons_list_v2',
   COMMISSION: 'saboro_commission_v1',
@@ -113,6 +117,7 @@ const STORAGE_KEYS = {
   MASTER_WA: 'saboro_master_wa_v1',
   NOTIFICATIONS: 'saboro_notifications_v1',
   CUSTOMER_PHOTO: 'saboro_customer_photo_v1',
+  STORE_ADS_ENABLED: 'saboro_store_ads_enabled_v1',
 };
 
 function extractTrackedOrderIdFromUrl(): string | null {
@@ -487,6 +492,27 @@ export default function App() {
     }
   });
 
+  const [storeAdsEnabled, setStoreAdsEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.STORE_ADS_ENABLED);
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleStoreAdsEnabled = () => {
+    setStoreAdsEnabled((prev) => {
+      const next = !prev;
+      showToast(
+        next
+          ? 'Aba Ads ativada no painel das lojas!'
+          : 'Aba Ads desativada no painel das lojas.'
+      );
+      return next;
+    });
+  };
+
   const [pausedCities, setPausedCities] = useState<string[]>([]);
   const cidadesAtendidas = useCidadesAtendidas();
   const activeCities = useMemo(
@@ -506,9 +532,10 @@ export default function App() {
     });
   };
 
-  const [portalFocus, setPortalFocus] = useState<PortalInitialFocus | null>(() =>
-    resolveInitialPortalFocusFromUrl()
-  );
+  const [portalFocus, setPortalFocus] = useState<PortalInitialFocus | null>(() => {
+    const initial = resolveInitialPortalFocusFromUrl();
+    return initial === 'dono' ? null : initial;
+  });
   const [isMasterUnlocked, setIsMasterUnlocked] = useState<boolean>(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
     try {
@@ -533,20 +560,6 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(
     () => !extractTrackedOrderIdFromUrl() && !resolveInitialPortalFocusFromUrl()
   );
-  const [hasChosenCity, setHasChosenCity] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.CITY_CHOSEN) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [isCityModalOpen, setIsCityModalOpen] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.CITY_CHOSEN) !== '1';
-    } catch {
-      return true;
-    }
-  });
   const [isCouponsPopupOpen, setIsCouponsPopupOpen] = useState(false);
   const [isNeighborhoodModalOpen, setIsNeighborhoodModalOpen] = useState(false);
   const [neighborhoodCityFilter, setNeighborhoodCityFilter] = useState<'Balsas - MA' | 'Riachão - MA'>('Balsas - MA');
@@ -566,7 +579,9 @@ export default function App() {
     }
   });
   const [isAccountPhotoModalOpen, setIsAccountPhotoModalOpen] = useState(false);
-  const [isPartnerAuthOpen, setIsPartnerAuthOpen] = useState<boolean>(false);
+  const [isPartnerAuthOpen, setIsPartnerAuthOpen] = useState<boolean>(
+    () => resolveInitialPortalFocusFromUrl() === 'dono'
+  );
   const [isPartnerStoreOwner, setIsPartnerStoreOwner] = useState(false);
 
   const activeUserPhotoUrl = customerPhotoUrl || authUser?.photoURL || null;
@@ -603,6 +618,8 @@ export default function App() {
       const nextCategory = storeData.categoria;
       const nextIcon = storeData.icone;
       const nextLogoUrl = storeData.logoUrl !== undefined ? (storeData.logoUrl || undefined) : undefined;
+      const isBlocked = storeData.bloqueada === true;
+      const effectiveOpen = isBlocked ? false : storeData.aberta;
       if (exists) {
         return prev.map((s) =>
           s.id === storeData.ownerId
@@ -612,7 +629,11 @@ export default function App() {
                 displayPart1,
                 displayPart2,
                 whatsappNumber: waDigits,
-                isOpen: storeData.aberta,
+                isOpen: effectiveOpen,
+                bloqueada: isBlocked,
+                ...(typeof storeData.adsTabEnabled === 'boolean'
+                  ? { adsTabEnabled: storeData.adsTabEnabled }
+                  : {}),
                 ...(nextCategory ? { category: nextCategory } : {}),
                 ...(nextIcon ? { icon: nextIcon } : {}),
                 ...(storeData.logoUrl !== undefined ? { logoUrl: nextLogoUrl } : {}),
@@ -654,7 +675,11 @@ export default function App() {
         ownerName: storeData.email.split('@')[0] || 'Parceiro',
         whatsappNumber: waDigits,
         whatsappDisplay: storeData.whatsapp,
-        isOpen: storeData.aberta,
+        isOpen: effectiveOpen,
+        bloqueada: isBlocked,
+        ...(typeof storeData.adsTabEnabled === 'boolean'
+          ? { adsTabEnabled: storeData.adsTabEnabled }
+          : {}),
         revenue: 0,
         neighborhoodFees: storeData.neighborhoodFees || [],
         liveOrders: [],
@@ -713,6 +738,76 @@ export default function App() {
       });
     });
   }, []);
+
+  useEffect(() => {
+    return subscribeStoreStatus((statusMap) => {
+      if (Object.keys(statusMap).length === 0) return;
+      setStores((prev) => {
+        let changed = false;
+        const next = prev.map((store) => {
+          const remote = statusMap[store.id];
+          if (!remote) return store;
+          const nextBlocked = remote.bloqueada === true;
+          const nextOpen = nextBlocked ? false : remote.aberta;
+          if (
+            Boolean(store.bloqueada) !== nextBlocked ||
+            store.isOpen !== nextOpen ||
+            (typeof remote.adsTabEnabled === 'boolean' &&
+              store.adsTabEnabled !== remote.adsTabEnabled)
+          ) {
+            changed = true;
+            return {
+              ...store,
+              bloqueada: nextBlocked,
+              isOpen: nextOpen,
+              ...(typeof remote.adsTabEnabled === 'boolean'
+                ? { adsTabEnabled: remote.adsTabEnabled }
+                : {}),
+            };
+          }
+          return store;
+        });
+        return changed ? next : prev;
+      });
+    });
+  }, []);
+
+  const syncedCouponIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const syncRemoteCoupons = (remoteCoupons: Coupon[]) => {
+      const incomingIds = new Set(remoteCoupons.map((c) => c.id));
+      const previouslySynced = syncedCouponIdsRef.current;
+
+      setCoupons((prev) => {
+        const byId = new Map<string, Coupon>();
+        prev.forEach((c) => {
+          if (previouslySynced.has(c.id) && !incomingIds.has(c.id)) {
+            return;
+          }
+          byId.set(c.id, c);
+        });
+        remoteCoupons.forEach((rc) => {
+          byId.set(rc.id, {
+            ...rc,
+            active: rc.active !== false,
+            isPopup: rc.restaurantId === 'all' ? true : Boolean(rc.isPopup),
+          });
+        });
+        return Array.from(byId.values());
+      });
+
+      syncedCouponIdsRef.current = incomingIds;
+    };
+
+    const unsubCoupons = isVerifiedAdminUser(authUser)
+      ? subscribeAllCouponsForAdmin(syncRemoteCoupons)
+      : subscribePublicCoupons(syncRemoteCoupons);
+
+    return () => {
+      unsubCoupons();
+    };
+  }, [authUser]);
 
   useEffect(() => {
     const syncRemotePromoCards = (remoteCards: PromoCarouselCard[]) => {
@@ -781,7 +876,20 @@ export default function App() {
     const syncRoute = () => {
       setTrackedOrderId(extractTrackedOrderIdFromUrl());
       const focus = resolveInitialPortalFocusFromUrl();
-      if (focus) {
+      if (focus === 'dono') {
+        setIsMasterUnlocked(false);
+        setPortalFocus(null);
+        setIsPartnerAuthOpen(true);
+      } else if (focus === 'master') {
+        setIsPartnerAuthOpen(false);
+        if (isVerifiedAdminUser(authUser)) {
+          setPortalFocus(null);
+          setIsMasterUnlocked(true);
+        } else {
+          setIsMasterUnlocked(false);
+          setPortalFocus('master');
+        }
+      } else if (focus) {
         setIsMasterUnlocked(false);
         setIsPartnerAuthOpen(false);
         setPortalFocus(focus);
@@ -793,11 +901,16 @@ export default function App() {
       window.removeEventListener('popstate', syncRoute);
       window.removeEventListener('hashchange', syncRoute);
     };
-  }, []);
+  }, [authUser]);
 
   useEffect(() => {
     if (!authUser || isPartnerAuthOpen) return;
-    if (!authUser.emailVerified && !isPartnerStoreOwner) return;
+    if (!authUser.emailVerified && !isPartnerStoreOwner && !isVerifiedAdminUser(authUser)) return;
+    const orderMode = isVerifiedAdminUser(authUser)
+      ? 'master'
+      : isPartnerStoreOwner
+        ? 'owner'
+        : 'customer';
     const unsubscribe = subscribeOrdersForUser(
       authUser,
       (remoteOrders) => {
@@ -873,7 +986,7 @@ export default function App() {
         return Array.from(map.values());
       });
     },
-      isPartnerStoreOwner
+      orderMode
     );
     return () => unsubscribe();
   }, [authUser, isPartnerStoreOwner, isPartnerAuthOpen]);
@@ -989,14 +1102,6 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.CITY_CHOSEN, hasChosenCity ? '1' : '0');
-    } catch {
-      // ignore
-    }
-  }, [hasChosenCity]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(stores));
     } catch {
       // ignore
@@ -1084,6 +1189,14 @@ export default function App() {
   }, [promoBoostConfig]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.STORE_ADS_ENABLED, storeAdsEnabled ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [storeAdsEnabled]);
+
+  useEffect(() => {
     const onStorageSync = (e: StorageEvent) => {
       if (!e.newValue) return;
       try {
@@ -1114,6 +1227,8 @@ export default function App() {
           setMasterWhatsapp(e.newValue);
         } else if (e.key === STORAGE_KEYS.COMMISSION) {
           setCommissionPct(Number(e.newValue) || 10);
+        } else if (e.key === STORAGE_KEYS.STORE_ADS_ENABLED) {
+          setStoreAdsEnabled(e.newValue === '1');
         }
       } catch {
         // ignore malformed storage sync
@@ -1188,6 +1303,11 @@ export default function App() {
     }
   }, [isNeighborhoodModalOpen]);
 
+  const visibleStores = useMemo(
+    () => stores.filter((s) => !s.bloqueada),
+    [stores]
+  );
+
   const activeCoupon = useMemo(
     () =>
       coupons.find((c) => {
@@ -1196,9 +1316,13 @@ export default function App() {
           const exp = Date.parse(c.expiresAt);
           if (Number.isFinite(exp) && exp <= Date.now()) return false;
         }
+        if (c.restaurantId !== 'all') {
+          const targetStore = stores.find((s) => s.id === c.restaurantId);
+          if (!targetStore || targetStore.bloqueada) return false;
+        }
         return true;
       }) || null,
-    [activeCouponId, coupons]
+    [activeCouponId, coupons, stores]
   );
 
   const activePromoCard = useMemo(
@@ -1208,8 +1332,8 @@ export default function App() {
   );
 
   const activeMenuRestaurant = useMemo(
-    () => stores.find((r) => r.id === openMenuRestaurantId) || null,
-    [stores, openMenuRestaurantId]
+    () => visibleStores.find((r) => r.id === openMenuRestaurantId) || null,
+    [visibleStores, openMenuRestaurantId]
   );
 
   const unreadNotifCount = notifications.filter((n) => n.unread).length;
@@ -1219,7 +1343,7 @@ export default function App() {
 
   const filteredHomeRestaurants = useMemo(() => {
     const q = homeSearch.trim().toLowerCase();
-    return stores.filter((r) => {
+    return visibleStores.filter((r) => {
       if (activePromoFilter === 'entrega_gratis') {
         const isFree = hasChosenNeighborhood
           ? Math.round(getEffectiveDeliveryFee(r, currentNeighborhood) * 100) === 0
@@ -1247,7 +1371,7 @@ export default function App() {
       return inStore || inMenu;
     });
   }, [
-    stores,
+    visibleStores,
     selectedCategory,
     activePromoFilter,
     hasChosenNeighborhood,
@@ -1272,7 +1396,7 @@ export default function App() {
 
     if (card.destinationType === 'loja') {
       const storeId = card.targetStoreId || card.storeId;
-      const targetStore = storeId ? stores.find((s) => s.id === storeId) : undefined;
+      const targetStore = storeId ? visibleStores.find((s) => s.id === storeId) : undefined;
       if (!targetStore || !targetStore.isOpen) {
         showToast('Esta loja está fechada ou indisponível no momento.');
         return;
@@ -1306,7 +1430,7 @@ export default function App() {
       const linkedStoreId =
         card.targetStoreId ||
         (matchedCoupon.restaurantId !== 'all' ? matchedCoupon.restaurantId : card.storeId);
-      const linkedStore = linkedStoreId ? stores.find((s) => s.id === linkedStoreId) : undefined;
+      const linkedStore = linkedStoreId ? visibleStores.find((s) => s.id === linkedStoreId) : undefined;
       if (linkedStoreId && (!linkedStore || !linkedStore.isOpen)) {
         showToast('A loja deste cupom está fechada ou indisponível no momento.');
         return;
@@ -1359,12 +1483,12 @@ export default function App() {
   };
 
   const turboStoresCount = useMemo(
-    () => stores.filter((s) => s.isOpen && isStoreBoostActive(s, 'fome_20m')).length,
-    [stores]
+    () => visibleStores.filter((s) => s.isOpen && isStoreBoostActive(s, 'fome_20m')).length,
+    [visibleStores]
   );
 
   const ofertasEntregaGratis = useMemo(() => {
-    const elegiveis = stores.filter(
+    const elegiveis = visibleStores.filter(
       (store) => store.isOpen && isStoreBoostActive(store, 'vitrine_gratis')
     );
 
@@ -1397,11 +1521,11 @@ export default function App() {
           };
         });
     });
-  }, [stores, currentNeighborhood]);
+  }, [visibleStores, currentNeighborhood]);
 
   const searchTabResults = useMemo(() => {
     const q = tabSearch.trim().toLowerCase();
-    return stores.filter((r) => {
+    return visibleStores.filter((r) => {
       if (!q) return true;
       if (q === 'grátis' || q === 'gratis') {
         return hasChosenNeighborhood
@@ -1418,7 +1542,7 @@ export default function App() {
       );
       return inStore || inMenu;
     });
-  }, [stores, tabSearch, currentNeighborhood, hasChosenNeighborhood]);
+  }, [visibleStores, tabSearch, currentNeighborhood, hasChosenNeighborhood]);
 
   const handleAddItemToCart = (
     restaurant: Restaurant,
@@ -1427,6 +1551,10 @@ export default function App() {
     quantity = 1,
     notes = ''
   ) => {
+    if (restaurant.bloqueada) {
+      showToast('Esta loja está bloqueada no momento.');
+      return;
+    }
     const safeQty = Math.max(1, Math.floor(quantity));
     const cleanNotes = notes.trim();
     setCart((prev) => {
@@ -1499,20 +1627,25 @@ export default function App() {
   };
 
   const handleAddMasterPopupCoupon = (code: string, store: string, offText: string) => {
+    if (!isVerifiedAdminUser(authUser)) {
+      showToast('Apenas o Admin Master pode publicar cupons globais.');
+      return;
+    }
     const isPercent = offText.includes('%');
     const numericMatch = offText.match(/\d+/);
     const numValue = numericMatch ? parseInt(numericMatch[0], 10) : 15;
     const discountLabel = isPercent ? `${numValue}%` : `R$ ${numValue}`;
+    const cleanCode = code.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     const newCoupon: Coupon = {
-      id: `mc-${Date.now()}`,
-      code,
+      id: `master-${Date.now()}`,
+      code: cleanCode,
       restaurantId: 'all',
       storeTitle: store,
       storeSub: 'Balsas & Riachão',
       discountLabel,
       discountSuffix: 'OFF',
       conditionLabel: 'promoção master',
-      description: `Cupom oficial ${code} publicado pelo Master Admin para ${store}.`,
+      description: `Cupom oficial ${cleanCode} publicado pelo Master Admin para ${store}.`,
       type: isPercent ? 'percent' : 'fixed',
       value: numValue,
       minOrder: 0,
@@ -1523,7 +1656,65 @@ export default function App() {
       isPopup: true,
     };
     setCoupons((prev) => [newCoupon, ...prev]);
-    showToast(`Cupom ${code} publicado no Pop-up do app!`);
+    void saveAdminCouponFirestore(newCoupon);
+    showToast(`Cupom ${cleanCode} publicado no Pop-up do app!`);
+  };
+
+  const handleCreateMasterCoupon = (input: {
+    targetStoreId: string | 'all';
+    code: string;
+    type: 'percent' | 'fixed';
+    value: number;
+    minOrder: number;
+    isPopup: boolean;
+  }) => {
+    if (!isVerifiedAdminUser(authUser)) {
+      showToast('Apenas o Admin Master pode gerenciar cupons globais.');
+      return;
+    }
+    const targetStore =
+      input.targetStoreId === 'all'
+        ? null
+        : stores.find((s) => s.id === input.targetStoreId) || null;
+    const cleanCode = input.code.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const discountLabel = input.type === 'percent' ? `${input.value}%` : `R$ ${input.value}`;
+    const isAll = input.targetStoreId === 'all' || !targetStore;
+    const couponId = isAll ? `master-${Date.now()}` : `store-${targetStore.id}`;
+    const newCoupon: Coupon = {
+      id: couponId,
+      code: cleanCode,
+      restaurantId: isAll ? 'all' : targetStore.id,
+      storeTitle: isAll ? 'Todas as Lojas' : targetStore.name,
+      storeSub: isAll
+        ? 'Balsas & Riachão'
+        : targetStore.city.split(' - ')[0] || targetStore.city,
+      discountLabel,
+      discountSuffix: 'OFF',
+      conditionLabel:
+        input.minOrder > 0
+          ? `mínimo R$ ${input.minOrder}`
+          : isAll
+            ? 'promoção master'
+            : `exclusivo ${targetStore.displayPart1}`,
+      description: isAll
+        ? `Cupom oficial ${cleanCode} publicado pelo Admin Master na plataforma.`
+        : `Cupom exclusivo ${cleanCode} gerenciado pelo Admin Master para ${targetStore.name}.`,
+      type: input.type,
+      value: input.value,
+      minOrder: Math.max(0, input.minOrder),
+      leftBg: isAll ? '#141414' : '#1F2937',
+      accentText: 'text-amber-400',
+      emoji: isAll ? '🎟️' : targetStore.icon || '🎟️',
+      active: true,
+      isPopup: isAll ? true : input.isPopup,
+    };
+    setCoupons((prev) => [newCoupon, ...prev.filter((c) => c.id !== couponId)]);
+    void saveAdminCouponFirestore(newCoupon);
+    showToast(
+      isAll
+        ? `Cupom global ${cleanCode} publicado!`
+        : `Cupom ${cleanCode} salvo para ${targetStore.name}!`
+    );
   };
 
   const handleAddStoreCoupon = (
@@ -1536,17 +1727,32 @@ export default function App() {
       minOrder?: number;
       conditionLabel?: string;
       description?: string;
-    }
+    },
+    ownerStoreUid?: string
   ) => {
+    if (ownerStoreUid && ownerStoreUid !== store.id) {
+      showToast('Você só pode criar cupons para a sua própria loja.');
+      return;
+    }
+    const existingStoreCoupons = coupons.filter(
+      (c) => c.restaurantId === store.id && c.isPopup !== true
+    );
+    if (existingStoreCoupons.length >= 1) {
+      showToast('Limite de 1 cupom por loja atingido. Edite ou exclua o cupom existente.');
+      return;
+    }
+
     const isPercent = details?.type ? details.type === 'percent' : offText.includes('%');
     const numericMatch = offText.match(/\d+(?:[.,]\d+)?/);
     const numValue =
       details?.value ?? (numericMatch ? parseFloat(numericMatch[0].replace(',', '.')) : 15);
     const discountLabel = isPercent ? `${numValue}%` : `R$ ${numValue}`;
     const minOrder = Math.max(0, details?.minOrder ?? 0);
+    const cleanCode = code.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const deterministicId = `store-${store.id}`;
     const newCoupon: Coupon = {
-      id: `sc-${Date.now()}`,
-      code,
+      id: deterministicId,
+      code: cleanCode,
       restaurantId: store.id,
       storeTitle: store.name,
       storeSub: store.city.split(' - ')[0] || store.city,
@@ -1554,7 +1760,7 @@ export default function App() {
       discountSuffix: 'OFF',
       conditionLabel: details?.conditionLabel || `exclusivo ${store.displayPart1}`,
       description:
-        details?.description || `Cupom exclusivo ${code} válido apenas em ${store.name}.`,
+        details?.description || `Cupom exclusivo ${cleanCode} válido apenas em ${store.name}.`,
       type: isPercent ? 'percent' : 'fixed',
       value: numValue,
       minOrder,
@@ -1564,26 +1770,100 @@ export default function App() {
       active: true,
       isPopup: false,
     };
-    setCoupons((prev) => [newCoupon, ...prev]);
-    showToast(`Cupom ${code} criado para ${store.name}!`);
+    setCoupons((prev) => [newCoupon, ...prev.filter((c) => c.id !== deterministicId)]);
+    if (!ownerStoreUid && isVerifiedAdminUser(authUser)) {
+      void saveAdminCouponFirestore(newCoupon);
+    }
+    showToast(`Cupom ${cleanCode} criado para ${store.name}!`);
   };
 
-  const handleUpdateCoupon = (couponId: string, patch: Partial<Coupon>) => {
+  const handleUpdateCoupon = (
+    couponId: string,
+    patch: Partial<Coupon>,
+    ownerStoreId?: string
+  ) => {
+    const target = coupons.find((c) => c.id === couponId);
+    if (ownerStoreId) {
+      if (!target || target.restaurantId !== ownerStoreId || target.isPopup === true) {
+        showToast('Você só pode editar cupons da sua própria loja.');
+        return;
+      }
+    }
+    const { restaurantId: _r, isPopup: _p, ...safeOwnerPatch } = patch;
+    const appliedPatch = ownerStoreId ? safeOwnerPatch : patch;
+    const updatedCoupon = target ? { ...target, ...appliedPatch } : null;
     setCoupons((prev) =>
-      prev.map((c) => (c.id === couponId ? { ...c, ...patch } : c))
+      prev.map((c) => (c.id === couponId ? { ...c, ...appliedPatch } : c))
     );
+    if (!ownerStoreId && isVerifiedAdminUser(authUser) && updatedCoupon) {
+      void saveAdminCouponFirestore(updatedCoupon);
+    }
     showToast('Cupom atualizado!');
   };
 
-  const handleDeleteCoupon = (couponId: string) => {
+  const handleDeleteCoupon = (couponId: string, ownerStoreId?: string) => {
+    if (ownerStoreId) {
+      const target = coupons.find((c) => c.id === couponId);
+      if (!target || target.restaurantId !== ownerStoreId || target.isPopup === true) {
+        showToast('Você só pode excluir cupons da sua própria loja.');
+        return;
+      }
+    }
     setCoupons((prev) => prev.filter((c) => c.id !== couponId));
     setActiveCouponId((prev) => (prev === couponId ? null : prev));
+    if (!ownerStoreId && isVerifiedAdminUser(authUser)) {
+      void deleteAdminCouponFirestore(couponId);
+    }
     showToast('Cupom excluído.');
   };
 
-  const handleToggleCouponActive = (couponId: string) => {
+  const handleToggleCouponActive = (couponId: string, ownerStoreId?: string) => {
+    const target = coupons.find((c) => c.id === couponId);
+    if (ownerStoreId) {
+      if (!target || target.restaurantId !== ownerStoreId || target.isPopup === true) {
+        showToast('Você só pode alterar cupons da sua própria loja.');
+        return;
+      }
+    }
+    const nextCoupon = target ? { ...target, active: target.active === false } : null;
     setCoupons((prev) =>
       prev.map((c) => (c.id === couponId ? { ...c, active: c.active === false } : c))
+    );
+    if (!ownerStoreId && isVerifiedAdminUser(authUser) && nextCoupon) {
+      void saveAdminCouponFirestore(nextCoupon);
+    }
+  };
+
+  const handleToggleStoreBlocked = (storeId: string) => {
+    if (!isVerifiedAdminUser(authUser)) {
+      showToast('Apenas o Admin Master pode bloquear ou liberar lojas.');
+      return;
+    }
+    const target = stores.find((s) => s.id === storeId);
+    if (!target) return;
+    const nextBlocked = !Boolean(target.bloqueada);
+    const nextOpen = nextBlocked ? false : target.isOpen;
+    setStores((prev) =>
+      prev.map((s) =>
+        s.id === storeId ? { ...s, bloqueada: nextBlocked, isOpen: nextOpen } : s
+      )
+    );
+    if (nextBlocked && openMenuRestaurantId === storeId) {
+      setOpenMenuRestaurantId(null);
+    }
+    if (nextBlocked && cart.restaurantId === storeId) {
+      setCart({ restaurantId: null, items: [] });
+    }
+    void setStoreStatusFirestore(
+      storeId,
+      { bloqueada: nextBlocked, aberta: nextOpen },
+      target.isOpen,
+      Boolean(target.bloqueada)
+    );
+    showToast(
+      nextBlocked
+        ? `${target.name} foi bloqueada na plataforma.`
+        : `${target.name} foi liberada na plataforma!`
     );
   };
 
@@ -1649,8 +1929,14 @@ export default function App() {
     );
   };
 
-  const handleDeleteStory = (storyId: string) => {
-    setStories((prev) => prev.filter((st) => st.id !== storyId));
+  const handleDeleteStory = (storyId: string, ownerStoreId?: string) => {
+    setStories((prev) =>
+      prev.filter((st) => {
+        if (st.id !== storyId) return true;
+        if (ownerStoreId && st.storeId !== ownerStoreId) return true;
+        return false;
+      })
+    );
     showToast('Story removido.');
   };
 
@@ -2142,6 +2428,7 @@ export default function App() {
       {isPartnerAuthOpen ? (
         <PainelRestauranteProtegido
           onLoginSuccess={handlePartnerLoginSuccess}
+          onOpenMasterPanel={() => void handleOpenAdmin()}
           onCancel={() => {
             setIsPartnerAuthOpen(false);
             clearPanelRouteFromUrl();
@@ -2151,31 +2438,43 @@ export default function App() {
             <PainelRestaurante
               user={usuario}
               onLogout={sair}
-              stores={stores}
-              setStores={setStores}
-              coupons={coupons}
-              onAddStoreCoupon={handleAddStoreCoupon}
-              onUpdateCoupon={handleUpdateCoupon}
-              onDeleteCoupon={handleDeleteCoupon}
-              onToggleCouponActive={handleToggleCouponActive}
-              promoCards={promoCards}
+              ownStore={stores.find((s) => s.id === usuario.uid) || null}
+              onUpdateOwnStore={(patch) =>
+                setStores((prev) =>
+                  prev.map((s) => (s.id === usuario.uid ? { ...s, ...patch } : s))
+                )
+              }
+              ownCoupons={coupons.filter(
+                (c) => c.restaurantId === usuario.uid && c.isPopup !== true
+              )}
+              onAddOwnCoupon={(store, code, offText, details) =>
+                handleAddStoreCoupon(
+                  store.id === usuario.uid ? store : { ...store, id: usuario.uid },
+                  code,
+                  offText,
+                  details,
+                  usuario.uid
+                )
+              }
+              onUpdateOwnCoupon={(couponId, patch) =>
+                handleUpdateCoupon(couponId, patch, usuario.uid)
+              }
+              onDeleteOwnCoupon={(couponId) => handleDeleteCoupon(couponId, usuario.uid)}
+              onToggleOwnCouponActive={(couponId) =>
+                handleToggleCouponActive(couponId, usuario.uid)
+              }
+              promoCards={promoCards.filter((c) => c.storeId === usuario.uid)}
               promoBoostConfig={promoBoostConfig}
               onSavePromoCard={handleSavePromoCard}
               onDeletePromoCard={handleDeletePromoCard}
-              onMovePromoCardPriority={handleMovePromoCardPriority}
-              onSavePromoBoostConfig={handleSavePromoBoostConfig}
               boostPackages={boostPackages}
-              boostRequests={boostRequests}
               masterPixKey={masterPixKey}
               masterWhatsapp={masterWhatsapp}
-              onUpdateBoostPackagePrice={handleUpdateBoostPackagePrice}
-              onUpdateMasterPixKey={setMasterPixKey}
-              onUpdateMasterWhatsapp={setMasterWhatsapp}
-              onApproveBoostRequest={handleApproveBoostRequest}
-              onRejectBoostRequest={handleRejectBoostRequest}
-              onMasterSetStoreBoost={handleMasterSetStoreBoost}
               onRequestStoreBoost={handleRequestStoreBoost}
-              onOpenMasterAdmin={() => void handleOpenAdmin()}
+              storeAdsEnabled={storeAdsEnabled}
+              stories={stories.filter((st) => st.storeId === usuario.uid)}
+              onPublishStoreStory={handlePublishStoreStory}
+              onDeleteStory={(storyId) => handleDeleteStory(storyId, usuario.uid)}
               onSyncCustomerOrderStatus={handleSyncCustomerOrderStatus}
               onExitToClient={() => {
                 setIsPartnerAuthOpen(false);
@@ -2191,6 +2490,7 @@ export default function App() {
           setStores={setStores}
           coupons={coupons}
           onAddPopupCoupon={handleAddMasterPopupCoupon}
+          onCreateMasterCoupon={handleCreateMasterCoupon}
           onToggleCouponActive={handleToggleCouponActive}
           onAddStoreCoupon={handleAddStoreCoupon}
           onUpdateCoupon={handleUpdateCoupon}
@@ -2222,15 +2522,12 @@ export default function App() {
           onDeletePromoCard={handleDeletePromoCard}
           onMovePromoCardPriority={handleMovePromoCardPriority}
           onSavePromoBoostConfig={handleSavePromoBoostConfig}
+          storeAdsEnabled={storeAdsEnabled}
+          onToggleStoreAdsEnabled={handleToggleStoreAdsEnabled}
+          onToggleStoreBlocked={handleToggleStoreBlocked}
           authUser={authUser}
           onSignInGoogle={() => void handleGoogleSignIn()}
           onSignOutGoogle={() => void handleGoogleSignOut()}
-          onOpenStorePanel={() => {
-            setIsMasterUnlocked(false);
-            setPortalFocus(null);
-            setIsPartnerAuthOpen(true);
-            clearPanelRouteFromUrl();
-          }}
           onExitAdmin={() => {
             setIsMasterUnlocked(false);
             setPortalFocus(null);
@@ -2342,7 +2639,7 @@ export default function App() {
             {/* Barra de Stories Promocionais */}
             <StoriesBar
               stories={stories}
-              stores={stores}
+              stores={visibleStores}
               viewedStoryIds={viewedStoryIds}
               onOpenStory={(storyId) => setActiveStoryId(storyId)}
             />
@@ -2407,9 +2704,9 @@ export default function App() {
 
             <div className="mt-4 px-4">
               <BannerCarrossel3
-                stores={stores}
+                stores={visibleStores}
                 cidadeFiltro={currentNeighborhood.cityState}
-                dadosLoja={Object.fromEntries(stores.map((store) => [
+                dadosLoja={Object.fromEntries(visibleStores.map((store) => [
                   store.id,
                   {
                     nota: store.rating.toFixed(1),
@@ -2422,7 +2719,7 @@ export default function App() {
                   },
                 ]))}
                 onSelecionarLoja={(lojaId) => {
-                  if (stores.some((store) => store.id === lojaId)) {
+                  if (visibleStores.some((store) => store.id === lojaId)) {
                     setOpenMenuRestaurantId(lojaId);
                   } else {
                     showToast('Este restaurante ainda não está disponível no cardápio.');
@@ -2436,7 +2733,7 @@ export default function App() {
                 itens={ofertasEntregaGratis}
                 emptyMessage="Nenhuma loja na vitrine Entrega grátis no momento."
                 onSelecionarItem={(item) => {
-                  const lojaExiste = stores.some((store) => store.id === item.lojaId);
+                  const lojaExiste = visibleStores.some((store) => store.id === item.lojaId);
                   if (lojaExiste) {
                     setOpenMenuRestaurantId(item.lojaId);
                   } else {
@@ -2485,7 +2782,8 @@ export default function App() {
                   const cupom = coupons.find(
                     (item) =>
                       item.active !== false &&
-                      (item.restaurantId === rest.id || item.restaurantId === 'all')
+                      item.restaurantId === rest.id &&
+                      item.isPopup !== true
                   );
                   const avatarTheme = getStoreAvatarTheme(rest);
                   return {
@@ -2608,22 +2906,24 @@ export default function App() {
         )}
 
         {/* ======================== TELA 3: CUPONS ======================== */}
-        {activeTab === 'cupons' && (
+        {activeTab === 'cupons' && (() => {
+          const publicPlatformCoupons = coupons.filter(
+            (c) => c.active !== false && (c.isPopup === true || c.restaurantId === 'all')
+          );
+          return (
           <div className="px-4 pt-4">
             <div className="flex items-center justify-between mb-1">
               <h1 className="text-2xl font-extrabold text-[var(--saboro-text)]">Cupons Ativos</h1>
               <span className="px-3 py-1 rounded-full bg-red-50 dark:bg-red-950/45 text-[var(--saboro-red)] text-xs font-extrabold tabular-nums">
-                {coupons.filter((c) => c.active !== false).length} disponíveis
+                {publicPlatformCoupons.length} disponíveis
               </span>
             </div>
             <p className="text-xs text-[var(--saboro-muted)] font-medium mb-4">
-              Ative um cupom abaixo para aplicar o desconto automaticamente na sua sacola
+              Ative um cupom da plataforma abaixo para aplicar o desconto automaticamente na sua sacola
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {coupons
-                .filter((c) => c.active !== false)
-                .map((coupon) => {
+              {publicPlatformCoupons.map((coupon) => {
                 const isActive = activeCouponId === coupon.id;
                 return (
                   <div
@@ -2685,7 +2985,8 @@ export default function App() {
               })}
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ======================== TELA 4: PEDIDOS ======================== */}
         {activeTab === 'pedidos' && (
@@ -2849,7 +3150,7 @@ export default function App() {
             <div className="mt-4 bg-[var(--saboro-surface)] rounded-3xl overflow-hidden shadow-sm border border-[var(--saboro-border)] divide-y divide-[var(--saboro-border)]">
               <button
                 type="button"
-                onClick={() => setIsCityModalOpen(true)}
+                onClick={() => setIsNeighborhoodModalOpen(true)}
                 className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
               >
                 <div className="flex items-center gap-3">
@@ -2941,9 +3242,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setPortalFocus('dono');
+                  setIsMasterUnlocked(false);
+                  setPortalFocus(null);
+                  setIsPartnerAuthOpen(true);
                   if (typeof window !== 'undefined') {
-                    window.history.pushState({}, '', '/#/gestao');
+                    window.history.pushState({}, '', '/#/dono');
                   }
                 }}
                 className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white border border-[#EADFCF] hover:bg-[#FFF7EC] text-xs font-extrabold text-[#1F1713] shadow-xs transition active:scale-[0.98]"
@@ -3119,16 +3422,6 @@ export default function App() {
             <div className="shrink-0">
               <div className="flex items-start justify-between gap-2 mb-1">
                 <h3 className="text-lg font-extrabold text-[var(--saboro-text)]">Onde vamos entregar?</h3>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsNeighborhoodModalOpen(false);
-                    setIsCityModalOpen(true);
-                  }}
-                  className="text-xs font-extrabold text-[var(--saboro-red)] hover:underline shrink-0 py-1"
-                >
-                  Trocar cidade
-                </button>
               </div>
               <p className="text-xs text-[var(--saboro-muted)] mb-3.5 text-center">
                 Selecione seu bairro em Balsas - MA
@@ -3327,6 +3620,18 @@ export default function App() {
             ? getEffectiveDeliveryFee(activeMenuRestaurant, currentNeighborhood)
             : undefined
         }
+        storeCoupons={
+          activeMenuRestaurant
+            ? coupons.filter(
+                (c) =>
+                  c.restaurantId === activeMenuRestaurant.id &&
+                  c.isPopup !== true &&
+                  c.active !== false
+              )
+            : []
+        }
+        activeCouponId={activeCouponId}
+        onActivateCoupon={handleActivateCoupon}
         onClose={() => setOpenMenuRestaurantId(null)}
         onAddItem={handleAddItemToCart}
         onUpdateQty={handleUpdateCartQty}
@@ -3361,7 +3666,7 @@ export default function App() {
       {/* Pop-up Exclusivo de Entrega Turbo (até 20 min) */}
       <EntregaTurboModal
         isOpen={isTurboModalOpen}
-        stores={stores}
+        stores={visibleStores}
         currentNeighborhood={currentNeighborhood}
         hasChosenNeighborhood={hasChosenNeighborhood}
         onClose={() => setIsTurboModalOpen(false)}
@@ -3372,7 +3677,7 @@ export default function App() {
         <StoryViewerModal
           key={activeStoryId}
           stories={stories}
-          stores={stores}
+          stores={visibleStores}
           initialStoryId={activeStoryId}
           onClose={() => setActiveStoryId(null)}
           onMarkViewed={(storyId) => {
@@ -3393,7 +3698,7 @@ export default function App() {
                 showToast(`Cupom ${matchedCoupon.code} ativado!`);
               }
             }
-            const matchedStore = stores.find((s) => s.id === story.storeId);
+            const matchedStore = visibleStores.find((s) => s.id === story.storeId);
             if (matchedStore) {
               setOpenMenuRestaurantId(matchedStore.id);
             } else {
@@ -3402,48 +3707,6 @@ export default function App() {
           }}
         />
       )}
-
-      {/* Modal Escolha sua Cidade */}
-      <CitySelectorModal
-        isOpen={
-          isCityModalOpen &&
-          !showSplash &&
-          !portalFocus &&
-          !isPartnerAuthOpen &&
-          !isMasterUnlocked &&
-          !trackedOrderId
-        }
-        activeCities={activeCities}
-        currentCity={currentNeighborhood.cityState}
-        canClose={true}
-        onSelectActiveCity={(cityState) => {
-          setHasChosenCity(true);
-          setIsCityModalOpen(false);
-          const isRiachao = normalizeGeoText(cityState).includes('riachao');
-          setNeighborhoodCityFilter(isRiachao ? 'Riachão - MA' : 'Balsas - MA');
-
-          if (normalizeGeoText(currentNeighborhood.cityState) !== normalizeGeoText(cityState)) {
-            const firstMatch = availableNeighborhoods.find(
-              (n) => normalizeGeoText(n.cityState) === normalizeGeoText(cityState)
-            );
-            if (firstMatch) {
-              setSelectedNeighborhoodId(firstMatch.id);
-              setHasChosenNeighborhood(true);
-            }
-          } else if (!hasChosenNeighborhood) {
-            setHasChosenNeighborhood(true);
-          }
-
-          showToast(`Cidade definida: ${cityState}`);
-        }}
-        onNotifyComingSoon={(cityState) => {
-          showToast(`Aviso ativado para ${cityState}!`);
-        }}
-        onClose={() => {
-          setHasChosenCity(true);
-          setIsCityModalOpen(false);
-        }}
-      />
 
       {/* Modal Conta Google e Foto */}
       <AccountPhotoModal
@@ -3463,9 +3726,11 @@ export default function App() {
         onClearCustomPhoto={() => setCustomerPhotoUrl(null)}
         onOpenFullProfile={() => setActiveTab('perfil')}
         onOpenPartnerPortal={() => {
-          setPortalFocus('dono');
+          setIsMasterUnlocked(false);
+          setPortalFocus(null);
+          setIsPartnerAuthOpen(true);
           if (typeof window !== 'undefined') {
-            window.history.pushState({}, '', '/#/gestao');
+            window.history.pushState({}, '', '/#/dono');
           }
         }}
         onOpenAdmin={() => void handleOpenAdmin()}

@@ -318,6 +318,10 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
   };
 
   const handleConfirmOrder = () => {
+    if (restaurant.bloqueada) {
+      onToast('Esta loja está temporariamente bloqueada para novos pedidos.');
+      return;
+    }
     if (cart.items.length === 0) {
       onToast('Adicione pelo menos 1 item na sacola!');
       return;

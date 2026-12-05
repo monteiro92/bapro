@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
-import { auth, PartnerStoreDoc } from '../firebase';
+import { auth, isVerifiedAdminUser, PartnerStoreDoc } from '../firebase';
 import { AuthRestaurante } from './AuthRestaurante';
 
 interface PainelRestauranteProtegidoRenderProps {
@@ -11,12 +11,13 @@ interface PainelRestauranteProtegidoRenderProps {
 interface PainelRestauranteProtegidoProps {
   children: (props: PainelRestauranteProtegidoRenderProps) => React.ReactNode;
   onLoginSuccess?: (user: User, storeData: PartnerStoreDoc | null) => void;
+  onOpenMasterPanel?: () => void;
   onCancel?: () => void;
 }
 
 export const PainelRestauranteProtegido: React.FC<
   PainelRestauranteProtegidoProps
-> = ({ children, onLoginSuccess, onCancel }) => {
+> = ({ children, onLoginSuccess, onOpenMasterPanel, onCancel }) => {
   const [usuario, setUsuario] = useState<User | null>(null);
   const [verificando, setVerificando] = useState(true);
 
@@ -50,6 +51,50 @@ export const PainelRestauranteProtegido: React.FC<
     );
   }
 
-  // Passa o usuário logado e a função de sair para o painel
+  if (isVerifiedAdminUser(usuario)) {
+    return (
+      <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-3xl p-6 border border-[#EADFCF] shadow-sm space-y-4 text-center">
+          <span className="inline-block px-3 py-1 rounded-full bg-[#FFF0F0] border border-[#F3C8CA] text-[#D71920] text-[11px] font-extrabold">
+            Perfis Separados
+          </span>
+          <h1 className="text-lg font-extrabold text-[#1F1713]">
+            Conta exclusiva do Admin Master
+          </h1>
+          <p className="text-xs text-[#6E5C52] leading-relaxed">
+            A conta <strong className="text-[#1F1713]">{usuario.email}</strong> é exclusiva da administração da plataforma e não compartilha acesso com o painel de Dono da Loja.
+          </p>
+          <div className="space-y-2.5 pt-1">
+            {onOpenMasterPanel && (
+              <button
+                type="button"
+                onClick={onOpenMasterPanel}
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs sm:text-sm font-extrabold transition"
+              >
+                Ir para Admin Master (/admin)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void signOut(auth)}
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#FFF7EC] hover:bg-[#F7EBDC] border border-[#EADFCF] text-[#1F1713] text-xs font-extrabold transition"
+            >
+              Sair e entrar como Dono da Loja
+            </button>
+            {onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="w-full py-2 text-xs font-bold text-[#6E5C52] hover:text-[#D71920] transition"
+              >
+                Voltar ao App Cliente
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return <>{children({ usuario, sair: () => signOut(auth) })}</>;
 };

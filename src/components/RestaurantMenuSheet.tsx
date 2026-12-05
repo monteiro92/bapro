@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
-import { Minus, Plus, X } from 'lucide-react';
+import { Minus, Plus, Ticket, X } from 'lucide-react';
 import { formatBRL, getMenuItemFallbackImage, resolveMenuItemImage } from '../data/saboroData';
-import { CartState, MenuItem, Restaurant } from '../types/saboro';
+import { CartState, Coupon, MenuItem, Restaurant } from '../types/saboro';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 
 interface RestaurantMenuSheetProps {
   restaurant: Restaurant | null;
   cart: CartState;
   effectiveDeliveryFee?: number;
+  storeCoupons?: Coupon[];
+  activeCouponId?: string | null;
+  onActivateCoupon?: (couponId: string, clientX?: number, clientY?: number) => void;
   onClose: () => void;
   onAddItem: (
     restaurant: Restaurant,
@@ -30,6 +33,9 @@ export const RestaurantMenuSheet: React.FC<RestaurantMenuSheetProps> = ({
   restaurant,
   cart,
   effectiveDeliveryFee,
+  storeCoupons = [],
+  activeCouponId = null,
+  onActivateCoupon,
   onClose,
   onAddItem,
   onUpdateQty,
@@ -76,9 +82,15 @@ export const RestaurantMenuSheet: React.FC<RestaurantMenuSheetProps> = ({
     setSelectedProduct(null);
   };
 
+  const isStoreAvailableForOrders = !restaurant.bloqueada && restaurant.isOpen;
+
   const selectedCanOrder = selectedProduct
-    ? restaurant.isOpen && selectedProduct.available !== false
+    ? isStoreAvailableForOrders && selectedProduct.available !== false
     : false;
+
+  const exclusiveStoreCoupons = storeCoupons.filter(
+    (c) => c.active !== false && c.restaurantId === restaurant.id && c.isPopup !== true
+  );
 
   return (
     <div
@@ -154,10 +166,61 @@ export const RestaurantMenuSheet: React.FC<RestaurantMenuSheetProps> = ({
           </div>
         )}
 
-        {/* Aviso de loja fechada */}
-        {!restaurant.isOpen && (
+        {/* Aviso de loja bloqueada ou fechada */}
+        {restaurant.bloqueada ? (
+          <div className="mx-5 mt-3 p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-xs font-extrabold text-[var(--saboro-red)] shrink-0">
+            Esta loja está temporariamente indisponível na plataforma.
+          </div>
+        ) : !restaurant.isOpen && (
           <div className="mx-5 mt-3 p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-xs font-extrabold text-[var(--saboro-red)] shrink-0">
             Loja fechada no momento. Aguarde a reabertura para fazer novos pedidos.
+          </div>
+        )}
+
+        {/* Cupom Exclusivo desta Loja (visível somente nesta página) */}
+        {exclusiveStoreCoupons.length > 0 && (
+          <div className="mx-5 mt-3 space-y-2 shrink-0">
+            {exclusiveStoreCoupons.map((coupon) => {
+              const isSelected = activeCouponId === coupon.id;
+              return (
+                <div
+                  key={coupon.id}
+                  className="rounded-2xl p-3 bg-[#FFF7EC] border border-[#EADFCF] flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#D71920] text-white flex items-center justify-center shrink-0">
+                      <Ticket className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-extrabold text-[#D71920]">
+                          {coupon.code}
+                        </span>
+                        <span className="text-xs font-extrabold text-[#1F1713]">
+                          • {coupon.discountLabel} {coupon.discountSuffix}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#6E5C52] truncate">
+                        {coupon.conditionLabel} · Exclusivo desta loja
+                      </p>
+                    </div>
+                  </div>
+                  {onActivateCoupon && (
+                    <button
+                      type="button"
+                      onClick={(e) => onActivateCoupon(coupon.id, e.clientX, e.clientY)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold shrink-0 transition ${
+                        isSelected
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-[#D71920] hover:bg-[#B8141A] text-white'
+                      }`}
+                    >
+                      {isSelected ? 'Ativo ✓' : 'Usar cupom'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -171,7 +234,7 @@ export const RestaurantMenuSheet: React.FC<RestaurantMenuSheetProps> = ({
             restaurant.menu.map((item) => {
               const qty = getItemQty(item.id);
               const isAvailable = item.available !== false;
-              const canOrder = restaurant.isOpen && isAvailable;
+              const canOrder = isStoreAvailableForOrders && isAvailable;
               const imgSrc = resolveMenuItemImage(item, restaurant.category);
               const fallbackImg = getMenuItemFallbackImage(item, restaurant.category);
 

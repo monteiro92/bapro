@@ -22,4 +22,6 @@
 12. **Orphaned Tracking Write**: Writing `/order_tracking/SB-9999` without an atomic matching `/orders/SB-9999` write in the same batch.
 13. **Merchant Promo Card Self-Activation / Official Spoofing**: Store owner creating `/promo_cards/c1` with `status: "ativo"` or `isOfficial: true` or `storeId: "other-store"`.
 14. **Merchant Master Config Tampering**: Store owner updating `/platform_config/promo_boost` or writing directly to `/asaas_payments/{id}`.
-
+15. **Store Owner Exceeding 1 Coupon or Spoofing Global Coupon**: Store owner creating `/coupons/custom-id` (anything other than `/coupons/store-{uid}`), creating with `isPopup: true`, or writing `restaurantId != request.auth.uid`.
+16. **Store Owner Self-Unblocking or Modifying Master Fields**: Blocked store owner attempting to set `bloqueada: false`, change `adsTabEnabled`, or mutate store/orders/coupons while `bloqueada == true`.
+17. **Master / Store Owner Cross-Role Access**: Store owner accessing another store's `/stores/{otherId}` or `/orders/{otherOrder}`; Master attempting store-owner self-registration at `/stores/{adminUid}`.

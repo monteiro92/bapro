@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowLeft, LogOut, Store } from 'lucide-react';
+import { ArrowLeft, Ban, CheckCircle2, LogOut, Trash2 } from 'lucide-react';
 import {
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
@@ -12,7 +12,11 @@ import {
   resolveMenuItemImage,
   STORE_ICON_OPTIONS,
 } from '../data/saboroData';
-import { isVerifiedAdminUser, syncStoreTurboDelivery } from '../firebase';
+import {
+  isVerifiedAdminUser,
+  setStoreStatusFirestore,
+  syncStoreTurboDelivery,
+} from '../firebase';
 import {
   AdminOrderLifecycleStatus,
   BoostPackageConfig,
@@ -91,10 +95,20 @@ interface AdminMasterPanelProps {
   onDeletePromoCard?: (cardId: string) => void;
   onMovePromoCardPriority?: (cardId: string, direction: 'up' | 'down', groupOfficial: boolean) => void;
   onSavePromoBoostConfig?: (config: PromoBoostConfig) => Promise<void> | void;
+  storeAdsEnabled?: boolean;
+  onToggleStoreAdsEnabled?: () => void;
+  onToggleStoreBlocked?: (storeId: string) => void;
+  onCreateMasterCoupon?: (input: {
+    targetStoreId: string | 'all';
+    code: string;
+    type: 'percent' | 'fixed';
+    value: number;
+    minOrder: number;
+    isPopup: boolean;
+  }) => void;
   authUser: User | null;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
-  onOpenStorePanel?: () => void;
   onExitAdmin: () => void;
   onSignOutMaster: () => void;
   onToast: (msg: string) => void;
@@ -154,10 +168,13 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onDeletePromoCard,
   onMovePromoCardPriority,
   onSavePromoBoostConfig,
+  storeAdsEnabled = true,
+  onToggleStoreAdsEnabled,
+  onToggleStoreBlocked,
+  onCreateMasterCoupon,
   authUser,
   onSignInGoogle,
   onSignOutGoogle,
-  onOpenStorePanel,
   onExitAdmin,
   onSignOutMaster,
   onToast,
@@ -165,10 +182,14 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [masterSubTab, setMasterSubTab] = useState<MasterSubTab>('stores');
   const [inspectedStoreId, setInspectedStoreId] = useState<string | null>(null);
 
-  // Form States (Master Pop-up Coupon)
+  // Form States (Master Coupons - Plataforma & Lojas)
   const [mcCode, setMcCode] = useState('');
-  const [mcStore, setMcStore] = useState('');
-  const [mcOff, setMcOff] = useState('');
+  const [mcTargetStoreId, setMcTargetStoreId] = useState<string>('all');
+  const [mcType, setMcType] = useState<'percent' | 'fixed'>('percent');
+  const [mcValue, setMcValue] = useState('20');
+  const [mcMinOrder, setMcMinOrder] = useState('');
+  const [mcIsPopup, setMcIsPopup] = useState(true);
+  const [couponScopeFilter, setCouponScopeFilter] = useState<'all' | 'platform' | 'store'>('all');
 
   // Form States (New Store & Owner Modal)
   const [showNewStoreModal, setShowNewStoreModal] = useState(false);
@@ -215,10 +236,15 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     [stores, inspectedStoreId]
   );
 
-  const popupCoupons = useMemo(
-    () => coupons.filter((c) => c.isPopup !== false),
-    [coupons]
-  );
+  const filteredMasterCoupons = useMemo(() => {
+    if (couponScopeFilter === 'platform') {
+      return coupons.filter((c) => c.isPopup === true || c.restaurantId === 'all');
+    }
+    if (couponScopeFilter === 'store') {
+      return coupons.filter((c) => c.isPopup !== true && c.restaurantId !== 'all');
+    }
+    return coupons;
+  }, [coupons, couponScopeFilter]);
 
   const inspectedStoreCoupons = useMemo(
     () =>
@@ -246,16 +272,54 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
 
   const toggleStoreOpenById = (storeId: string) => {
     const target = stores.find((s) => s.id === storeId);
-    setStores((prev) =>
-      prev.map((s) => (s.id === storeId ? { ...s, isOpen: !s.isOpen } : s))
-    );
-    if (target) {
-      onToast(
-        target.isOpen
-          ? `${target.name} suspensa no App Cliente.`
-          : `${target.name} ativada no App Cliente!`
-      );
+    if (!target) return;
+    if (target.bloqueada) {
+      onToast('Desbloqueie a loja antes de abri-la no App Cliente.');
+      return;
     }
+    const nextOpen = !target.isOpen;
+    setStores((prev) =>
+      prev.map((s) => (s.id === storeId ? { ...s, isOpen: nextOpen } : s))
+    );
+    void setStoreStatusFirestore(
+      storeId,
+      { aberta: nextOpen },
+      target.isOpen,
+      Boolean(target.bloqueada)
+    ).catch(() => false);
+    onToast(
+      nextOpen
+        ? `${target.name} aberta no App Cliente!`
+        : `${target.name} pausada no App Cliente.`
+    );
+  };
+
+  const toggleStoreBlockedById = (storeId: string) => {
+    if (onToggleStoreBlocked) {
+      onToggleStoreBlocked(storeId);
+      return;
+    }
+    const target = stores.find((s) => s.id === storeId);
+    if (!target) return;
+    const nextBlocked = !target.bloqueada;
+    setStores((prev) =>
+      prev.map((s) =>
+        s.id === storeId
+          ? { ...s, bloqueada: nextBlocked, isOpen: nextBlocked ? false : s.isOpen }
+          : s
+      )
+    );
+    void setStoreStatusFirestore(
+      storeId,
+      { bloqueada: nextBlocked, ...(nextBlocked ? { aberta: false } : {}) },
+      target.isOpen,
+      Boolean(target.bloqueada)
+    ).catch(() => false);
+    onToast(
+      nextBlocked
+        ? `${target.name} bloqueada pelo Admin Master.`
+        : `${target.name} liberada novamente na plataforma!`
+    );
   };
 
   const toggleStoreTurboById = (storeId: string) => {
@@ -274,6 +338,26 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
       nextTurbo
         ? `⚡ Entrega Turbo (20 min) ativada em ${target.name}!`
         : `Entrega Turbo desativada em ${target.name}.`
+    );
+  };
+
+  const toggleStoreAdsById = (storeId: string) => {
+    const target = stores.find((s) => s.id === storeId);
+    if (!target) return;
+    const nextEnabled = target.adsTabEnabled === false;
+    setStores((prev) =>
+      prev.map((s) => (s.id === storeId ? { ...s, adsTabEnabled: nextEnabled } : s))
+    );
+    void setStoreStatusFirestore(
+      storeId,
+      { adsTabEnabled: nextEnabled },
+      target.isOpen,
+      Boolean(target.bloqueada)
+    ).catch(() => false);
+    onToast(
+      nextEnabled
+        ? `Aba Ads ativada no painel de ${target.name}!`
+        : `Aba Ads desativada no painel de ${target.name}.`
     );
   };
 
@@ -336,16 +420,45 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     onToast(`Loja ${created.name} cadastrada! O parceiro deve acessar com seu e-mail cadastrado.`);
   };
 
-  const handleCreatePopupCoupon = (e: React.FormEvent) => {
+  const handleCreateMasterCouponSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!mcCode.trim() || !mcStore.trim() || !mcOff.trim()) return;
-    onAddPopupCoupon(mcCode.toUpperCase().trim(), mcStore.trim(), mcOff.trim());
+    const cleanCode = mcCode.toUpperCase().replace(/\s+/g, '').trim();
+    const numVal = Math.max(1, parseFloat(mcValue.replace(',', '.')) || 0);
+    const minVal = Math.max(0, parseFloat(mcMinOrder.replace(',', '.')) || 0);
+    if (!cleanCode || numVal <= 0) {
+      onToast('Informe o código e um valor válido para o cupom.');
+      return;
+    }
+
+    if (onCreateMasterCoupon) {
+      onCreateMasterCoupon({
+        targetStoreId: mcTargetStoreId === 'all' ? 'all' : mcTargetStoreId,
+        code: cleanCode,
+        type: mcType,
+        value: mcType === 'percent' ? Math.min(95, numVal) : numVal,
+        minOrder: minVal,
+        isPopup: mcTargetStoreId === 'all' ? true : mcIsPopup,
+      });
+    } else {
+      const targetStore = stores.find((s) => s.id === mcTargetStoreId);
+      const offLabel = mcType === 'percent' ? `${Math.min(95, numVal)}% OFF` : `R$ ${numVal} OFF`;
+      if (mcTargetStoreId === 'all' || !targetStore) {
+        onAddPopupCoupon(cleanCode, 'Várias lojas', offLabel);
+      } else {
+        onAddStoreCoupon(targetStore, cleanCode, offLabel, {
+          type: mcType,
+          value: numVal,
+          minOrder: minVal,
+        });
+      }
+    }
+
     setMcCode('');
-    setMcStore('');
-    setMcOff('');
+    setMcValue('20');
+    setMcMinOrder('');
   };
 
-  // Se o Master clicou em "Acessar Painel da Loja ->", abre o painel isolado daquela loja com barra exclusiva do Master
+  // Se o Master clicou em "Administrar Loja", abre a visão administrativa exclusiva do Master para aquela loja
   if (inspectedStore) {
     return (
       <OwnerIsolatedPanel
@@ -360,6 +473,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         masterBanner={{
           onBackToMaster: () => setInspectedStoreId(null),
         }}
+        onToggleBlocked={() => toggleStoreBlockedById(inspectedStore.id)}
         onToggleOpen={() => toggleStoreOpenById(inspectedStore.id)}
         onToggleTurbo={() => toggleStoreTurboById(inspectedStore.id)}
         onPublishStory={(input) => onPublishStoreStory?.(inspectedStore, input)}
@@ -509,16 +623,6 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenStorePanel && (
-              <button
-                type="button"
-                onClick={onOpenStorePanel}
-                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-95 text-[#1F1713] text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
-              >
-                <Store className="w-3.5 h-3.5 text-[#D71920] shrink-0" />
-                <span>Admin Loja</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={onSignOutMaster}
@@ -576,11 +680,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               id: 'boosts' as const,
               label:
                 pendingBoostsCount > 0
-                  ? `🚀 Cards, Espaços & PIX (${pendingBoostsCount})`
-                  : '🚀 Cards, Espaços & PIX',
+                  ? `🚀 Cards, Destaques & PIX (${pendingBoostsCount})`
+                  : '🚀 Cards, Destaques & PIX',
             },
             { id: 'stories' as const, label: `📸 Stories Oficiais (${stories.length})` },
-            { id: 'popup' as const, label: '🎟️ Cupons Pop-up' },
+            { id: 'popup' as const, label: `🎟️ Todos os Cupons (${coupons.length})` },
             { id: 'settings' as const, label: '⚙️ Configurações' },
           ].map((tab) => (
             <button
@@ -608,13 +712,35 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   Lojas ativas em Balsas - MA e Riachão - MA
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowNewStoreModal(true)}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] text-white text-xs font-extrabold shadow-xs hover:bg-[#B8141A] transition"
-              >
-                + Cadastrar Nova Loja &amp; Dono
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {onToggleStoreAdsEnabled && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={storeAdsEnabled}
+                    onClick={onToggleStoreAdsEnabled}
+                    className={`min-h-[44px] px-3.5 py-2 rounded-2xl border text-xs font-extrabold inline-flex items-center gap-2 transition ${
+                      storeAdsEnabled
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                        : 'bg-white border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
+                    }`}
+                  >
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full ${
+                        storeAdsEnabled ? 'bg-emerald-600' : 'bg-[#D6C7B5]'
+                      }`}
+                    />
+                    <span>{storeAdsEnabled ? 'Aba Ads Lojas: Ativa' : 'Aba Ads Lojas: Desativada'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowNewStoreModal(true)}
+                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] text-white text-xs font-extrabold shadow-xs hover:bg-[#B8141A] transition"
+                >
+                  + Cadastrar Nova Loja &amp; Dono
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -640,12 +766,14 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                         </div>
                         <span
                           className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0 ${
-                            store.isOpen
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-gray-100 text-gray-600'
+                            store.bloqueada
+                              ? 'bg-[#FFF0F0] text-[#D71920] border border-[#F3C8CA]'
+                              : store.isOpen
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-gray-100 text-gray-600'
                           }`}
                         >
-                          {store.isOpen ? 'Ativa' : 'Suspensa'}
+                          {store.bloqueada ? 'Bloqueada' : store.isOpen ? 'Ativa' : 'Pausada'}
                         </span>
                       </div>
 
@@ -675,46 +803,92 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                       </div>
                     </div>
 
-                    <div className="pt-1 border-t border-gray-100 flex items-center justify-between gap-3">
-                      <span className="text-xs font-bold text-gray-800">
-                        ⚡ Ativar Entrega Turbo (20 min)
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={isStoreTurboDelivery(store)}
-                        aria-label={`Ativar Entrega Turbo (20 min) em ${store.name}`}
-                        onClick={() => toggleStoreTurboById(store.id)}
-                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                          isStoreTurboDelivery(store) ? 'bg-[#FFB52E]' : 'bg-gray-200'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                            isStoreTurboDelivery(store) ? 'translate-x-6' : 'translate-x-1'
+                    <div className="pt-1 border-t border-gray-100 space-y-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs font-bold text-gray-800">
+                          ⚡ Ativar Entrega Turbo (20 min)
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isStoreTurboDelivery(store)}
+                          aria-label={`Ativar Entrega Turbo (20 min) em ${store.name}`}
+                          onClick={() => toggleStoreTurboById(store.id)}
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                            isStoreTurboDelivery(store) ? 'bg-[#FFB52E]' : 'bg-gray-200'
                           }`}
-                        />
-                      </button>
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                              isStoreTurboDelivery(store) ? 'translate-x-6' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs font-bold text-gray-800">
+                          📈 Aba Ads no Painel da Loja
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={store.adsTabEnabled !== false}
+                          aria-label={`Ativar Aba Ads no painel de ${store.name}`}
+                          onClick={() => toggleStoreAdsById(store.id)}
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                            store.adsTabEnabled !== false ? 'bg-[#D71920]' : 'bg-gray-200'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                              store.adsTabEnabled !== false ? 'translate-x-6' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <button
                         type="button"
-                        onClick={() => toggleStoreOpenById(store.id)}
-                        className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs font-extrabold transition ${
-                          store.isOpen
-                            ? 'bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#1F1713]'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        onClick={() => toggleStoreBlockedById(store.id)}
+                        className={`min-h-[42px] px-3 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition ${
+                          store.bloqueada
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            : 'bg-[#FFF0F0] border border-[#F3C8CA] hover:bg-[#FFE3E3] text-[#D71920]'
                         }`}
                       >
-                        {store.isOpen ? 'Suspender Loja' : 'Ativar Loja'}
+                        {store.bloqueada ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Liberar</span>
+                          </>
+                        ) : (
+                          <>
+                            <Ban className="w-3.5 h-3.5 shrink-0" />
+                            <span>Bloquear</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(store.bloqueada)}
+                        onClick={() => toggleStoreOpenById(store.id)}
+                        className={`min-h-[42px] px-3 py-2 rounded-2xl text-xs font-extrabold transition disabled:opacity-50 ${
+                          store.isOpen
+                            ? 'bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#1F1713]'
+                            : 'bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {store.isOpen ? 'Fechar' : 'Abrir'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setInspectedStoreId(store.id)}
-                        className="min-h-[44px] px-3 py-2 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold transition"
+                        className="min-h-[42px] px-3 py-2 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold transition"
                       >
-                        Acessar Painel da Loja
+                        Administrar
                       </button>
                     </div>
                   </div>
@@ -726,31 +900,61 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
 
         {/* ABA 2: IMPULSIONAMENTOS & ADS */}
         {masterSubTab === 'boosts' && (
-          <AdminMasterBoostsSection
-            stores={stores}
-            coupons={coupons}
-            packages={boostPackages}
-            requests={boostRequests}
-            promoCards={promoCards}
-            promoBoostConfig={promoBoostConfig}
-            masterPixKey={masterPixKey}
-            masterWhatsapp={masterWhatsapp}
-            onUpdatePackagePrice={(spaceId, price) =>
-              onUpdateBoostPackagePrice?.(spaceId, price)
-            }
-            onUpdateMasterPixKey={(pix) => onUpdateMasterPixKey?.(pix)}
-            onUpdateMasterWhatsapp={(wa) => onUpdateMasterWhatsapp?.(wa)}
-            onApproveRequest={(reqId) => onApproveBoostRequest?.(reqId)}
-            onRejectRequest={(reqId) => onRejectBoostRequest?.(reqId)}
-            onMasterSetStoreBoost={(storeId, spaceId, mode) =>
-              onMasterSetStoreBoost?.(storeId, spaceId, mode)
-            }
-            onSavePromoCard={onSavePromoCard}
-            onDeletePromoCard={onDeletePromoCard}
-            onMovePromoCardPriority={onMovePromoCardPriority}
-            onSavePromoBoostConfig={onSavePromoBoostConfig}
-            onToast={onToast}
-          />
+          <div className="space-y-4">
+            {onToggleStoreAdsEnabled && (
+              <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-extrabold text-[#1F1713]">
+                    Aba Ads no Painel das Lojas
+                  </h2>
+                  <p className="text-xs text-[#6E5C52]">
+                    Ative ou desative a aba Ads exibida no painel dos lojistas.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={storeAdsEnabled}
+                  onClick={onToggleStoreAdsEnabled}
+                  className={`min-h-[42px] px-4 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-2 transition shrink-0 ${
+                    storeAdsEnabled
+                      ? 'bg-[#D71920] hover:bg-[#B8141A] text-white shadow-xs'
+                      : 'bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#5C493F]'
+                  }`}
+                >
+                  <span>{storeAdsEnabled ? 'Ads Ativado ✓' : 'Ads Desativado'}</span>
+                </button>
+              </div>
+            )}
+            <AdminMasterBoostsSection
+              stores={stores}
+              coupons={coupons}
+              packages={boostPackages}
+              requests={boostRequests}
+              promoCards={promoCards}
+              promoBoostConfig={promoBoostConfig}
+              masterPixKey={masterPixKey}
+              masterWhatsapp={masterWhatsapp}
+              onUpdatePackagePrice={(spaceId, price) =>
+                onUpdateBoostPackagePrice?.(spaceId, price)
+              }
+              onUpdateMasterPixKey={(pix) => onUpdateMasterPixKey?.(pix)}
+              onUpdateMasterWhatsapp={(wa) => onUpdateMasterWhatsapp?.(wa)}
+              onApproveRequest={(reqId) => onApproveBoostRequest?.(reqId)}
+              onRejectRequest={(reqId) => onRejectBoostRequest?.(reqId)}
+              onMasterSetStoreBoost={(storeId, spaceId, mode) =>
+                onMasterSetStoreBoost?.(storeId, spaceId, mode)
+              }
+              onSavePromoCard={onSavePromoCard}
+              onDeletePromoCard={onDeletePromoCard}
+              onMovePromoCardPriority={onMovePromoCardPriority}
+              onSavePromoBoostConfig={onSavePromoBoostConfig}
+              onToast={onToast}
+            />
+            {isVerifiedAdminUser(authUser) && (
+              <AdminMasterDestaques user={authUser} lojas={stores} onToast={onToast} />
+            )}
+          </div>
         )}
 
         {/* ABA 3: STORIES OFICIAIS */}
@@ -765,85 +969,164 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           />
         )}
 
-        {/* ABA 4: CUPONS POP-UP CENTRAL */}
+        {/* ABA 4: GESTÃO GLOBAL DE TODOS OS CUPONS (PLATAFORMA + LOJAS) */}
         {masterSubTab === 'popup' && (
           <section className="space-y-4">
-            <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs">
-              <h2 className="text-base font-black text-[#1F1713] mb-1">
-                Publicar Cupom no Botão Central do App
-              </h2>
-              <p className="text-xs text-[#6E5C52] mb-4">
-                Aparece no pop-up laranja central &quot;Cupons&quot; e na aba Cupons do App do Cliente
-              </p>
+            <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-4">
+              <div>
+                <h2 className="text-base font-black text-[#1F1713] mb-1">
+                  Criar Cupom Global ou para Loja Específica
+                </h2>
+                <p className="text-xs text-[#6E5C52]">
+                  O Admin Master cria e administra cupons globais do Pop-up/Aba Cupons e cupons individuais de qualquer loja.
+                </p>
+              </div>
               <form
-                onSubmit={handleCreatePopupCoupon}
-                className="grid grid-cols-1 sm:grid-cols-4 gap-3"
+                onSubmit={handleCreateMasterCouponSubmit}
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
               >
+                <select
+                  value={mcTargetStoreId}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setMcTargetStoreId(nextVal);
+                    setMcIsPopup(nextVal === 'all');
+                  }}
+                  className="px-3.5 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-xs font-bold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                >
+                  <option value="all">Plataforma (Pop-up &amp; Aba Cupons)</option>
+                  {stores.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Loja: {s.name}
+                    </option>
+                  ))}
+                </select>
                 <input
                   type="text"
                   value={mcCode}
-                  onChange={(e) => setMcCode(e.target.value)}
-                  placeholder="Código (ex: BRASA60)"
+                  onChange={(e) => setMcCode(e.target.value.toUpperCase())}
+                  placeholder="Código (ex: SABORO20)"
+                  maxLength={24}
                   required
                   className="px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm font-bold uppercase text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                 />
-                <input
-                  type="text"
-                  value={mcStore}
-                  onChange={(e) => setMcStore(e.target.value)}
-                  placeholder="Loja (ex: Brasa & Pão)"
-                  required
-                  className="px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm text-[#1F1713] focus:outline-none focus:border-[#D71920]"
-                />
-                <input
-                  type="text"
-                  value={mcOff}
-                  onChange={(e) => setMcOff(e.target.value)}
-                  placeholder="Desconto (ex: 50% OFF)"
-                  required
-                  className="px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm text-[#1F1713] focus:outline-none focus:border-[#D71920]"
-                />
+                <div className="flex rounded-2xl border border-[#EADFCF] overflow-hidden bg-[#FFF7EC]">
+                  <button
+                    type="button"
+                    onClick={() => setMcType('percent')}
+                    className={`flex-1 py-2 text-xs font-extrabold transition ${
+                      mcType === 'percent' ? 'bg-[#D71920] text-white' : 'text-[#5C493F]'
+                    }`}
+                  >
+                    % OFF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMcType('fixed')}
+                    className={`flex-1 py-2 text-xs font-extrabold transition ${
+                      mcType === 'fixed' ? 'bg-[#D71920] text-white' : 'text-[#5C493F]'
+                    }`}
+                  >
+                    R$ OFF
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={mcType === 'percent' ? 95 : 500}
+                    step={mcType === 'percent' ? '1' : '0.5'}
+                    value={mcValue}
+                    onChange={(e) => setMcValue(e.target.value)}
+                    placeholder={mcType === 'percent' ? '%' : 'R$'}
+                    required
+                    className="px-3 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm font-bold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={mcMinOrder}
+                    onChange={(e) => setMcMinOrder(e.target.value)}
+                    placeholder="Mín. R$"
+                    className="px-3 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-xs font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                  />
+                </div>
                 <button
                   type="submit"
                   className="min-h-[42px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs sm:text-sm font-extrabold transition"
                 >
-                  + Ativar no Pop-up
+                  + Publicar Cupom
                 </button>
               </form>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-              {popupCoupons.map((c) => {
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: 'all' as const, label: `Todos (${coupons.length})` },
+                {
+                  id: 'platform' as const,
+                  label: `Plataforma / Pop-up (${coupons.filter((c) => c.isPopup === true || c.restaurantId === 'all').length})`,
+                },
+                {
+                  id: 'store' as const,
+                  label: `Exclusivos de Lojas (${coupons.filter((c) => c.isPopup !== true && c.restaurantId !== 'all').length})`,
+                },
+              ].map((filterItem) => (
+                <button
+                  key={filterItem.id}
+                  type="button"
+                  onClick={() => setCouponScopeFilter(filterItem.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition ${
+                    couponScopeFilter === filterItem.id
+                      ? 'bg-[#1F1713] text-white'
+                      : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
+                  }`}
+                >
+                  {filterItem.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+              {filteredMasterCoupons.map((c) => {
                 const isActive = c.active !== false;
+                const isPlatform = c.isPopup === true || c.restaurantId === 'all';
                 return (
                   <div
                     key={c.id}
-                    className="bg-white rounded-3xl p-3.5 sm:p-4 border border-[#EADFCF] shadow-xs flex flex-col justify-between"
+                    className="bg-white rounded-3xl p-4 border border-[#EADFCF] shadow-xs flex flex-col justify-between gap-3"
                   >
                     <div>
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-[#FFF1EE] text-[#D71920] font-extrabold text-[11px] sm:text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="px-2.5 py-1 rounded-lg bg-[#FFF1EE] text-[#D71920] font-extrabold text-xs">
                           {c.code}
                         </span>
-                        <span className="text-[11px] sm:text-xs font-extrabold text-amber-700 tabular-nums">
+                        <span className="text-xs font-extrabold text-amber-700 tabular-nums">
                           {c.discountLabel} {c.discountSuffix}
                         </span>
                       </div>
                       <p className="text-xs sm:text-sm font-bold text-[#1F1713] mt-2.5 leading-snug">
                         {c.storeTitle}
                       </p>
-                      <p className="text-[11px] sm:text-xs text-[#6E5C52] mt-0.5 leading-snug">
+                      <p className="text-[11px] text-[#6E5C52] mt-0.5 leading-snug">
                         {c.conditionLabel}
                       </p>
-                    </div>
-                    <div className="mt-3 pt-2.5 border-t border-[#F4ECE0] flex items-center justify-between gap-1.5">
-                      <span className="text-[10px] sm:text-[11px] font-medium text-[#6E5C52] truncate">
-                        Pop-up Central
+                      <span
+                        className={`inline-block mt-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          isPlatform
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F]'
+                        }`}
+                      >
+                        {isPlatform ? 'Pop-up / Plataforma' : 'Exclusivo da Loja'}
                       </span>
+                    </div>
+                    <div className="pt-2.5 border-t border-[#F4ECE0] flex items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => onToggleCouponActive(c.id)}
-                        className={`px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold shrink-0 transition ${
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition ${
                           isActive
                             ? 'bg-emerald-100 text-emerald-800'
                             : 'bg-[#FFF7EC] text-[#6E5C52] border border-[#EADFCF]'
@@ -851,6 +1134,17 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                       >
                         {isActive ? 'Ativo ✓' : 'Oculto'}
                       </button>
+                      {onDeleteCoupon && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteCoupon(c.id)}
+                          aria-label={`Excluir cupom ${c.code}`}
+                          className="px-2.5 py-1.5 rounded-xl bg-[#FFF0F0] hover:bg-[#FFE3E3] text-[#D71920] text-[11px] font-extrabold inline-flex items-center gap-1 transition"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Excluir</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -964,10 +1258,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             </div>
 
             {isVerifiedAdminUser(authUser) && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <AdminMasterCidades user={authUser} onToast={onToast} />
-                <AdminMasterDestaques user={authUser} lojas={stores} onToast={onToast} />
-              </div>
+              <AdminMasterCidades user={authUser} onToast={onToast} />
             )}
           </section>
         )}

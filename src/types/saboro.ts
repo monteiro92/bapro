@@ -192,6 +192,8 @@ export interface Restaurant {
   neighborhoodFees?: StoreNeighborhoodFee[];
   eta: string;
   turboDelivery?: boolean;
+  adsTabEnabled?: boolean;
+  bloqueada?: boolean;
   boosts?: Partial<Record<BoostSpaceId, StoreBoostState>>;
   promoBadge: string;
   cardGradient: string;

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
   Check,
@@ -523,26 +523,49 @@ export interface OwnerCouponInput {
 
 export interface OwnerCouponsSectionProps {
   storeName: string;
+  storeId?: string;
   coupons: Coupon[];
+  maxCoupons?: number;
   onCreateCoupon: (input: OwnerCouponInput) => void;
   onUpdateCoupon: (couponId: string, patch: Partial<Coupon>) => void;
   onDeleteCoupon: (couponId: string) => void;
   onToggleCoupon: (couponId: string) => void;
   onToast: (msg: string) => void;
+  mode?: 'full' | 'form-only' | 'list-only';
+  editingCoupon?: Coupon | null;
+  onRequestEditCoupon?: (coupon: Coupon) => void;
+  onClearEditing?: () => void;
+  onOpenCreateForm?: () => void;
 }
 
 export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
   storeName,
+  storeId,
   coupons,
+  maxCoupons = 1,
   onCreateCoupon,
   onUpdateCoupon,
   onDeleteCoupon,
   onToggleCoupon,
   onToast,
+  mode = 'full',
+  editingCoupon = null,
+  onRequestEditCoupon,
+  onClearEditing,
+  onOpenCreateForm,
 }) => {
   const formRef = useRef<HTMLFormElement | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const ownedCoupons = useMemo(
+    () =>
+      coupons.filter(
+        (c) => c.isPopup !== true && (!storeId || c.restaurantId === storeId)
+      ),
+    [coupons, storeId]
+  );
+  const isLimitReached = maxCoupons > 0 && ownedCoupons.length >= maxCoupons;
 
   const [code, setCode] = useState('');
   const [discountType, setDiscountType] = useState<'percent' | 'fixed'>('percent');
@@ -557,9 +580,14 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
     setValueText('');
     setMinOrderText('');
     setConditionText('');
+    onClearEditing?.();
   };
 
   const startEditing = (coupon: Coupon) => {
+    if (storeId && coupon.restaurantId !== storeId) {
+      onToast('Você só pode editar cupons da sua própria loja.');
+      return;
+    }
     setEditingId(coupon.id);
     setConfirmDeleteId(null);
     setCode(coupon.code);
@@ -570,8 +598,32 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
+  useEffect(() => {
+    if (!editingCoupon || mode === 'list-only') return;
+    if (storeId && editingCoupon.restaurantId !== storeId) return;
+    setEditingId(editingCoupon.id);
+    setConfirmDeleteId(null);
+    setCode(editingCoupon.code);
+    setDiscountType(editingCoupon.type || 'percent');
+    setValueText(String(editingCoupon.value || ''));
+    setMinOrderText(editingCoupon.minOrder > 0 ? String(editingCoupon.minOrder) : '');
+    setConditionText(editingCoupon.conditionLabel || '');
+    const timer = window.setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [editingCoupon, mode, storeId]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingId && isLimitReached) {
+      onToast(
+        maxCoupons === 1
+          ? 'Limite de 1 cupom por loja atingido. Edite ou exclua o cupom existente.'
+          : `Limite de ${maxCoupons} cupons por loja atingido. Edite ou exclua um cupom existente.`
+      );
+      return;
+    }
     const cleanCode = code.toUpperCase().replace(/\s+/g, '').trim();
     const numVal = parseFloat(valueText.replace(',', '.'));
     const minVal = minOrderText.trim()
@@ -601,6 +653,12 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
         : `Cupom exclusivo ${cleanCode} válido apenas em ${storeName}.`;
 
     if (editingId) {
+      const target = ownedCoupons.find((c) => c.id === editingId);
+      if (!target) {
+        onToast('Você só pode editar cupons da sua própria loja.');
+        resetForm();
+        return;
+      }
       onUpdateCoupon(editingId, {
         code: cleanCode,
         type: discountType,
@@ -629,6 +687,7 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
 
   return (
     <section className="space-y-4">
+      {mode !== 'list-only' && (
       <form
         ref={formRef}
         onSubmit={handleSubmit}
@@ -643,20 +702,41 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
               <span>{editingId ? 'Editar Cupom da Loja' : 'Criar Cupom Exclusivo da Loja'}</span>
             </h3>
             <p className="text-[11px] text-[#6E5C52]">
-              {coupons.length} cupons cadastrados para {storeName}
+              {ownedCoupons.length}/{maxCoupons}{' '}
+              {maxCoupons === 1 ? 'cupom' : 'cupons'} em {storeName} · Limite de{' '}
+              {maxCoupons === 1 ? '1 cupom' : `${maxCoupons} cupons`} por loja
             </p>
           </div>
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#4A3B33] text-xs font-bold inline-flex items-center gap-1 transition"
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold tabular-nums ${
+                isLimitReached
+                  ? 'bg-[#FFF0F0] text-[#D71920] border border-[#F3C8CA]'
+                  : 'bg-[#FFF7EC] text-[#5C493F] border border-[#EADFCF]'
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
-              <span>Cancelar</span>
-            </button>
-          )}
+              {ownedCoupons.length}/{maxCoupons}
+            </span>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#4A3B33] text-xs font-bold inline-flex items-center gap-1 transition"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancelar</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {isLimitReached && !editingId && (
+          <div className="rounded-2xl bg-[#FFF7EC] border border-[#EADFCF] px-3.5 py-2.5 text-xs font-bold text-[#6E5C52]">
+            {maxCoupons === 1
+              ? 'Limite de 1 cupom por loja atingido. Edite ou exclua o cupom abaixo para criar outro.'
+              : `Limite de ${maxCoupons} cupons por loja atingido. Edite ou exclua um cupom abaixo para liberar vaga.`}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <input
@@ -728,21 +808,47 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
           />
           <button
             type="submit"
-            className="min-h-[42px] px-5 py-2.5 rounded-xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 transition"
+            disabled={!editingId && isLimitReached}
+            className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {editingId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            <span>{editingId ? 'Salvar Cupom' : 'Criar Cupom da Loja'}</span>
+            <span>
+              {editingId
+                ? 'Salvar Cupom'
+                : isLimitReached
+                  ? maxCoupons === 1
+                    ? 'Limite de 1 Cupom'
+                    : `Limite de ${maxCoupons} Cupons`
+                  : 'Criar Cupom da Loja'}
+            </span>
           </button>
         </div>
       </form>
+      )}
 
-      {coupons.length === 0 ? (
-        <div className="bg-white rounded-3xl p-8 text-center text-xs text-[#6E5C52] border border-[#EADFCF]">
-          Nenhum cupom exclusivo cadastrado para {storeName}.
+      {mode !== 'form-only' && (
+        ownedCoupons.length === 0 ? (
+        <div className="bg-white rounded-3xl p-8 text-center text-xs text-[#6E5C52] border border-[#EADFCF] space-y-3">
+          <p>
+            Nenhum cupom cadastrado para {storeName}. Você pode criar{' '}
+            {maxCoupons === 1
+              ? '1 cupom exclusivo da sua loja.'
+              : `até ${maxCoupons} cupons exclusivos da sua loja.`}
+          </p>
+          {onOpenCreateForm && (
+            <button
+              type="button"
+              onClick={onOpenCreateForm}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Criar Cupom</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-          {coupons.map((c) => {
+          {ownedCoupons.map((c) => {
             const isActive = c.active !== false;
             const isEditingThis = editingId === c.id;
             const isConfirmingDelete = confirmDeleteId === c.id;
@@ -787,7 +893,13 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => startEditing(c)}
+                      onClick={() => {
+                        if (mode === 'list-only' && onRequestEditCoupon) {
+                          onRequestEditCoupon(c);
+                        } else {
+                          startEditing(c);
+                        }
+                      }}
                       className="px-2.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-[11px] font-extrabold inline-flex items-center gap-1 transition"
                       aria-label={`Editar cupom ${c.code}`}
                     >
@@ -834,6 +946,7 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             );
           })}
         </div>
+      )
       )}
     </section>
   );

@@ -29,6 +29,7 @@ import firebaseConfig from '../firebase-applet-config.json';
 import {
   AdminOrderLifecycleStatus,
   CategoryKey,
+  Coupon,
   PromoBoostConfig,
   PromoCarouselCard,
   StoreNeighborhoodFee,
@@ -254,6 +255,8 @@ export interface PartnerStoreDoc {
   whatsapp: string;
   email: string;
   aberta: boolean;
+  bloqueada?: boolean;
+  adsTabEnabled?: boolean;
   categoria?: Exclude<CategoryKey, 'Todos'>;
   icone?: string;
   logoUrl?: string;
@@ -350,19 +353,39 @@ export function subscribePublicOrderTracking(
 export function subscribeOrdersForUser(
   user: User,
   onData: (orders: FirestoreOrderDoc[]) => void,
-  isPartnerStore = false
+  mode: 'customer' | 'owner' | 'master' | boolean = false
 ): Unsubscribe {
-  if (!user.emailVerified && !isPartnerStore) {
+  const resolvedMode =
+    typeof mode === 'boolean'
+      ? mode
+        ? 'owner'
+        : isVerifiedAdminUser(user)
+          ? 'master'
+          : 'customer'
+      : mode;
+
+  if (resolvedMode === 'master' && !isVerifiedAdminUser(user)) {
+    onData([]);
+    return () => {};
+  }
+
+  if (resolvedMode === 'owner' && isVerifiedAdminUser(user)) {
+    onData([]);
+    return () => {};
+  }
+
+  if (resolvedMode === 'customer' && !user.emailVerified) {
     onData([]);
     return () => {};
   }
 
   const path = 'orders';
-  const q = isVerifiedAdminUser(user)
-    ? query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100))
-    : isPartnerStore
-      ? query(collection(db, 'orders'), where('restaurantId', '==', user.uid), limit(100))
-      : query(collection(db, 'orders'), where('ownerUid', '==', user.uid), limit(100));
+  const q =
+    resolvedMode === 'master'
+      ? query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100))
+      : resolvedMode === 'owner'
+        ? query(collection(db, 'orders'), where('restaurantId', '==', user.uid), limit(100))
+        : query(collection(db, 'orders'), where('ownerUid', '==', user.uid), limit(100));
 
   return onSnapshot(
     q,
@@ -547,3 +570,271 @@ export async function savePromoBoostConfigFirestore(
     return false;
   }
 }
+
+export interface StoreStatusDoc {
+  lojaId: string;
+  aberta: boolean;
+  bloqueada: boolean;
+  adsTabEnabled?: boolean;
+}
+
+export function subscribeStoreStatus(
+  onData: (statusMap: Record<string, StoreStatusDoc>) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'store_status'),
+    (snapshot) => {
+      const map: Record<string, StoreStatusDoc> = {};
+      snapshot.docs.forEach((documento) => {
+        const data = documento.data() as Partial<StoreStatusDoc>;
+        map[documento.id] = {
+          lojaId: data.lojaId || documento.id,
+          aberta: data.aberta !== false,
+          bloqueada: data.bloqueada === true,
+          ...(typeof data.adsTabEnabled === 'boolean' ? { adsTabEnabled: data.adsTabEnabled } : {}),
+        };
+      });
+      onData(map);
+    },
+    (error) => {
+      console.warn('Erro ao sincronizar status público das lojas:', error);
+    }
+  );
+}
+
+export async function setStoreStatusFirestore(
+  storeId: string,
+  patch: { aberta?: boolean; bloqueada?: boolean; adsTabEnabled?: boolean },
+  currentOpen = true,
+  currentBlocked = false
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const cleanId = sanitizeId(storeId, '');
+  if (!cleanId) return false;
+
+  const isAdmin = isVerifiedAdminUser(user);
+  const isOwner = !isAdmin && user.uid === cleanId;
+  if (!isAdmin && !isOwner) return false;
+
+  const nextBlocked = isAdmin && typeof patch.bloqueada === 'boolean' ? patch.bloqueada : currentBlocked;
+  const nextOpen =
+    nextBlocked
+      ? false
+      : typeof patch.aberta === 'boolean'
+        ? patch.aberta
+        : currentOpen;
+
+  const statusPayload: Record<string, unknown> = {
+    lojaId: cleanId,
+    aberta: nextOpen,
+    bloqueada: nextBlocked,
+    updatedAt: serverTimestamp(),
+  };
+  if (isAdmin && typeof patch.adsTabEnabled === 'boolean') {
+    statusPayload.adsTabEnabled = patch.adsTabEnabled;
+  }
+
+  try {
+    await setDoc(doc(db, 'store_status', cleanId), statusPayload, { merge: true });
+    const storeSnap = await getDoc(doc(db, 'stores', cleanId)).catch(() => null);
+    if (storeSnap && storeSnap.exists()) {
+      const storePatch: Record<string, unknown> = {
+        aberta: nextOpen,
+        updatedAt: serverTimestamp(),
+      };
+      if (isAdmin) {
+        if (typeof patch.bloqueada === 'boolean') storePatch.bloqueada = nextBlocked;
+        if (typeof patch.adsTabEnabled === 'boolean') storePatch.adsTabEnabled = patch.adsTabEnabled;
+      }
+      await setDoc(doc(db, 'stores', cleanId), storePatch, { merge: true });
+    }
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `store_status/${cleanId}`);
+  }
+}
+
+function buildCouponPayload(coupon: Coupon, couponId: string, forcedRestaurantId: string, forcedIsPopup: boolean) {
+  const type: 'percent' | 'fixed' = coupon.type === 'fixed' ? 'fixed' : 'percent';
+  const rawValue = Number(coupon.value);
+  const value =
+    type === 'percent'
+      ? Math.min(95, Math.max(1, Number.isFinite(rawValue) ? rawValue : 10))
+      : Math.min(1000, Math.max(1, Number.isFinite(rawValue) ? rawValue : 10));
+  const rawMin = Number(coupon.minOrder);
+  const minOrder = Math.min(10000, Math.max(0, Number.isFinite(rawMin) ? rawMin : 0));
+  const code = clampStr(coupon.code.toUpperCase().replace(/[^A-Z0-9_-]/g, ''), 'SABORO10', 2, 32);
+
+  const payload: Record<string, unknown> = {
+    id: couponId,
+    code,
+    restaurantId: forcedRestaurantId,
+    storeTitle: clampStr(coupon.storeTitle || 'Parceiro Saborô', 'Parceiro Saborô', 1, 120),
+    storeSub: clampStr(coupon.storeSub || 'Válido nesta loja', 'Válido nesta loja', 1, 120),
+    discountLabel: clampStr(
+      coupon.discountLabel || (type === 'percent' ? `${value}%` : `R$ ${value}`),
+      '10%',
+      1,
+      24
+    ),
+    discountSuffix: clampStr(
+      coupon.discountSuffix || (type === 'percent' ? 'OFF' : 'DESCONTO'),
+      'OFF',
+      1,
+      16
+    ),
+    conditionLabel: clampStr(
+      coupon.conditionLabel || (minOrder > 0 ? `Mínimo R$ ${minOrder}` : 'Sem mínimo'),
+      'Sem mínimo',
+      1,
+      80
+    ),
+    description: clampStr(
+      coupon.description || `Cupom ${code} válido na loja.`,
+      `Cupom ${code}`,
+      1,
+      240
+    ),
+    type,
+    value,
+    minOrder,
+    leftBg: clampStr(coupon.leftBg || '#D71920', '#D71920', 2, 24),
+    accentText: clampStr(coupon.accentText || 'text-[#D71920]', 'text-[#D71920]', 2, 40),
+    emoji: clampStr(coupon.emoji || '🎟️', '🎟️', 1, 16),
+    active: coupon.active !== false,
+    isPopup: Boolean(forcedIsPopup),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (typeof coupon.expiresAt === 'string' && coupon.expiresAt.trim()) {
+    payload.expiresAt = coupon.expiresAt.trim().slice(0, 64);
+  }
+  return payload;
+}
+
+export function subscribePublicCoupons(onData: (coupons: Coupon[]) => void): Unsubscribe {
+  const q = query(collection(db, 'coupons'), where('active', '==', true), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => d.data() as Coupon));
+    },
+    (error) => {
+      console.warn('Cupons públicos indisponíveis no Firestore:', error);
+    }
+  );
+}
+
+export function subscribeOwnStoreCoupons(
+  storeUid: string,
+  onData: (coupons: Coupon[]) => void
+): Unsubscribe {
+  if (!storeUid) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'coupons'),
+    where('restaurantId', '==', storeUid),
+    where('isPopup', '==', false),
+    limit(5)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => d.data() as Coupon));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'coupons');
+    }
+  );
+}
+
+export function subscribeAllCouponsForAdmin(onData: (coupons: Coupon[]) => void): Unsubscribe {
+  const q = query(collection(db, 'coupons'), limit(150));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => d.data() as Coupon));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'coupons');
+    }
+  );
+}
+
+export async function saveOwnStoreCouponFirestore(
+  storeUid: string,
+  coupon: Coupon
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || isVerifiedAdminUser(user) || user.uid !== storeUid) return false;
+  const deterministicId = `store-${sanitizeId(storeUid, storeUid)}`;
+  const path = `coupons/${deterministicId}`;
+  try {
+    const existing = await getDoc(doc(db, 'coupons', deterministicId));
+    const payload = buildCouponPayload(coupon, deterministicId, storeUid, false);
+    if (!existing.exists()) {
+      payload.createdAt = serverTimestamp();
+    }
+    await setDoc(doc(db, 'coupons', deterministicId), payload, { merge: true });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteOwnStoreCouponFirestore(storeUid: string): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || isVerifiedAdminUser(user) || user.uid !== storeUid) return false;
+  const deterministicId = `store-${sanitizeId(storeUid, storeUid)}`;
+  const path = `coupons/${deterministicId}`;
+  try {
+    await deleteDoc(doc(db, 'coupons', deterministicId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveAdminCouponFirestore(coupon: Coupon): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  const targetRestaurantId =
+    coupon.restaurantId === 'all' ? 'all' : sanitizeId(coupon.restaurantId, 'all');
+  const couponId = sanitizeId(
+    coupon.id,
+    targetRestaurantId === 'all'
+      ? `master-${Date.now()}`
+      : `store-${targetRestaurantId}`
+  );
+  const forcedIsPopup = targetRestaurantId === 'all' ? true : Boolean(coupon.isPopup);
+  const path = `coupons/${couponId}`;
+  try {
+    const existing = await getDoc(doc(db, 'coupons', couponId));
+    const payload = buildCouponPayload(coupon, couponId, targetRestaurantId, forcedIsPopup);
+    if (!existing.exists()) {
+      payload.createdAt = serverTimestamp();
+    }
+    await setDoc(doc(db, 'coupons', couponId), payload, { merge: true });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteAdminCouponFirestore(couponId: string): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  const cleanId = sanitizeId(couponId, '');
+  if (!cleanId) return false;
+  const path = `coupons/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'coupons', cleanId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

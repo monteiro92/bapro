@@ -47,6 +47,7 @@ interface AdminMasterPromoCardsSectionProps {
   onDeletePromoCard: (cardId: string) => void;
   onMovePromoCardPriority: (cardId: string, direction: 'up' | 'down', groupOfficial: boolean) => void;
   onSavePromoBoostConfig: (config: PromoBoostConfig) => Promise<void> | void;
+  showGlobalPromoConfig?: boolean;
   onToast: (msg: string) => void;
 }
 
@@ -76,6 +77,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
   onDeletePromoCard,
   onMovePromoCardPriority,
   onSavePromoBoostConfig,
+  showGlobalPromoConfig = true,
   onToast,
 }) => {
   // Configurações globais de impulsionamento de cards
@@ -307,6 +309,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
   return (
     <div className="space-y-5">
       {/* 1. CONFIGURAÇÃO GLOBAL DE IMPULSIONAMENTO DE CARDS */}
+      {showGlobalPromoConfig && (
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-4">
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -369,6 +372,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
           </button>
         </form>
       </div>
+      )}
 
       {/* 2. FILA DE IMPULSIONAMENTOS DE LOJAS (SEPARADA DOS CARDS OFICIAIS) */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3.5">

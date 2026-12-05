@@ -108,11 +108,59 @@
         "icone": { "type": "string", "minLength": 1, "maxLength": 16 },
         "logoUrl": { "type": "string", "maxLength": 500 },
         "turboDelivery": { "type": "boolean", "description": "Indica se a loja oferece Entrega Turbo em até 20 minutos." },
+        "adsTabEnabled": { "type": "boolean", "description": "Controla visibilidade da aba Ads no painel da loja pelo Admin Master." },
+        "bloqueada": { "type": "boolean", "description": "Indica se a loja foi bloqueada pelo Admin Master." },
+        "emDestaque": { "type": "boolean" },
+        "seloVerificado": { "type": "boolean" },
+        "seloAte": { "type": "string", "format": "date-time" },
+        "seloQualidade": { "type": "string", "maxLength": 64 },
+        "cidade": { "type": "string", "maxLength": 100 },
         "neighborhoodFees": { "type": "array", "description": "Taxas de entrega personalizadas por bairro." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "nome", "whatsapp", "email", "aberta", "createdAt"]
+    },
+    "StoreStatus": {
+      "title": "StoreStatus",
+      "description": "Status operacional público não sensível da loja (aberta, bloqueada e aba Ads).",
+      "type": "object",
+      "properties": {
+        "lojaId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "aberta": { "type": "boolean" },
+        "bloqueada": { "type": "boolean" },
+        "adsTabEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lojaId", "aberta", "bloqueada", "updatedAt"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Cupons de desconto (máximo 1 exclusivo por loja com ID store-{uid}, além dos cupons gerenciados pelo Admin Master).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "storeSub": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "discountLabel": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "discountSuffix": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "conditionLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "type": { "type": "string", "enum": ["percent", "fixed"] },
+        "value": { "type": "number" },
+        "minOrder": { "type": "number" },
+        "leftBg": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "accentText": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "emoji": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "active": { "type": "boolean" },
+        "isPopup": { "type": "boolean" },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "restaurantId", "storeTitle", "storeSub", "discountLabel", "discountSuffix", "conditionLabel", "description", "type", "value", "minOrder", "leftBg", "accentText", "emoji", "active", "isPopup"]
     },
     "UserProfile": {
       "title": "UserProfile",
@@ -265,6 +313,14 @@
     "/stores/{storeId}": {
       "schema": { "$ref": "#/entities/Store" },
       "description": "Lojas parceiras cadastradas via AuthRestaurante vinculadas ao UID do dono."
+    },
+    "/store_status/{storeId}": {
+      "schema": { "$ref": "#/entities/StoreStatus" },
+      "description": "Espelho público não sensível de bloqueio, abertura e configuração de aba Ads por loja."
+    },
+    "/coupons/{couponId}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Cupons de loja (ID determinístico store-{uid}, limite 1 por loja) e cupons gerenciados pelo Admin Master."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },

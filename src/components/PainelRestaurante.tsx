@@ -11,15 +11,18 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { ArrowLeft, Crown, LogOut, ShieldCheck, Store } from 'lucide-react';
+import { ArrowLeft, LogOut, ShieldAlert, Store } from 'lucide-react';
 import {
   OwnerCouponInput,
   OwnerCouponsSection,
   OwnerMenuSection,
 } from './OwnerMenuAndCoupons';
 import { OwnerStoreIdentityEditor } from './OwnerStoreIdentityEditor';
-import { OwnerBoostSection } from './OwnerStoriesAndBoost';
-import { AdminMasterBoostsSection } from './AdminMasterBoostsAndStories';
+import {
+  OwnerBoostSection,
+  OwnerStoriesSection,
+  OwnerStoryInput,
+} from './OwnerStoriesAndBoost';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import {
   DEFAULT_BOOST_PACKAGES,
@@ -28,21 +31,22 @@ import {
   DEFAULT_PROMO_BOOST_CONFIG,
   formatBRL,
   getStoreAvatarTheme,
-  isStoreTurboDelivery,
 } from '../data/saboroData';
 import {
   db,
+  deleteOwnStoreCouponFirestore,
   FirestoreOrderDoc,
   handleFirestoreError,
-  isVerifiedAdminUser,
   OperationType,
   PartnerStoreDoc,
-  syncStoreTurboDelivery,
+  saveOwnStoreCouponFirestore,
+  setStoreStatusFirestore,
+  StoreStatusDoc,
+  subscribeOwnStoreCoupons,
 } from '../firebase';
 import {
   AdminOrderLifecycleStatus,
   BoostPackageConfig,
-  BoostRequest,
   BoostSpaceId,
   BranchOrder,
   CategoryKey,
@@ -51,6 +55,7 @@ import {
   OrderStatus,
   PromoBoostConfig,
   PromoCarouselCard,
+  PromoStory,
   Restaurant,
 } from '../types/saboro';
 import { AdminOrderCard } from './AdminOrderCard';
@@ -58,10 +63,10 @@ import { AdminOrderCard } from './AdminOrderCard';
 export interface PainelRestauranteProps {
   user: User;
   onLogout: () => Promise<void> | void;
-  stores?: Restaurant[];
-  setStores?: React.Dispatch<React.SetStateAction<Restaurant[]>>;
-  coupons?: Coupon[];
-  onAddStoreCoupon?: (
+  ownStore?: Restaurant | null;
+  onUpdateOwnStore?: (patch: Partial<Restaurant>) => void;
+  ownCoupons?: Coupon[];
+  onAddOwnCoupon?: (
     store: Restaurant,
     code: string,
     offText: string,
@@ -73,37 +78,27 @@ export interface PainelRestauranteProps {
       description?: string;
     }
   ) => void;
-  onUpdateCoupon?: (couponId: string, patch: Partial<Coupon>) => void;
-  onDeleteCoupon?: (couponId: string) => void;
-  onToggleCouponActive?: (couponId: string) => void;
+  onUpdateOwnCoupon?: (couponId: string, patch: Partial<Coupon>) => void;
+  onDeleteOwnCoupon?: (couponId: string) => void;
+  onToggleOwnCouponActive?: (couponId: string) => void;
   promoCards?: PromoCarouselCard[];
   promoBoostConfig?: PromoBoostConfig;
   onSavePromoCard?: (card: PromoCarouselCard) => void;
   onDeletePromoCard?: (cardId: string) => void;
-  onMovePromoCardPriority?: (cardId: string, direction: 'up' | 'down', groupOfficial: boolean) => void;
-  onSavePromoBoostConfig?: (config: PromoBoostConfig) => Promise<void> | void;
   boostPackages?: BoostPackageConfig[];
-  boostRequests?: BoostRequest[];
   masterPixKey?: string;
   masterWhatsapp?: string;
-  onUpdateBoostPackagePrice?: (spaceId: BoostSpaceId, price: number) => void;
-  onUpdateMasterPixKey?: (pixKey: string) => void;
-  onUpdateMasterWhatsapp?: (wa: string) => void;
-  onApproveBoostRequest?: (requestId: string) => void;
-  onRejectBoostRequest?: (requestId: string) => void;
-  onMasterSetStoreBoost?: (
-    storeId: string,
-    spaceId: BoostSpaceId,
-    mode: 'activate_paid' | 'activate_free_trial' | 'pause'
-  ) => void;
   onRequestStoreBoost?: (storeId: string, spaceId: BoostSpaceId, fallbackStore?: Restaurant) => void;
-  onOpenMasterAdmin?: () => void;
+  storeAdsEnabled?: boolean;
+  stories?: PromoStory[];
+  onPublishStoreStory?: (store: Restaurant, input: OwnerStoryInput) => void;
+  onDeleteStory?: (storyId: string) => void;
   onSyncCustomerOrderStatus?: (orderId: string, status: OrderStatus) => void;
   onExitToClient?: () => void;
   onToast?: (msg: string) => void;
 }
 
-type StoreSubTab = 'orders' | 'menu' | 'coupons' | 'admin';
+type StoreSubTab = 'orders' | 'menu' | 'coupons' | 'admin' | 'stories';
 
 function formatWhatsappDisplay(raw: string): string {
   const nums = raw.replace(/\D/g, '');
@@ -120,41 +115,35 @@ function formatWhatsappDisplay(raw: string): string {
 export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   user,
   onLogout,
-  stores,
-  setStores,
-  coupons,
-  onAddStoreCoupon,
-  onUpdateCoupon,
-  onDeleteCoupon,
-  onToggleCouponActive,
+  ownStore = null,
+  onUpdateOwnStore,
+  ownCoupons,
+  onAddOwnCoupon,
+  onUpdateOwnCoupon,
+  onDeleteOwnCoupon,
+  onToggleOwnCouponActive,
   promoCards = [],
   promoBoostConfig = DEFAULT_PROMO_BOOST_CONFIG,
   onSavePromoCard,
   onDeletePromoCard,
-  onMovePromoCardPriority,
-  onSavePromoBoostConfig,
   boostPackages = DEFAULT_BOOST_PACKAGES,
-  boostRequests = [],
   masterPixKey = DEFAULT_MASTER_PIX_KEY,
   masterWhatsapp = DEFAULT_MASTER_WHATSAPP,
-  onUpdateBoostPackagePrice,
-  onUpdateMasterPixKey,
-  onUpdateMasterWhatsapp,
-  onApproveBoostRequest,
-  onRejectBoostRequest,
-  onMasterSetStoreBoost,
   onRequestStoreBoost,
-  onOpenMasterAdmin,
+  storeAdsEnabled = true,
+  stories = [],
+  onPublishStoreStory,
+  onDeleteStory,
   onSyncCustomerOrderStatus,
   onExitToClient,
   onToast,
 }) => {
-  const isAdminPartner = isVerifiedAdminUser(user);
   const [storeSubTab, setStoreSubTab] = useState<StoreSubTab>('orders');
-  const [adminViewMode, setAdminViewMode] = useState<'master_home' | 'store_boost'>('master_home');
   const [remoteStore, setRemoteStore] = useState<PartnerStoreDoc | null>(null);
+  const [storeStatusDoc, setStoreStatusDoc] = useState<StoreStatusDoc | null>(null);
   const [loadingStore, setLoadingStore] = useState(true);
   const [remoteOrders, setRemoteOrders] = useState<FirestoreOrderDoc[]>([]);
+  const [firestoreCoupons, setFirestoreCoupons] = useState<Coupon[] | null>(null);
   const [localOrderStatusMap, setLocalOrderStatusMap] = useState<
     Record<string, AdminOrderLifecycleStatus>
   >({});
@@ -178,7 +167,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     window.setTimeout(() => setLocalNotice(null), 2600);
   };
 
-  // Escuta documento da loja no Firestore: stores/{user.uid}
+  // Escuta documento exclusivo da própria loja: stores/{user.uid}
   useEffect(() => {
     const storePath = `stores/${user.uid}`;
     const unsub = onSnapshot(
@@ -199,7 +188,33 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     return () => unsub();
   }, [user.uid]);
 
-  // Escuta pedidos ao vivo da loja no Firestore: orders where restaurantId == user.uid
+  // Escuta status público (inclui bloqueada e adsTabEnabled definidos pelo Master)
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, 'store_status', user.uid),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as Partial<StoreStatusDoc>;
+          setStoreStatusDoc({
+            lojaId: data.lojaId || user.uid,
+            aberta: data.aberta !== false,
+            bloqueada: data.bloqueada === true,
+            ...(typeof data.adsTabEnabled === 'boolean'
+              ? { adsTabEnabled: data.adsTabEnabled }
+              : {}),
+          });
+        } else {
+          setStoreStatusDoc(null);
+        }
+      },
+      () => {
+        setStoreStatusDoc(null);
+      }
+    );
+    return () => unsub();
+  }, [user.uid]);
+
+  // Escuta pedidos ao vivo exclusivamente desta loja: orders where restaurantId == user.uid
   useEffect(() => {
     const q = query(
       collection(db, 'orders'),
@@ -219,36 +234,38 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     return () => unsub();
   }, [user.uid]);
 
-  const syncedStore = useMemo(
-    () => stores?.find((s) => s.id === user.uid) || null,
-    [stores, user.uid]
-  );
+  // Escuta cupom próprio da loja no Firestore
+  useEffect(() => {
+    const unsub = subscribeOwnStoreCoupons(user.uid, (docs) => {
+      setFirestoreCoupons(docs);
+    });
+    return () => unsub();
+  }, [user.uid]);
 
   const remoteStoreExtended = remoteStore as (PartnerStoreDoc & { cidade?: string }) | null;
 
-  const storeName =
-    remoteStore?.nome || syncedStore?.name || user.displayName || 'Minha Loja';
-  const storeIsOpen =
-    remoteStore !== null
-      ? remoteStore.aberta
-      : syncedStore
-        ? syncedStore.isOpen
-        : true;
-  const storeTurboDelivery =
-    remoteStore && typeof remoteStore.turboDelivery === 'boolean'
-      ? remoteStore.turboDelivery
-      : syncedStore
-        ? isStoreTurboDelivery(syncedStore)
-        : false;
-  const storeWhatsapp = formatWhatsappDisplay(
-    remoteStore?.whatsapp || syncedStore?.whatsappDisplay || ''
+  const isBlocked = Boolean(
+    remoteStore?.bloqueada || storeStatusDoc?.bloqueada || ownStore?.bloqueada
   );
-  const storeCity = remoteStoreExtended?.cidade || syncedStore?.city || 'Balsas - MA';
+
+  const storeName =
+    remoteStore?.nome || ownStore?.name || user.displayName || 'Minha Loja';
+  const storeIsOpen = isBlocked
+    ? false
+    : remoteStore !== null
+      ? remoteStore.aberta
+      : ownStore
+        ? ownStore.isOpen
+        : true;
+  const storeWhatsapp = formatWhatsappDisplay(
+    remoteStore?.whatsapp || ownStore?.whatsappDisplay || ''
+  );
+  const storeCity = remoteStoreExtended?.cidade || ownStore?.city || 'Balsas - MA';
 
   const mergedOrders = useMemo<BranchOrder[]>(() => {
     const map = new Map<string, BranchOrder>();
 
-    syncedStore?.liveOrders.forEach((o) => {
+    ownStore?.liveOrders.forEach((o) => {
       const key = o.id.replace(/^#/, '').toLowerCase();
       map.set(key, {
         ...o,
@@ -274,16 +291,42 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     });
 
     return Array.from(map.values());
-  }, [syncedStore, remoteOrders, localOrderStatusMap]);
+  }, [ownStore, remoteOrders, localOrderStatusMap]);
 
-  const menuItems = syncedStore?.menu || localMenu;
+  const MAX_STORE_COUPONS = 1;
+  const isAdsTabVisible =
+    !isBlocked &&
+    storeAdsEnabled &&
+    ownStore?.adsTabEnabled !== false &&
+    remoteStore?.adsTabEnabled !== false &&
+    storeStatusDoc?.adsTabEnabled !== false;
+
+  useEffect(() => {
+    if (!isAdsTabVisible && storeSubTab === 'admin') {
+      setStoreSubTab('orders');
+    }
+  }, [isAdsTabVisible, storeSubTab]);
+
+  const menuItems = ownStore?.menu || localMenu;
   const storeCoupons = useMemo(() => {
-    if (coupons) return coupons.filter((c) => c.restaurantId === user.uid);
-    return localCoupons;
-  }, [coupons, localCoupons, user.uid]);
+    const source =
+      firestoreCoupons && firestoreCoupons.length > 0
+        ? firestoreCoupons
+        : ownCoupons && ownCoupons.length > 0
+          ? ownCoupons
+          : localCoupons;
+    return source
+      .filter((c) => c.restaurantId === user.uid && c.isPopup !== true)
+      .slice(0, MAX_STORE_COUPONS);
+  }, [firestoreCoupons, ownCoupons, localCoupons, user.uid]);
+
   const storePromoCards = useMemo(
     () => promoCards.filter((card) => card.storeId === user.uid),
     [promoCards, user.uid]
+  );
+  const storeStories = useMemo(
+    () => stories.filter((st) => st.storeId === user.uid),
+    [stories, user.uid]
   );
 
   const totalRevenue = useMemo(() => {
@@ -291,11 +334,18 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       (sum, o) => (o.status === 'recusado' ? sum : sum + (Number(o.total) || 0)),
       0
     );
-    return Math.max(syncedStore?.revenue || 0, ordersSum);
-  }, [mergedOrders, syncedStore]);
+    return Math.max(ownStore?.revenue || 0, ordersSum);
+  }, [mergedOrders, ownStore]);
 
   const currentRestaurantObj = useMemo<Restaurant>(() => {
-    if (syncedStore) return syncedStore;
+    if (ownStore) {
+      return {
+        ...ownStore,
+        isOpen: storeIsOpen,
+        bloqueada: isBlocked,
+        liveOrders: mergedOrders,
+      };
+    }
     const parts = storeName.trim().split(/\s+/);
     const cleanDigits = (remoteStore?.whatsapp || '').replace(/\D/g, '');
     const waDigits = cleanDigits.startsWith('55') ? cleanDigits : `55${cleanDigits}`;
@@ -319,12 +369,13 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       whatsappNumber: waDigits,
       whatsappDisplay: storeWhatsapp,
       isOpen: storeIsOpen,
+      bloqueada: isBlocked,
       revenue: totalRevenue,
       menu: menuItems,
       liveOrders: mergedOrders,
     };
   }, [
-    syncedStore,
+    ownStore,
     storeName,
     storeCity,
     remoteStore,
@@ -332,21 +383,26 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     user.email,
     storeWhatsapp,
     storeIsOpen,
+    isBlocked,
     totalRevenue,
     menuItems,
     mergedOrders,
   ]);
 
+  const ensureNotBlocked = () => {
+    if (isBlocked) {
+      notify('Sua loja está bloqueada pelo Admin Master. Alterações estão suspensas.');
+      return false;
+    }
+    return true;
+  };
+
   const handleToggleStoreOpen = async () => {
-    if (togglingOpen) return;
+    if (togglingOpen || !ensureNotBlocked()) return;
     const nextOpen = !storeIsOpen;
     setTogglingOpen(true);
 
-    if (setStores) {
-      setStores((prev) =>
-        prev.map((s) => (s.id === user.uid ? { ...s, isOpen: nextOpen } : s))
-      );
-    }
+    onUpdateOwnStore?.({ isOpen: nextOpen });
 
     try {
       if (remoteStore) {
@@ -355,6 +411,9 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           updatedAt: serverTimestamp(),
         });
       }
+      await setStoreStatusFirestore(user.uid, { aberta: nextOpen }, storeIsOpen, false).catch(
+        () => false
+      );
       notify(
         nextOpen
           ? `${storeName} aberta no App Cliente!`
@@ -364,38 +423,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       handleFirestoreError(error, OperationType.UPDATE, `stores/${user.uid}`);
     } finally {
       setTogglingOpen(false);
-    }
-  };
-
-  const handleToggleTurboDelivery = async () => {
-    const nextTurbo = !storeTurboDelivery;
-    if (setStores) {
-      setStores((prev) => {
-        const exists = prev.some((s) => s.id === user.uid);
-        if (exists) {
-          return prev.map((s) =>
-            s.id === user.uid ? { ...s, turboDelivery: nextTurbo } : s
-          );
-        }
-        return [{ ...currentRestaurantObj, turboDelivery: nextTurbo }, ...prev];
-      });
-    }
-
-    try {
-      if (remoteStore) {
-        await updateDoc(doc(db, 'stores', user.uid), {
-          turboDelivery: nextTurbo,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await syncStoreTurboDelivery(user.uid, nextTurbo);
-      notify(
-        nextTurbo
-          ? `Entrega Turbo (20 min) ativada para ${storeName}!`
-          : `Entrega Turbo (20 min) desativada para ${storeName}.`
-      );
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `stores/${user.uid}`);
     }
   };
 
@@ -415,6 +442,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       whatsapp: cleanWhatsapp,
       email: (user.email || `${user.uid}@saboro.pro`).trim().toLowerCase().slice(0, 160),
       aberta: true,
+      bloqueada: false,
     };
 
     try {
@@ -422,6 +450,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         ...payload,
         createdAt: serverTimestamp(),
       });
+      await setStoreStatusFirestore(user.uid, { aberta: true }, true, false).catch(() => false);
       notify(`Loja ${cleanNome} configurada com sucesso!`);
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `stores/${user.uid}`);
@@ -434,6 +463,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     orderId: string,
     novoStatus: AdminOrderLifecycleStatus
   ) => {
+    if (!ensureNotBlocked()) return;
     const normalizedId = orderId.replace(/^#/, '');
     const key = normalizedId.toLowerCase();
     const customerStatusMap: Record<AdminOrderLifecycleStatus, OrderStatus> = {
@@ -453,31 +483,21 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       onSyncCustomerOrderStatus(normalizedId, customerStatusMap[novoStatus]);
     }
 
-    if (setStores) {
-      setStores((prev) =>
-        prev.map((s) =>
-          s.id === user.uid
-            ? {
-                ...s,
-                liveOrders: s.liveOrders.map((ord) =>
-                  ord.id === orderId || ord.id.replace(/^#/, '') === normalizedId
-                    ? { ...ord, status: novoStatus }
-                    : ord
-                ),
-              }
-            : s
-        )
-      );
+    if (ownStore && onUpdateOwnStore) {
+      onUpdateOwnStore({
+        liveOrders: ownStore.liveOrders.map((ord) =>
+          ord.id === orderId || ord.id.replace(/^#/, '') === normalizedId
+            ? { ...ord, status: novoStatus }
+            : ord
+        ),
+      });
     }
   };
 
   const handleAddMenuItem = (newItem: MenuItem) => {
-    if (setStores && syncedStore) {
-      setStores((prev) =>
-        prev.map((s) =>
-          s.id === user.uid ? { ...s, menu: [newItem, ...s.menu] } : s
-        )
-      );
+    if (!ensureNotBlocked()) return;
+    if (ownStore && onUpdateOwnStore) {
+      onUpdateOwnStore({ menu: [newItem, ...ownStore.menu] });
     } else {
       setLocalMenu((prev) => [newItem, ...prev]);
     }
@@ -485,19 +505,13 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   };
 
   const handleUpdateMenuItem = (itemId: string, patch: Partial<MenuItem>) => {
-    if (setStores && syncedStore) {
-      setStores((prev) =>
-        prev.map((s) =>
-          s.id === user.uid
-            ? {
-                ...s,
-                menu: s.menu.map((it) =>
-                  it.id === itemId ? { ...it, ...patch } : it
-                ),
-              }
-            : s
-        )
-      );
+    if (!ensureNotBlocked()) return;
+    if (ownStore && onUpdateOwnStore) {
+      onUpdateOwnStore({
+        menu: ownStore.menu.map((it) =>
+          it.id === itemId ? { ...it, ...patch } : it
+        ),
+      });
     } else {
       setLocalMenu((prev) =>
         prev.map((it) => (it.id === itemId ? { ...it, ...patch } : it))
@@ -507,14 +521,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   };
 
   const handleDeleteMenuItem = (itemId: string) => {
-    if (setStores && syncedStore) {
-      setStores((prev) =>
-        prev.map((s) =>
-          s.id === user.uid
-            ? { ...s, menu: s.menu.filter((it) => it.id !== itemId) }
-            : s
-        )
-      );
+    if (!ensureNotBlocked()) return;
+    if (ownStore && onUpdateOwnStore) {
+      onUpdateOwnStore({
+        menu: ownStore.menu.filter((it) => it.id !== itemId),
+      });
     } else {
       setLocalMenu((prev) => prev.filter((it) => it.id !== itemId));
     }
@@ -522,19 +533,13 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   };
 
   const handleToggleItemAvailability = (itemId: string) => {
-    if (setStores && syncedStore) {
-      setStores((prev) =>
-        prev.map((s) =>
-          s.id === user.uid
-            ? {
-                ...s,
-                menu: s.menu.map((it) =>
-                  it.id === itemId ? { ...it, available: it.available === false } : it
-                ),
-              }
-            : s
-        )
-      );
+    if (!ensureNotBlocked()) return;
+    if (ownStore && onUpdateOwnStore) {
+      onUpdateOwnStore({
+        menu: ownStore.menu.map((it) =>
+          it.id === itemId ? { ...it, available: it.available === false } : it
+        ),
+      });
     } else {
       setLocalMenu((prev) =>
         prev.map((it) =>
@@ -544,26 +549,22 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     }
   };
 
-  const handleCreateStoreCoupon = (input: OwnerCouponInput) => {
-    if (onAddStoreCoupon) {
-      onAddStoreCoupon(currentRestaurantObj, input.code, input.offText, {
-        type: input.type,
-        value: input.value,
-        minOrder: input.minOrder,
-        conditionLabel: input.conditionLabel,
-        description: input.description,
-      });
+  const handleCreateStoreCoupon = async (input: OwnerCouponInput) => {
+    if (!ensureNotBlocked()) return;
+    if (storeCoupons.length >= MAX_STORE_COUPONS) {
+      notify('Limite de 1 cupom por loja atingido. Edite ou exclua o cupom existente.');
       return;
     }
 
     const discountLabel =
       input.type === 'percent' ? `${input.value}%` : `R$ ${input.value}`;
+    const deterministicId = `store-${user.uid}`;
     const newCoupon: Coupon = {
-      id: `sc-${Date.now()}`,
+      id: deterministicId,
       code: input.code,
       restaurantId: user.uid,
       storeTitle: storeName,
-      storeSub: 'Parceiro Saborô',
+      storeSub: 'Exclusivo nesta loja',
       discountLabel,
       discountSuffix: 'OFF',
       conditionLabel: input.conditionLabel,
@@ -577,38 +578,109 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       active: true,
       isPopup: false,
     };
-    setLocalCoupons((prev) => [newCoupon, ...prev]);
+
+    try {
+      await saveOwnStoreCouponFirestore(user.uid, newCoupon);
+    } catch {
+      notify('Não foi possível salvar o cupom na nuvem. Verifique o status da sua loja.');
+      return;
+    }
+
+    if (onAddOwnCoupon) {
+      onAddOwnCoupon(currentRestaurantObj, input.code, input.offText, {
+        type: input.type,
+        value: input.value,
+        minOrder: input.minOrder,
+        conditionLabel: input.conditionLabel,
+        description: input.description,
+      });
+      return;
+    }
+
+    setLocalCoupons([newCoupon]);
     notify(`Cupom ${input.code} criado para ${storeName}!`);
   };
 
-  const handleEditStoreCoupon = (couponId: string, patch: Partial<Coupon>) => {
-    if (onUpdateCoupon) {
-      onUpdateCoupon(couponId, patch);
+  const handleEditStoreCoupon = async (couponId: string, patch: Partial<Coupon>) => {
+    if (!ensureNotBlocked()) return;
+    const target = storeCoupons.find((c) => c.id === couponId);
+    if (!target || target.restaurantId !== user.uid || target.isPopup) {
+      notify('Você só pode editar cupons da sua própria loja.');
       return;
     }
-    setLocalCoupons((prev) =>
-      prev.map((c) => (c.id === couponId ? { ...c, ...patch } : c))
-    );
+    const { restaurantId: _ignoreOwner, isPopup: _ignorePopup, id: _ignoreId, ...safePatch } = patch;
+    const updatedCoupon: Coupon = {
+      ...target,
+      ...safePatch,
+      id: `store-${user.uid}`,
+      restaurantId: user.uid,
+      isPopup: false,
+    };
+
+    try {
+      await saveOwnStoreCouponFirestore(user.uid, updatedCoupon);
+    } catch {
+      notify('Não foi possível atualizar o cupom.');
+      return;
+    }
+
+    if (onUpdateOwnCoupon) {
+      onUpdateOwnCoupon(target.id, safePatch);
+      return;
+    }
+    setLocalCoupons([updatedCoupon]);
     notify('Cupom atualizado!');
   };
 
-  const handleRemoveStoreCoupon = (couponId: string) => {
-    if (onDeleteCoupon) {
-      onDeleteCoupon(couponId);
+  const handleRemoveStoreCoupon = async (couponId: string) => {
+    if (!ensureNotBlocked()) return;
+    const target = storeCoupons.find((c) => c.id === couponId);
+    if (!target || target.restaurantId !== user.uid || target.isPopup) {
+      notify('Você só pode excluir cupons da sua própria loja.');
       return;
     }
-    setLocalCoupons((prev) => prev.filter((c) => c.id !== couponId));
+
+    try {
+      await deleteOwnStoreCouponFirestore(user.uid);
+    } catch {
+      notify('Não foi possível excluir o cupom.');
+      return;
+    }
+
+    if (onDeleteOwnCoupon) {
+      onDeleteOwnCoupon(target.id);
+      return;
+    }
+    setLocalCoupons([]);
     notify('Cupom excluído.');
   };
 
-  const handleToggleCoupon = (couponId: string) => {
-    if (onToggleCouponActive) {
-      onToggleCouponActive(couponId);
+  const handleToggleCoupon = async (couponId: string) => {
+    if (!ensureNotBlocked()) return;
+    const target = storeCoupons.find((c) => c.id === couponId);
+    if (!target || target.restaurantId !== user.uid || target.isPopup) {
+      notify('Você só pode alterar cupons da sua própria loja.');
       return;
     }
-    setLocalCoupons((prev) =>
-      prev.map((c) => (c.id === couponId ? { ...c, active: c.active === false } : c))
-    );
+    const nextActive = target.active === false;
+    try {
+      await saveOwnStoreCouponFirestore(user.uid, {
+        ...target,
+        id: `store-${user.uid}`,
+        restaurantId: user.uid,
+        isPopup: false,
+        active: nextActive,
+      });
+    } catch {
+      notify('Não foi possível atualizar o status do cupom.');
+      return;
+    }
+
+    if (onToggleOwnCouponActive) {
+      onToggleOwnCouponActive(target.id);
+      return;
+    }
+    setLocalCoupons([{ ...target, active: nextActive }]);
   };
 
   const handleUpdateStoreIdentity = async (patch: {
@@ -616,32 +688,13 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     icon: string;
     logoUrl?: string;
   }) => {
-    if (setStores) {
-      setStores((prev) => {
-        const exists = prev.some((s) => s.id === user.uid);
-        if (exists) {
-          return prev.map((s) =>
-            s.id === user.uid
-              ? {
-                  ...s,
-                  category: patch.category,
-                  icon: patch.icon,
-                  logoUrl: patch.logoUrl,
-                }
-              : s
-          );
-        }
-        return [
-          {
-            ...currentRestaurantObj,
-            category: patch.category,
-            icon: patch.icon,
-            logoUrl: patch.logoUrl,
-          },
-          ...prev,
-        ];
-      });
-    }
+    if (!ensureNotBlocked()) return;
+
+    onUpdateOwnStore?.({
+      category: patch.category,
+      icon: patch.icon,
+      logoUrl: patch.logoUrl,
+    });
 
     if (remoteStore) {
       try {
@@ -673,7 +726,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         </div>
       )}
 
-      {/* Top Bar Mobile-First sem cortes */}
+      {/* Top Bar Exclusiva do Dono da Loja */}
       <header className="bg-white border-b border-[#EADFCF] sticky top-0 z-40">
         <div className="max-w-3xl mx-auto px-3 sm:px-4 h-[60px] grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <div className="justify-self-start">
@@ -689,9 +742,14 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             )}
           </div>
 
-          <span className="justify-self-center font-['Nunito',sans-serif] text-[22px] sm:text-2xl font-black tracking-tight text-[#D71920] leading-none whitespace-nowrap">
-            Saborô<span className="text-[#F2A20C]">.</span>
-          </span>
+          <div className="justify-self-center flex items-center gap-1.5">
+            <span className="font-['Nunito',sans-serif] text-[22px] sm:text-2xl font-black tracking-tight text-[#D71920] leading-none whitespace-nowrap">
+              Saborô<span className="text-[#F2A20C]">.</span>
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[10px] font-extrabold whitespace-nowrap">
+              Dono
+            </span>
+          </div>
 
           <div className="justify-self-end">
             <button
@@ -707,8 +765,25 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       </header>
 
       <main className="max-w-3xl mx-auto px-3.5 sm:px-4 pt-4 sm:pt-5 space-y-4">
-        {/* Card de Cadastro Inicial (separado do card da loja) */}
-        {!loadingStore && !remoteStore && !syncedStore && (
+        {isBlocked && (
+          <div
+            role="alert"
+            className="rounded-3xl p-4 sm:p-5 bg-[#FFF0F0] border-2 border-[#D71920] text-[#7F1D1D] flex items-start gap-3 shadow-xs"
+          >
+            <ShieldAlert className="w-5 h-5 text-[#D71920] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h2 className="text-sm font-extrabold text-[#D71920]">
+                Loja bloqueada pelo Admin Master
+              </h2>
+              <p className="text-xs leading-relaxed">
+                Sua loja está temporariamente bloqueada na plataforma e oculta para novos pedidos. Edições, abertura de loja e cupons permanecem desativados até a liberação pelo Admin Master.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Card de Cadastro Inicial */}
+        {!loadingStore && !remoteStore && !ownStore && (
           <form
             onSubmit={handleCreateQuickStore}
             className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3.5"
@@ -785,70 +860,58 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
             <button
               type="button"
-              disabled={togglingOpen}
+              disabled={togglingOpen || isBlocked}
               onClick={() => void handleToggleStoreOpen()}
-              className={`w-full sm:w-auto min-h-[46px] px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold tracking-wide transition active:scale-[0.98] shrink-0 disabled:opacity-70 inline-flex items-center justify-center gap-2 ${
-                storeIsOpen
-                  ? 'bg-[#D71920] hover:bg-[#B8141A] text-white shadow-xs'
-                  : 'bg-[#FFF0F0] hover:bg-[#FFE3E3] text-[#D71920] border-2 border-[#D71920]'
+              className={`w-full sm:w-auto min-h-[46px] px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold tracking-wide transition active:scale-[0.98] shrink-0 disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
+                isBlocked
+                  ? 'bg-red-100 text-[#D71920] border-2 border-[#D71920]'
+                  : storeIsOpen
+                    ? 'bg-[#D71920] hover:bg-[#B8141A] text-white shadow-xs'
+                    : 'bg-[#FFF0F0] hover:bg-[#FFE3E3] text-[#D71920] border-2 border-[#D71920]'
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  storeIsOpen ? 'bg-white animate-pulse' : 'bg-[#D71920]'
+                  isBlocked
+                    ? 'bg-[#D71920]'
+                    : storeIsOpen
+                      ? 'bg-white animate-pulse'
+                      : 'bg-[#D71920]'
                 }`}
               />
-              <span>{storeIsOpen ? 'LOJA ABERTA' : 'LOJA FECHADA'}</span>
+              <span>
+                {isBlocked
+                  ? 'LOJA BLOQUEADA'
+                  : storeIsOpen
+                    ? 'LOJA ABERTA'
+                    : 'LOJA FECHADA'}
+              </span>
             </button>
           </div>
 
-          <OwnerStoreIdentityEditor
-            storeId={user.uid}
-            storeName={storeName}
-            category={currentRestaurantObj.category}
-            icon={getStoreAvatarTheme(currentRestaurantObj).icon}
-            logoUrl={currentRestaurantObj.logoUrl}
-            embedded
-            onSave={handleUpdateStoreIdentity}
-            onToast={notify}
-          />
-
-          {isAdminPartner && (
-            <div className="pt-3 border-t border-[#EADFCF] grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setStoreSubTab('admin');
-                  setAdminViewMode('master_home');
-                }}
-                className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] active:scale-[0.99] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition"
-              >
-                <Crown className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Cards Oficiais, Espaços &amp; PIX Master</span>
-              </button>
-              {onOpenMasterAdmin && (
-                <button
-                  type="button"
-                  onClick={onOpenMasterAdmin}
-                  className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-[0.99] text-[#1F1713] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#D71920] shrink-0" />
-                  <span className="truncate">Abrir Painel Master Completo</span>
-                </button>
-              )}
-            </div>
+          {!isBlocked && (
+            <OwnerStoreIdentityEditor
+              storeId={user.uid}
+              storeName={storeName}
+              category={currentRestaurantObj.category}
+              icon={getStoreAvatarTheme(currentRestaurantObj).icon}
+              logoUrl={currentRestaurantObj.logoUrl}
+              embedded
+              onSave={handleUpdateStoreIdentity}
+              onToast={notify}
+            />
           )}
         </section>
 
-        {/* 4 Abas Horizontais Sem Cortes */}
+        {/* Abas Exclusivas do Dono da Loja */}
         <nav
           aria-label="Navegação do Painel do Lojista"
-          className="grid grid-cols-4 gap-1.5 sm:gap-2"
+          className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5"
         >
           <button
             type="button"
             onClick={() => setStoreSubTab('orders')}
-            className={`min-h-[44px] px-1.5 sm:px-2 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
+            className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
               storeSubTab === 'orders'
                 ? 'bg-[#D71920] text-white shadow-xs'
                 : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
@@ -871,7 +934,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           <button
             type="button"
             onClick={() => setStoreSubTab('menu')}
-            className={`min-h-[44px] px-1.5 sm:px-2 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
+            className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
               storeSubTab === 'menu'
                 ? 'bg-[#D71920] text-white shadow-xs'
                 : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
@@ -894,52 +957,66 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           <button
             type="button"
             onClick={() => setStoreSubTab('coupons')}
-            className={`min-h-[44px] px-1 sm:px-2 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-[3px] sm:gap-1.5 whitespace-nowrap transition ${
+            className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
               storeSubTab === 'coupons'
                 ? 'bg-[#D71920] text-white shadow-xs'
                 : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
             }`}
           >
-            <span
-              className={`inline-flex items-center justify-center shrink-0 ${
-                storeSubTab === 'coupons'
-                  ? 'w-4 h-4'
-                  : 'w-4 h-4 sm:w-5 sm:h-5 rounded-md bg-[#D71920]'
-              }`}
-            >
-              <img
-                src="/assets/aistudio/lucros_4415bfec.png"
-                alt=""
-                aria-hidden="true"
-                className="w-3 h-3 sm:w-3.5 sm:h-3.5 object-contain brightness-0 invert"
-              />
-            </span>
             <span>Cupons</span>
             {storeCoupons.length > 0 && (
               <span
-                className={`px-1 sm:px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold tabular-nums ${
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
                   storeSubTab === 'coupons'
                     ? 'bg-white/20 text-white'
                     : 'bg-[#FFF7EC] text-[#D71920]'
                 }`}
               >
-                {storeCoupons.length}
+                {storeCoupons.length}/1
               </span>
             )}
           </button>
 
+          {isAdsTabVisible && (
+            <button
+              type="button"
+              onClick={() => setStoreSubTab('admin')}
+              className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
+                storeSubTab === 'admin'
+                  ? 'bg-[#D71920] text-white shadow-xs'
+                  : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
+              }`}
+            >
+              <span
+                className={`inline-flex items-center justify-center shrink-0 ${
+                  storeSubTab === 'admin'
+                    ? 'w-4 h-4'
+                    : 'w-5 h-5 rounded-md bg-[#D71920]'
+                }`}
+              >
+                <img
+                  src="/assets/aistudio/lucros_4415bfec.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="w-3.5 h-3.5 object-contain brightness-0 invert"
+                />
+              </span>
+              <span>Ads</span>
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => setStoreSubTab('admin')}
-            className={`min-h-[44px] px-1.5 sm:px-2 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
-              storeSubTab === 'admin'
+            onClick={() => setStoreSubTab('stories')}
+            className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
+              storeSubTab === 'stories'
                 ? 'bg-[#D71920] text-white shadow-xs'
                 : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
             }`}
           >
             <span
               className={`inline-flex items-center justify-center shrink-0 ${
-                storeSubTab === 'admin'
+                storeSubTab === 'stories'
                   ? 'w-4 h-4'
                   : 'w-5 h-5 rounded-md bg-[#D71920]'
               }`}
@@ -951,11 +1028,22 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                 className="w-3.5 h-3.5 object-contain brightness-0 invert"
               />
             </span>
-            <span>Ads</span>
+            <span>Stories</span>
+            {storeStories.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                  storeSubTab === 'stories'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#FFF7EC] text-[#D71920]'
+                }`}
+              >
+                {storeStories.length}
+              </span>
+            )}
           </button>
         </nav>
 
-        {/* ABA 1: PEDIDOS DA LOJA (SOMENTE PEDIDOS REAIS) */}
+        {/* ABA 1: PEDIDOS DA LOJA */}
         {storeSubTab === 'orders' && (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3 px-0.5">
@@ -1021,135 +1109,58 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           />
         )}
 
-        {/* ABA 3: CUPONS */}
+        {/* ABA 3: CUPOM DA LOJA (SOMENTE PRÓPRIA LOJA · LIMITE 1) */}
         {storeSubTab === 'coupons' && (
+          <OwnerCouponsSection
+            storeName={storeName}
+            storeId={user.uid}
+            coupons={storeCoupons}
+            maxCoupons={MAX_STORE_COUPONS}
+            onCreateCoupon={(input) => void handleCreateStoreCoupon(input)}
+            onUpdateCoupon={(couponId, patch) => void handleEditStoreCoupon(couponId, patch)}
+            onDeleteCoupon={(couponId) => void handleRemoveStoreCoupon(couponId)}
+            onToggleCoupon={(couponId) => void handleToggleCoupon(couponId)}
+            onToast={notify}
+            mode="full"
+          />
+        )}
+
+        {/* ABA 4: IMPULSIONAMENTO EXCLUSIVO DO LOJISTA */}
+        {isAdsTabVisible && storeSubTab === 'admin' && (
           <section className="space-y-4">
-            <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-              <div className="space-y-1">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#D71920] text-[11px] font-extrabold">
-                  ⚡ Entrega Expressa
-                </span>
-                <h3 className="text-sm sm:text-base font-extrabold text-[#1F1713]">
-                  Entrega Turbo (até 20 min)
-                </h3>
-                <p className="text-xs text-[#6E5C52]">
-                  Destaca sua loja na opção rápida de entrega do App Cliente.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={storeTurboDelivery}
-                aria-label="Ativar Entrega Turbo (até 20 min)"
-                onClick={() => void handleToggleTurboDelivery()}
-                className={`min-h-[44px] px-4 py-2 rounded-2xl inline-flex items-center justify-between sm:justify-center gap-3 font-extrabold text-xs transition shrink-0 ${
-                  storeTurboDelivery
-                    ? 'bg-[#D71920] text-white shadow-xs'
-                    : 'bg-[#FFF7EC] border border-[#EADFCF] text-[#4A3B33] hover:bg-[#F7EBDC]'
-                }`}
-              >
-                <span>{storeTurboDelivery ? 'Turbo Ativado' : 'Turbo Desativado'}</span>
-                <span
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                    storeTurboDelivery ? 'bg-white/25' : 'bg-[#DECBB5]'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                      storeTurboDelivery ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </span>
-              </button>
-            </div>
-
-            <OwnerCouponsSection
-              storeName={storeName}
-              coupons={storeCoupons}
-              onCreateCoupon={handleCreateStoreCoupon}
-              onUpdateCoupon={handleEditStoreCoupon}
-              onDeleteCoupon={handleRemoveStoreCoupon}
-              onToggleCoupon={handleToggleCoupon}
+            <OwnerBoostSection
+              store={currentRestaurantObj}
+              storeCoupons={storeCoupons}
+              storePromoCards={storePromoCards}
+              promoBoostConfig={promoBoostConfig}
+              packages={boostPackages}
+              masterPixKey={masterPixKey}
+              masterWhatsapp={masterWhatsapp}
+              onRequestBoost={(spaceId) =>
+                onRequestStoreBoost?.(user.uid, spaceId, currentRestaurantObj)
+              }
+              onSavePromoCard={onSavePromoCard}
+              onDeletePromoCard={onDeletePromoCard}
               onToast={notify}
             />
           </section>
         )}
 
-        {/* ABA 4: ADMIN HOME / ESPAÇOS PAGOS / PREÇOS SEMANAIS & PIX MASTER */}
-        {storeSubTab === 'admin' && (
-          <section className="space-y-4">
-            {isAdminPartner && (
-              <div className="bg-white rounded-3xl p-3 border border-[#EADFCF] shadow-xs grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAdminViewMode('master_home')}
-                  className={`min-h-[42px] px-3 py-2 rounded-2xl text-xs font-extrabold transition ${
-                    adminViewMode === 'master_home'
-                      ? 'bg-[#D71920] text-white shadow-xs'
-                      : 'bg-[#FFF7EC] text-[#5C493F] hover:bg-[#F7EBDC]'
-                  }`}
-                >
-                  Admin Home &amp; PIX Master
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAdminViewMode('store_boost')}
-                  className={`min-h-[42px] px-3 py-2 rounded-2xl text-xs font-extrabold transition ${
-                    adminViewMode === 'store_boost'
-                      ? 'bg-[#D71920] text-white shadow-xs'
-                      : 'bg-[#FFF7EC] text-[#5C493F] hover:bg-[#F7EBDC]'
-                  }`}
-                >
-                  Impulsionar Esta Loja
-                </button>
-              </div>
-            )}
-
-            {isAdminPartner && adminViewMode === 'master_home' ? (
-              <AdminMasterBoostsSection
-                stores={stores || [currentRestaurantObj]}
-                coupons={coupons || storeCoupons}
-                packages={boostPackages}
-                requests={boostRequests}
-                promoCards={promoCards}
-                promoBoostConfig={promoBoostConfig}
-                masterPixKey={masterPixKey}
-                masterWhatsapp={masterWhatsapp}
-                onUpdatePackagePrice={(spaceId, price) =>
-                  onUpdateBoostPackagePrice?.(spaceId, price)
-                }
-                onUpdateMasterPixKey={(pix) => onUpdateMasterPixKey?.(pix)}
-                onUpdateMasterWhatsapp={(wa) => onUpdateMasterWhatsapp?.(wa)}
-                onApproveRequest={(reqId) => onApproveBoostRequest?.(reqId)}
-                onRejectRequest={(reqId) => onRejectBoostRequest?.(reqId)}
-                onMasterSetStoreBoost={(storeId, spaceId, mode) =>
-                  onMasterSetStoreBoost?.(storeId, spaceId, mode)
-                }
-                onSavePromoCard={onSavePromoCard}
-                onDeletePromoCard={onDeletePromoCard}
-                onMovePromoCardPriority={onMovePromoCardPriority}
-                onSavePromoBoostConfig={onSavePromoBoostConfig}
-                onToast={notify}
-              />
-            ) : (
-              <OwnerBoostSection
-                store={currentRestaurantObj}
-                storeCoupons={storeCoupons}
-                storePromoCards={storePromoCards}
-                promoBoostConfig={promoBoostConfig}
-                packages={boostPackages}
-                masterPixKey={masterPixKey}
-                masterWhatsapp={masterWhatsapp}
-                onRequestBoost={(spaceId) =>
-                  onRequestStoreBoost?.(user.uid, spaceId, currentRestaurantObj)
-                }
-                onSavePromoCard={onSavePromoCard}
-                onDeletePromoCard={onDeletePromoCard}
-                onToast={notify}
-              />
-            )}
-          </section>
+        {/* ABA 5: STORIES DA LOJA */}
+        {storeSubTab === 'stories' && (
+          <OwnerStoriesSection
+            store={currentRestaurantObj}
+            stories={storeStories}
+            onPublishStory={(input) => {
+              if (!ensureNotBlocked()) return;
+              onPublishStoreStory?.(currentRestaurantObj, input);
+            }}
+            onDeleteStory={(storyId) => {
+              if (!ensureNotBlocked()) return;
+              onDeleteStory?.(storyId);
+            }}
+            onToast={notify}
+          />
         )}
       </main>
     </div>

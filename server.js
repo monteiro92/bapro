@@ -123,23 +123,98 @@ async function requireUser(req, res, next) {
   }
 }
 
+async function isAdminUser(user) {
+  if (!user || user.email_verified !== true) return false;
+  const email = String(user.email || '').trim().toLowerCase();
+  if (email === ADMIN_EMAIL) return true;
+  const adminSnap = await adminDb.collection('admins').doc(user.uid).get();
+  return adminSnap.exists;
+}
+
 async function requireAdmin(req, res, next) {
   try {
-    if (!req.user || req.user.email_verified !== true) {
-      return res.status(403).json({ error: 'Acesso restrito ao Master Admin verificado.' });
-    }
-    const email = String(req.user.email || '').trim().toLowerCase();
-    if (email === ADMIN_EMAIL) {
-      return next();
-    }
-    const adminSnap = await adminDb.collection('admins').doc(req.user.uid).get();
-    if (adminSnap.exists) {
+    if (await isAdminUser(req.user)) {
       return next();
     }
     return res.status(403).json({ error: 'Permissão exclusiva do Master Admin.' });
   } catch {
     return res.status(403).json({ error: 'Falha ao validar permissão administrativa.' });
   }
+}
+
+async function requireStoreOwner(req, res, next) {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Sessão não autenticada.' });
+    }
+    if (await isAdminUser(req.user)) {
+      return res.status(403).json({ error: 'Conta Admin Master não pode operar como Dono da Loja.' });
+    }
+    const storeSnap = await adminDb.collection('stores').doc(req.user.uid).get();
+    if (!storeSnap.exists || storeSnap.data().ownerId !== req.user.uid) {
+      return res.status(403).json({ error: 'Loja não encontrada para esta conta.' });
+    }
+    const storeData = storeSnap.data();
+    if (storeData.bloqueada === true) {
+      return res.status(403).json({ error: 'Loja bloqueada pelo Admin Master.' });
+    }
+    req.ownerStore = storeData;
+    return next();
+  } catch {
+    return res.status(403).json({ error: 'Falha ao validar permissão do Dono da Loja.' });
+  }
+}
+
+function sanitizeCouponPayload(raw, couponId, forcedRestaurantId, forcedIsPopup) {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Dados do cupom inválidos.');
+  }
+  const type = raw.type === 'fixed' ? 'fixed' : 'percent';
+  const rawValue = Number(raw.value);
+  const value =
+    type === 'percent'
+      ? Math.min(95, Math.max(1, Number.isFinite(rawValue) ? rawValue : 10))
+      : Math.min(1000, Math.max(1, Number.isFinite(rawValue) ? rawValue : 10));
+  const rawMin = Number(raw.minOrder);
+  const minOrder = Math.min(10000, Math.max(0, Number.isFinite(rawMin) ? rawMin : 0));
+  const code = String(raw.code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 32);
+  if (!code) {
+    throw new Error('Informe um código válido para o cupom.');
+  }
+
+  return {
+    id: couponId,
+    code,
+    restaurantId: forcedRestaurantId,
+    storeTitle: String(raw.storeTitle || 'Parceiro Saborô').trim().slice(0, 120) || 'Parceiro Saborô',
+    storeSub: String(raw.storeSub || 'Válido nesta loja').trim().slice(0, 120) || 'Válido nesta loja',
+    discountLabel:
+      String(raw.discountLabel || (type === 'percent' ? `${value}%` : `R$ ${value}`)).trim().slice(0, 24) || '10%',
+    discountSuffix:
+      String(raw.discountSuffix || (type === 'percent' ? 'OFF' : 'DESCONTO')).trim().slice(0, 16) || 'OFF',
+    conditionLabel:
+      String(raw.conditionLabel || (minOrder > 0 ? `Mínimo R$ ${minOrder}` : 'Sem mínimo')).trim().slice(0, 80) ||
+      'Sem mínimo',
+    description:
+      String(raw.description || `Cupom ${code} válido para pedidos elegíveis.`).trim().slice(0, 240) ||
+      `Cupom ${code}`,
+    type,
+    value,
+    minOrder,
+    leftBg: String(raw.leftBg || '#D71920').trim().slice(0, 24) || '#D71920',
+    accentText: String(raw.accentText || 'text-[#D71920]').trim().slice(0, 40) || 'text-[#D71920]',
+    emoji: String(raw.emoji || '🎟️').trim().slice(0, 16) || '🎟️',
+    active: raw.active !== false,
+    isPopup: Boolean(forcedIsPopup),
+    ...(typeof raw.expiresAt === 'string' && raw.expiresAt.trim()
+      ? { expiresAt: raw.expiresAt.trim().slice(0, 64) }
+      : {}),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
 }
 
 async function getPromoBoostConfig() {
@@ -388,8 +463,132 @@ app.put('/api/admin/promo-boost-config', requireUser, requireAdmin, async (req, 
   }
 });
 
+app.get('/api/auth/role', requireUser, async (req, res) => {
+  try {
+    if (await isAdminUser(req.user)) {
+      return res.json({ uid: req.user.uid, role: 'master', bloqueada: false });
+    }
+    const storeSnap = await adminDb.collection('stores').doc(req.user.uid).get();
+    if (storeSnap.exists && storeSnap.data().ownerId === req.user.uid) {
+      return res.json({
+        uid: req.user.uid,
+        role: 'owner',
+        bloqueada: storeSnap.data().bloqueada === true,
+      });
+    }
+    return res.json({ uid: req.user.uid, role: 'customer', bloqueada: false });
+  } catch {
+    return res.status(500).json({ error: 'Falha ao verificar perfil.' });
+  }
+});
+
+app.patch('/api/admin/stores/:storeId/block', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const storeId = sanitizeSafeId(req.params.storeId, '');
+    if (!storeId) return res.status(400).json({ error: 'Loja inválida.' });
+    const bloqueada = Boolean(req.body?.bloqueada);
+    const storeRef = adminDb.collection('stores').doc(storeId);
+    const statusRef = adminDb.collection('store_status').doc(storeId);
+    const storeSnap = await storeRef.get();
+    const statusSnap = await statusRef.get();
+    const currentOpen = storeSnap.exists
+      ? Boolean(storeSnap.data().aberta)
+      : statusSnap.exists
+        ? Boolean(statusSnap.data().aberta)
+        : true;
+    const nextOpen = bloqueada ? false : currentOpen;
+
+    const batch = adminDb.batch();
+    if (storeSnap.exists) {
+      batch.update(storeRef, {
+        bloqueada,
+        ...(bloqueada ? { aberta: false } : {}),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    batch.set(
+      statusRef,
+      {
+        lojaId: storeId,
+        aberta: nextOpen,
+        bloqueada,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    await batch.commit();
+    return res.json({ ok: true, storeId, bloqueada, aberta: nextOpen });
+  } catch (error) {
+    console.error('Erro ao bloquear/liberar loja:', error);
+    return res.status(500).json({ error: 'Não foi possível atualizar bloqueio da loja.' });
+  }
+});
+
+app.put('/api/owner/coupon', requireUser, requireStoreOwner, async (req, res) => {
+  try {
+    const couponId = `store-${req.user.uid}`;
+    const docRef = adminDb.collection('coupons').doc(couponId);
+    const existing = await docRef.get();
+    const payload = sanitizeCouponPayload(req.body, couponId, req.user.uid, false);
+    if (!existing.exists) {
+      payload.createdAt = FieldValue.serverTimestamp();
+    }
+    await docRef.set(payload, { merge: true });
+    return res.json({ ok: true, id: couponId });
+  } catch (error) {
+    return res.status(400).json({ error: error.message || 'Erro ao salvar cupom da loja.' });
+  }
+});
+
+app.delete('/api/owner/coupon', requireUser, requireStoreOwner, async (req, res) => {
+  try {
+    const couponId = `store-${req.user.uid}`;
+    await adminDb.collection('coupons').doc(couponId).delete();
+    return res.json({ ok: true, id: couponId });
+  } catch (error) {
+    console.error('Erro ao excluir cupom da loja:', error);
+    return res.status(500).json({ error: 'Não foi possível excluir o cupom.' });
+  }
+});
+
+app.put('/api/admin/coupons/:couponId', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const couponId = sanitizeSafeId(req.params.couponId, `master-cupom-${Date.now()}`);
+    const targetRestaurantId =
+      req.body?.restaurantId === 'all'
+        ? 'all'
+        : sanitizeSafeId(req.body?.restaurantId, 'all');
+    const isPopup = targetRestaurantId === 'all' ? true : Boolean(req.body?.isPopup);
+    const payload = sanitizeCouponPayload(req.body, couponId, targetRestaurantId, isPopup);
+    const docRef = adminDb.collection('coupons').doc(couponId);
+    const existing = await docRef.get();
+    if (!existing.exists) {
+      payload.createdAt = FieldValue.serverTimestamp();
+    }
+    await docRef.set(payload, { merge: true });
+    return res.json({ ok: true, id: couponId });
+  } catch (error) {
+    return res.status(400).json({ error: error.message || 'Erro ao salvar cupom no Master.' });
+  }
+});
+
+app.delete('/api/admin/coupons/:couponId', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const couponId = sanitizeSafeId(req.params.couponId, '');
+    if (!couponId) return res.status(400).json({ error: 'Cupom inválido.' });
+    await adminDb.collection('coupons').doc(couponId).delete();
+    return res.json({ ok: true, id: couponId });
+  } catch (error) {
+    console.error('Erro ao excluir cupom no Master:', error);
+    return res.status(500).json({ error: 'Não foi possível excluir o cupom.' });
+  }
+});
+
 app.post('/api/asaas-pix', requireUser, async (req, res) => {
   try {
+    if (await isAdminUser(req.user)) {
+      return res.status(403).json({ error: 'Admin Master não realiza cobranças de loja.' });
+    }
     if (req.user.firebase?.sign_in_provider === 'anonymous') {
       return res.status(403).json({ error: 'O modo demo não pode gerar cobranças reais.' });
     }
@@ -401,6 +600,9 @@ app.post('/api/asaas-pix', requireUser, async (req, res) => {
       return res.status(403).json({ error: 'Loja não encontrada para esta conta.' });
     }
     const store = storeSnap.data();
+    if (store.bloqueada === true) {
+      return res.status(403).json({ error: 'Loja bloqueada pelo Admin Master.' });
+    }
 
     let plan = BOOST_PLANS[planoId];
     let preparedPromoCard = null;

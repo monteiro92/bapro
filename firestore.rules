@@ -9,7 +9,7 @@ service cloud.firestore {
 
     // 2. Global Hardened Primitives
     function isValidId(id) {
-      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 2 && id.size() <= 140 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -35,10 +35,19 @@ service cloud.firestore {
       );
     }
 
-    function isOwnStore(restaurantId) {
+    function isStoreOwnerOnly(restaurantId) {
       return isSignedIn() &&
+        !isAdmin() &&
         restaurantId == request.auth.uid &&
         exists(/databases/$(database)/documents/stores/$(request.auth.uid));
+    }
+
+    function isStoreNotBlocked(restaurantId) {
+      return get(/databases/$(database)/documents/stores/$(restaurantId)).data.get('bloqueada', false) == false;
+    }
+
+    function isOwnStore(restaurantId) {
+      return isStoreOwnerOnly(restaurantId) && isStoreNotBlocked(restaurantId);
     }
 
     function isValidStatus(status) {
@@ -117,6 +126,13 @@ service cloud.firestore {
           (data.logoUrl == '' || data.logoUrl.matches('^https?://.*') || data.logoUrl.matches('^/.*'))
         )) &&
         (!('turboDelivery' in data) || data.turboDelivery is bool) &&
+        (!('adsTabEnabled' in data) || data.adsTabEnabled is bool) &&
+        (!('bloqueada' in data) || data.bloqueada is bool) &&
+        (!('emDestaque' in data) || data.emDestaque is bool) &&
+        (!('seloVerificado' in data) || data.seloVerificado is bool) &&
+        (!('seloAte' in data) || (data.seloAte is string && data.seloAte.size() <= 64)) &&
+        (!('seloQualidade' in data) || (data.seloQualidade is string && data.seloQualidade.size() <= 64)) &&
+        (!('cidade' in data) || (data.cidade is string && data.cidade.size() <= 100)) &&
         (!('neighborhoodFees' in data) || (
           data.neighborhoodFees is list &&
           data.neighborhoodFees.size() <= 50 &&
@@ -133,6 +149,60 @@ service cloud.firestore {
           )
         )) &&
         data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidStoreStatus(data, storeId) {
+      return isValidId(storeId) &&
+        data.keys().hasAll(['lojaId', 'aberta', 'bloqueada', 'updatedAt']) &&
+        data.keys().hasOnly(['lojaId', 'aberta', 'bloqueada', 'adsTabEnabled', 'updatedAt']) &&
+        data.lojaId is string &&
+        data.lojaId == storeId &&
+        data.aberta is bool &&
+        data.bloqueada is bool &&
+        (!('adsTabEnabled' in data) || data.adsTabEnabled is bool) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCoupon(data, couponId) {
+      return isValidId(couponId) &&
+        data.keys().hasAll([
+          'id', 'code', 'restaurantId', 'storeTitle', 'storeSub',
+          'discountLabel', 'discountSuffix', 'conditionLabel', 'description',
+          'type', 'value', 'minOrder', 'leftBg', 'accentText', 'emoji',
+          'active', 'isPopup'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'code', 'restaurantId', 'storeTitle', 'storeSub',
+          'discountLabel', 'discountSuffix', 'conditionLabel', 'description',
+          'type', 'value', 'minOrder', 'leftBg', 'accentText', 'emoji',
+          'active', 'isPopup', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string &&
+        data.id == couponId &&
+        isNonEmptyString(data.code, 32) &&
+        (data.restaurantId == 'all' || isValidId(data.restaurantId)) &&
+        isNonEmptyString(data.storeTitle, 120) &&
+        isNonEmptyString(data.storeSub, 120) &&
+        isNonEmptyString(data.discountLabel, 24) &&
+        isNonEmptyString(data.discountSuffix, 16) &&
+        isNonEmptyString(data.conditionLabel, 80) &&
+        isNonEmptyString(data.description, 240) &&
+        data.type in ['percent', 'fixed'] &&
+        (data.value is int || data.value is float) &&
+        data.value > 0 &&
+        data.value <= 1000 &&
+        (data.type != 'percent' || data.value <= 95) &&
+        (data.minOrder is int || data.minOrder is float) &&
+        data.minOrder >= 0 &&
+        data.minOrder <= 10000 &&
+        isNonEmptyString(data.leftBg, 24) &&
+        isNonEmptyString(data.accentText, 40) &&
+        isNonEmptyString(data.emoji, 16) &&
+        data.active is bool &&
+        data.isPopup is bool &&
+        (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 64)) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
         (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
@@ -257,22 +327,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 4. Partner Stores Collection (PII isolated to owner & admin)
+    // 4. Partner Stores Collection (PII isolated to owner & admin; strict profile & block separation)
     match /stores/{storeId} {
       allow get: if isSignedIn() && isValidId(storeId) && (
-        isAdmin() || storeId == request.auth.uid || existing().ownerId == request.auth.uid
+        isAdmin() || (!isAdmin() && (storeId == request.auth.uid || existing().ownerId == request.auth.uid))
       );
 
       allow list: if isSignedIn() && (
-        isAdmin() || resource.data.ownerId == request.auth.uid
+        isAdmin() || (!isAdmin() && resource.data.ownerId == request.auth.uid)
       );
 
       allow create: if isSignedIn() &&
+        !isAdmin() &&
         isValidId(storeId) &&
         storeId == request.auth.uid &&
         incoming().keys().hasAll(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'createdAt']) &&
-        incoming().keys().hasOnly(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'createdAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'bloqueada', 'createdAt']) &&
         isValidStore(incoming(), storeId) &&
+        incoming().get('bloqueada', false) == false &&
         (
           request.auth.token.firebase.sign_in_provider == 'anonymous' ||
           !('email' in request.auth.token) ||
@@ -281,29 +353,117 @@ service cloud.firestore {
         incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time;
 
-      allow update: if isSignedIn() &&
-        isValidId(storeId) &&
+      allow update: if isValidId(storeId) &&
         isValidStore(incoming(), storeId) &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        (isAdmin() || existing().ownerId == request.auth.uid) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl', 'neighborhoodFees', 'turboDelivery', 'updatedAt']);
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nome', 'whatsapp', 'aberta', 'bloqueada', 'adsTabEnabled',
+              'categoria', 'icone', 'logoUrl', 'neighborhoodFees', 'turboDelivery',
+              'emDestaque', 'seloVerificado', 'seloAte', 'seloQualidade', 'cidade', 'updatedAt'
+            ])
+          ) ||
+          (
+            isStoreOwnerOnly(storeId) &&
+            existing().ownerId == request.auth.uid &&
+            existing().get('bloqueada', false) == false &&
+            incoming().get('bloqueada', false) == existing().get('bloqueada', false) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl', 'neighborhoodFees', 'updatedAt'
+            ])
+          )
+        );
 
       allow delete: if false;
+    }
+
+    // Public non-PII store status mirror (aberta, bloqueada, adsTabEnabled)
+    match /store_status/{storeId} {
+      allow get: if isValidId(storeId);
+      allow list: if true;
+      allow create: if isValidStoreStatus(incoming(), storeId) && (
+        isAdmin() ||
+        (
+          isStoreOwnerOnly(storeId) &&
+          isStoreNotBlocked(storeId) &&
+          incoming().bloqueada == false &&
+          !('adsTabEnabled' in incoming())
+        )
+      );
+      allow update: if isValidStoreStatus(incoming(), storeId) &&
+        incoming().lojaId == existing().lojaId &&
+        (
+          isAdmin() ||
+          (
+            isOwnStore(storeId) &&
+            existing().bloqueada == false &&
+            incoming().bloqueada == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['aberta', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(storeId);
+    }
+
+    // Coupons Collection (Max 1 coupon per store at deterministic ID store-{uid}; Master manages all)
+    match /coupons/{couponId} {
+      allow get: if isValidId(couponId) && (
+        isAdmin() ||
+        existing().active == true ||
+        (!isAdmin() && isSignedIn() && existing().restaurantId == request.auth.uid && existing().isPopup == false)
+      );
+
+      allow list: if isAdmin() ||
+        resource.data.active == true ||
+        (!isAdmin() && isSignedIn() && resource.data.restaurantId == request.auth.uid && resource.data.isPopup == false);
+
+      allow create: if isAdmin()
+        ? isValidCoupon(incoming(), couponId)
+        : (
+            isOwnStore(request.auth.uid) &&
+            couponId == ('store-' + request.auth.uid) &&
+            isValidCoupon(incoming(), couponId) &&
+            incoming().restaurantId == request.auth.uid &&
+            incoming().isPopup == false
+          );
+
+      allow update: if isAdmin()
+        ? (isValidCoupon(incoming(), couponId) && incoming().id == existing().id)
+        : (
+            isOwnStore(request.auth.uid) &&
+            couponId == ('store-' + request.auth.uid) &&
+            isValidCoupon(incoming(), couponId) &&
+            existing().restaurantId == request.auth.uid &&
+            incoming().restaurantId == request.auth.uid &&
+            existing().isPopup == false &&
+            incoming().isPopup == false &&
+            incoming().id == existing().id
+          );
+
+      allow delete: if isAdmin()
+        ? isValidId(couponId)
+        : (
+            isOwnStore(request.auth.uid) &&
+            couponId == ('store-' + request.auth.uid) &&
+            existing().restaurantId == request.auth.uid &&
+            existing().isPopup == false
+          );
     }
 
     // 5. Orders Collection (Contains customer PII)
     match /orders/{orderId} {
       allow get: if isSignedIn() && isValidId(orderId) && (
         isAdmin() ||
-        isOwnStore(existing().restaurantId) ||
+        isStoreOwnerOnly(existing().restaurantId) ||
         (isVerifiedUser() && existing().ownerUid == request.auth.uid)
       );
 
       allow list: if isSignedIn() && (
         isAdmin() ||
-        resource.data.restaurantId == request.auth.uid ||
+        (!isAdmin() && resource.data.restaurantId == request.auth.uid) ||
         (isVerifiedUser() && resource.data.ownerUid == request.auth.uid)
       );
 

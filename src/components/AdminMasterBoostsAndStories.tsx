@@ -52,6 +52,8 @@ interface AdminMasterBoostsSectionProps {
   onDeletePromoCard?: (cardId: string) => void;
   onMovePromoCardPriority?: (cardId: string, direction: 'up' | 'down', groupOfficial: boolean) => void;
   onSavePromoBoostConfig?: (config: PromoBoostConfig) => Promise<void> | void;
+  showRequestsAndStoreControls?: boolean;
+  showGlobalPromoConfig?: boolean;
   onToast?: (msg: string) => void;
 }
 
@@ -80,6 +82,8 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
   onDeletePromoCard,
   onMovePromoCardPriority,
   onSavePromoBoostConfig,
+  showRequestsAndStoreControls = true,
+  showGlobalPromoConfig = true,
   onToast,
 }) => {
   const pendingRequests = requests.filter((r) => r.status === 'aguardando_aprovacao');
@@ -102,10 +106,13 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
             onDeletePromoCard={onDeletePromoCard}
             onMovePromoCardPriority={onMovePromoCardPriority}
             onSavePromoBoostConfig={onSavePromoBoostConfig}
+            showGlobalPromoConfig={showGlobalPromoConfig}
             onToast={onToast}
           />
         )}
 
+      {showRequestsAndStoreControls && (
+      <>
       {/* 1. Fila de Aprovação de Solicitações */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -332,6 +339,8 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
           </div>
         </div>
       </div>
+      </>
+      )}
     </section>
   );
 };

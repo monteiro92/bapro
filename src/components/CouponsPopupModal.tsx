@@ -22,7 +22,9 @@ export const CouponsPopupModal: React.FC<CouponsPopupModalProps> = ({
   const [activeSlide, setActiveSlide] = useState(0);
   const carouselRef = useRef<HTMLDivElement>(null);
 
-  const visibleCoupons = coupons.filter((c) => c.active !== false && c.isPopup !== false);
+  const visibleCoupons = coupons.filter(
+    (c) => c.active !== false && (c.isPopup === true || c.restaurantId === 'all')
+  );
 
   const triggerClose = () => {
     if (closing) return;

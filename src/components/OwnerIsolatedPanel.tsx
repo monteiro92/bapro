@@ -71,6 +71,7 @@ interface OwnerIsolatedPanelProps {
   }) => void;
   onExitToClient: () => void;
   onToast: (msg: string) => void;
+  onToggleBlocked?: () => void;
   masterBanner?: {
     onBackToMaster: () => void;
   };
@@ -105,6 +106,7 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
   onUpdateIdentity,
   onExitToClient,
   onToast,
+  onToggleBlocked,
   masterBanner,
 }) => {
   const [activeTab, setActiveTab] = useState<OwnerTab>('orders');
@@ -116,20 +118,36 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
 
   return (
     <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] pb-16">
-      {/* Barra exclusiva do Master somente quando o próprio Master entra para inspecionar */}
+      {/* Barra exclusiva do Master somente quando o próprio Master entra para administrar */}
       {masterBanner && (
         <div className="bg-neutral-950 text-white px-4 py-2.5 border-b border-white/10">
           <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
             <span>
-              👑 <strong>Modo Master</strong> • Visualizando painel de {store.name}
+              👑 <strong>Admin Master</strong> • Administrando {store.name}{' '}
+              {store.bloqueada ? '(Bloqueada)' : ''}
             </span>
-            <button
-              type="button"
-              onClick={masterBanner.onBackToMaster}
-              className="px-3.5 py-1.5 rounded-xl bg-[#FFB52E] text-neutral-950 font-extrabold hover:brightness-95 transition"
-            >
-              Voltar ao Painel Geral
-            </button>
+            <div className="flex items-center gap-2">
+              {onToggleBlocked && (
+                <button
+                  type="button"
+                  onClick={onToggleBlocked}
+                  className={`px-3.5 py-1.5 rounded-xl font-extrabold transition ${
+                    store.bloqueada
+                      ? 'bg-emerald-500 text-white hover:bg-emerald-600'
+                      : 'bg-[#D71920] text-white hover:bg-[#B8141A]'
+                  }`}
+                >
+                  {store.bloqueada ? 'Liberar Loja' : 'Bloquear Loja'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={masterBanner.onBackToMaster}
+                className="px-3.5 py-1.5 rounded-xl bg-[#FFB52E] text-neutral-950 font-extrabold hover:brightness-95 transition"
+              >
+                Voltar ao Painel Master
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -424,7 +442,9 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
 
             <OwnerCouponsSection
               storeName={store.name}
+              storeId={store.id}
               coupons={storeCoupons}
+              maxCoupons={1}
               onCreateCoupon={onCreateCoupon}
               onUpdateCoupon={(couponId, patch) => onUpdateCoupon?.(couponId, patch)}
               onDeleteCoupon={(couponId) => onDeleteCoupon?.(couponId)}

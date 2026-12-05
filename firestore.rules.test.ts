@@ -123,4 +123,36 @@ export const DIRTY_DOZEN_PAYLOADS: DirtyDozenScenario[] = [
     payload: { pricePerPeriod: 0.01, approvalMode: 'automatico' },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    name: '15. Store owner creating second coupon with non-deterministic ID or isPopup true',
+    operation: 'create',
+    path: 'coupons/store-1-second',
+    auth: { uid: 'store-1', email: 'loja1@example.com', email_verified: true },
+    payload: { id: 'store-1-second', restaurantId: 'store-1', isPopup: true, active: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '16. Store owner modifying another store coupon',
+    operation: 'update',
+    path: 'coupons/store-store-2',
+    auth: { uid: 'store-1', email: 'loja1@example.com', email_verified: true },
+    payload: { id: 'store-store-2', restaurantId: 'store-2', isPopup: false, active: false },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '17. Store owner unblocking own store or toggling adsTabEnabled',
+    operation: 'update',
+    path: 'stores/store-1',
+    auth: { uid: 'store-1', email: 'loja1@example.com', email_verified: true },
+    payload: { bloqueada: false, adsTabEnabled: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '18. Store owner reading another store document',
+    operation: 'get',
+    path: 'stores/store-2',
+    auth: { uid: 'store-1', email: 'loja1@example.com', email_verified: true },
+    expected: 'PERMISSION_DENIED',
+  },
 ];
+

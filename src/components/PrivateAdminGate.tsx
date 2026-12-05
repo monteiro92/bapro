@@ -83,10 +83,10 @@ export const PrivateAdminGate: React.FC<PrivateAdminGateProps> = ({
             <div className="space-y-4">
               <div className="rounded-2xl bg-[#FFF0F0] border border-[#F3C8CA] p-4 space-y-1">
                 <p className="text-xs font-extrabold text-[#D71920]">
-                  Conta atual sem acesso administrativo
+                  Acesso exclusivo do Admin Master
                 </p>
                 <p className="text-xs text-[#5C493F] break-all">
-                  Conectado como {authUser.email || 'usuário atual'}. Entre com {ADMIN_BOOTSTRAP_EMAIL} para continuar.
+                  Conectado como {authUser.email || 'usuário atual'}. Contas de Dono da Loja ou cliente não têm acesso ao painel Master. Entre com {ADMIN_BOOTSTRAP_EMAIL}.
                 </p>
               </div>
               <button

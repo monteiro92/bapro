@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -45,16 +45,30 @@ interface Destaque {
 interface Props {
   user: User | null;
   lojas: Restaurant[];
+  currentStore?: Restaurant;
   onToast: (message: string) => void;
 }
 
-export function AdminMasterDestaques({ user, lojas, onToast }: Props) {
+export function AdminMasterDestaques({ user, lojas, currentStore, onToast }: Props) {
   const isMaster = isVerifiedAdminUser(user);
+  const [selectedStoreId, setSelectedStoreId] = useState<string>(
+    () => currentStore?.id || lojas[0]?.id || ''
+  );
+
+  useEffect(() => {
+    if (currentStore?.id) {
+      setSelectedStoreId(currentStore.id);
+    } else if (!selectedStoreId && lojas[0]?.id) {
+      setSelectedStoreId(lojas[0].id);
+    }
+  }, [currentStore?.id, lojas, selectedStoreId]);
+
+  const activeStore =
+    lojas.find((loja) => loja.id === selectedStoreId) || currentStore || lojas[0];
+  const storeNome = activeStore?.name?.trim() || 'Saborô';
+  const storeCidade = activeStore?.city?.trim() || 'Balsas';
 
   const [destaques, setDestaques] = useState<Destaque[]>([]);
-  const [lojaSelecionadaId, setLojaSelecionadaId] = useState('');
-  const [nomeManual, setNomeManual] = useState('');
-  const [cidadeManual, setCidadeManual] = useState('Balsas');
   const [descontoTexto, setDescontoTexto] = useState('50%');
   const [diasDuracao, setDiasDuracao] = useState(7);
   const [bannerUrl, setBannerUrl] = useState(BANNERS_PADRAO[0]);
@@ -81,11 +95,6 @@ export function AdminMasterDestaques({ user, lojas, onToast }: Props) {
   useEffect(() => () => {
     if (previewLocal) URL.revokeObjectURL(previewLocal);
   }, [previewLocal]);
-
-  const lojaSelecionada = useMemo(
-    () => lojas.find((loja) => loja.id === lojaSelecionadaId),
-    [lojas, lojaSelecionadaId]
-  );
 
   if (!isMaster) {
     return (
@@ -130,11 +139,6 @@ export function AdminMasterDestaques({ user, lojas, onToast }: Props) {
 
   const handleSalvarBanner = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const nome = lojaSelecionada?.name || nomeManual.trim();
-    if (!nome) {
-      setErro('Selecione uma loja ou informe o nome do restaurante.');
-      return;
-    }
     if (bannerUrl.startsWith('blob:')) {
       setErro('A imagem está apenas na prévia local. Envie-a ao Storage ou escolha um banner pronto.');
       return;
@@ -142,13 +146,12 @@ export function AdminMasterDestaques({ user, lojas, onToast }: Props) {
     setSalvando(true);
     setErro('');
     try {
-      const idFinal = lojaSelecionada?.id || `manual_${Date.now()}`;
-      const cidade = lojaSelecionada?.city || cidadeManual.trim() || 'Balsas';
+      const idFinal = activeStore?.id || `manual_${Date.now()}`;
       const expiraEm = new Date(Date.now() + diasDuracao * 86400000).toISOString();
       await setDoc(doc(db, 'destaques_ativos', idFinal), {
         lojaId: idFinal,
-        lojaNome: nome,
-        cidade,
+        lojaNome: storeNome,
+        cidade: storeCidade,
         descontoTexto,
         bannerUrl,
         icone: '🔥',
@@ -158,7 +161,6 @@ export function AdminMasterDestaques({ user, lojas, onToast }: Props) {
         updatedAt: serverTimestamp(),
       }, { merge: true });
 
-      setNomeManual('');
       onToast('Banner publicado na vitrine Restaurantes em destaque!');
     } catch (error) {
       console.error(error);
@@ -224,18 +226,21 @@ export function AdminMasterDestaques({ user, lojas, onToast }: Props) {
 
       <form onSubmit={handleSalvarBanner} className="space-y-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
         <h3 className="text-sm font-bold text-gray-900">Adicionar / Editar Banner na Vitrine</h3>
-        <div>
-          <label className="mb-1 block text-[11px] font-bold text-gray-500">Vincular loja cadastrada (opcional)</label>
-          <select value={lojaSelecionadaId} onChange={(event) => setLojaSelecionadaId(event.target.value)} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-xs font-semibold text-gray-800">
-            <option value="">-- Digitar nome manualmente --</option>
-            {lojas.map((loja) => <option key={loja.id} value={loja.id}>{loja.name} ({loja.city || 'Balsas'})</option>)}
-          </select>
-        </div>
-        {!lojaSelecionada && (
-          <div className="grid grid-cols-2 gap-2">
-            <input value={nomeManual} onChange={(event) => setNomeManual(event.target.value)} placeholder="Nome do restaurante" className="min-w-0 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-xs" />
-            <input value={cidadeManual} onChange={(event) => setCidadeManual(event.target.value)} placeholder="Cidade" className="min-w-0 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-xs" />
-          </div>
+        {lojas.length > 0 && (
+          <label className="block text-[10px] font-bold text-gray-500">
+            Loja selecionada
+            <select
+              value={activeStore?.id || ''}
+              onChange={(event) => setSelectedStoreId(event.target.value)}
+              className="mt-1 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-900"
+            >
+              {lojas.map((loja) => (
+                <option key={loja.id} value={loja.id}>
+                  {loja.name} ({loja.city})
+                </option>
+              ))}
+            </select>
+          </label>
         )}
         <div className="grid grid-cols-3 gap-2">
           <label className="text-[10px] font-bold text-gray-500">Selo % OFF
@@ -268,8 +273,8 @@ export function AdminMasterDestaques({ user, lojas, onToast }: Props) {
           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />
           <span className="absolute right-2 top-2 rounded-bl-lg rounded-tr-lg bg-red-600 px-2 py-1 text-[10px] font-black text-white">{descontoTexto} OFF</span>
           <div className="absolute bottom-3 left-3 text-white">
-            <p className="text-sm font-extrabold text-amber-400">{lojaSelecionada?.name || nomeManual || 'Saborô'}</p>
-            <p className="text-[11px] text-gray-200">{lojaSelecionada?.city || cidadeManual || 'Balsas'}</p>
+            <p className="text-sm font-extrabold text-amber-400">{storeNome}</p>
+            <p className="text-[11px] text-gray-200">{storeCidade}</p>
           </div>
         </div>
         {erro && <p role="alert" className="text-xs font-semibold text-red-600">{erro}</p>}

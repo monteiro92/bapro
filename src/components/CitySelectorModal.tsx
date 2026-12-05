@@ -276,16 +276,11 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
         )}
 
         <div className="flex-1 overflow-y-auto overscroll-contain no-scrollbar flex flex-col">
-          {/* Hero com foto aérea da cidade de fundo e mascote Saborô */}
+          {/* Hero com mascote Saborô */}
           <div
             aria-hidden="true"
             className="relative h-[186px] sm:h-[204px] shrink-0 overflow-hidden bg-[#FFE9C4]"
           >
-            <img
-              src="/assets/aistudio/IMG_3189_98db88d0.webp"
-              alt=""
-              className="absolute inset-0 w-full h-full object-cover object-center scale-105"
-            />
             <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-amber-950/10 to-transparent" />
             <img
               src="/assets/saboro-mascote.jpg"

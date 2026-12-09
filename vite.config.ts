@@ -27,8 +27,8 @@ export default defineConfig(() => {
           short_name: 'Saborô.',
           description:
             'Delivery de comida em Balsas e Riachão - MA com cupons exclusivos, cardápio interativo e pedido direto no WhatsApp.',
-          theme_color: '#D92027',
-          background_color: '#FFF6E3',
+          theme_color: '#2B0F10',
+          background_color: '#2B0F10',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',
@@ -36,19 +36,19 @@ export default defineConfig(() => {
           lang: 'pt-BR',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/pwa-192x192.png?v=2',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/pwa-512x512.png?v=2',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/pwa-maskable-512x512.png?v=2',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

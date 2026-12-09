@@ -256,10 +256,6 @@ export default function App() {
     }
     document.documentElement.classList.remove('dark');
     document.documentElement.dataset.themePref = 'light';
-    const metaTheme = document.getElementById('saboro-theme-color');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', '#FFFFFF');
-    }
   }, []);
 
   const [selectedNeighborhoodId, setSelectedNeighborhoodId] = useState<string>(() => {

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Store } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Share2, Store } from 'lucide-react';
 
 interface PreLaunchRedencaoScreenProps {
   onOpenBusinessSignup: () => void;
@@ -8,9 +8,97 @@ interface PreLaunchRedencaoScreenProps {
 export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = ({
   onOpenBusinessSignup,
 }) => {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#2B0F10';
+
+    document.documentElement.style.backgroundColor = '#2B0F10';
+    document.body.style.backgroundColor = '#2B0F10';
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#2B0F10');
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, []);
+
+  const handleShare = async () => {
+    const shareUrl = window.location.href;
+    const shareData = {
+      title: 'Saborô — Redenção',
+      text: 'Em breve em Redenção! Cadastro aberto para restaurantes e lojas venderem no Saborô sem taxa e sem mensalidade.',
+      url: shareUrl,
+    };
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share(shareData);
+        return;
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2400);
+    } catch {
+      // Fallback textarea copy
+      try {
+        const input = document.createElement('textarea');
+        input.value = shareUrl;
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2400);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   return (
-    <div className="min-h-dvh w-full bg-[#2B0F10] text-[#FFF6E6] font-['Nunito',sans-serif] flex flex-col items-center justify-center px-6 py-8 sm:py-10">
-      <div className="w-full max-w-[390px] min-h-[min(780px,calc(100dvh-64px))] flex flex-col items-center justify-between gap-6 text-center mx-auto">
+    <div className="relative min-h-dvh w-full bg-[#2B0F10] text-[#FFF6E6] font-['Nunito',sans-serif] flex flex-col items-center justify-center px-6 pt-[calc(env(safe-area-inset-top,0px)+28px)] pb-[calc(env(safe-area-inset-bottom,0px)+28px)]">
+      <div aria-hidden="true" className="fixed inset-0 bg-[#2B0F10] -z-10" />
+
+      <div className="w-full max-w-[390px] relative min-h-[min(760px,calc(100dvh-72px))] flex flex-col items-center justify-between gap-6 text-center mx-auto">
+        <button
+          type="button"
+          onClick={() => void handleShare()}
+          aria-label="Compartilhar link do Saborô"
+          title="Compartilhar"
+          className="absolute top-0 right-0 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 text-[#FFF6E6] flex items-center justify-center transition cursor-pointer"
+        >
+          {copied ? (
+            <Check className="w-[18px] h-[18px] text-[#F2B632]" strokeWidth={2.5} />
+          ) : (
+            <Share2 className="w-[18px] h-[18px]" strokeWidth={2.2} />
+          )}
+        </button>
+
+        {copied && (
+          <div
+            role="status"
+            className="fixed top-[calc(env(safe-area-inset-top,0px)+16px)] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#FFF6E6] text-[#2B0F10] text-xs font-extrabold shadow-lg whitespace-nowrap"
+          >
+            Link copiado para compartilhar!
+          </div>
+        )}
+
         {/* Topo: Marca e Tagline */}
         <header className="flex flex-col items-center pt-1">
           <h1 className="font-['Nunito',sans-serif] text-[54px] leading-none font-black tracking-[-0.04em] text-[#F2B632] select-none">

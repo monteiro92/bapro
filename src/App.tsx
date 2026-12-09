@@ -2719,7 +2719,7 @@ export default function App() {
         />
       ) : isBusinessSignupOpen ? (
         <AuthRestaurante
-          defaultCadastro={true}
+          defaultCadastro={false}
           cityContext="Redenção"
           onLoginSuccess={handlePartnerLoginSuccess}
           onCancel={() => setIsBusinessSignupOpen(false)}

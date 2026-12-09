@@ -174,8 +174,8 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
   };
 
   return (
-    <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] flex flex-col">
-      <header className="bg-white border-b border-[#EADFCF] sticky top-0 z-30">
+    <div className="h-dvh w-full bg-[#FFF7EC] text-[#1F1713] flex flex-col overflow-hidden">
+      <header className="shrink-0 bg-white border-b border-[#EADFCF] pt-[env(safe-area-inset-top,0px)] z-30">
         <div className="max-w-lg w-full mx-auto px-3.5 sm:px-4 h-[60px] flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
             <span className="font-['Nunito',sans-serif] text-xl sm:text-2xl font-black tracking-tight text-[#D71920] leading-none shrink-0">
@@ -199,7 +199,7 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
         </div>
       </header>
 
-      <div className="flex-1 flex flex-col justify-center px-4 py-8">
+      <div className="flex-1 overflow-y-auto overscroll-contain px-4 pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+32px)]">
         <div className="max-w-sm w-full mx-auto space-y-5">
           {/* Marca Saborô */}
           <div className="text-center space-y-1.5">
@@ -244,35 +244,48 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
             {modoCadastro && (
               <>
                 <div>
-                  <label className="block text-xs font-bold text-[#4A3B33] mb-1.5">
+                  <label
+                    htmlFor="store-name-input"
+                    className="block text-xs font-bold text-[#4A3B33] mb-1.5"
+                  >
                     {cityContext ? 'Nome do Restaurante ou Loja' : 'Nome do Restaurante'}
                   </label>
                   <div className="relative">
-                    <Store className="w-4 h-4 text-[#8C7A70] absolute left-3.5 top-3.5" />
+                    <Store className="w-4 h-4 text-[#8C7A70] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
+                      id="store-name-input"
                       type="text"
+                      autoComplete="organization"
+                      enterKeyHint="next"
                       maxLength={120}
                       placeholder="Ex: Brasa & Pão"
                       value={nomeLoja}
                       onChange={(e) => setNomeLoja(e.target.value)}
-                      className="w-full pl-10 pr-4 py-3 bg-[#FFFDF9] border border-[#EADFCF] rounded-xl text-sm text-[#1F1713] focus:outline-none focus:border-[#D71920] transition"
+                      className="w-full pl-10 pr-4 py-3 bg-[#FFFDF9] border border-[#EADFCF] rounded-xl text-base text-[#1F1713] focus:outline-none focus:border-[#D71920] transition"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#4A3B33] mb-1.5">
+                  <label
+                    htmlFor="store-whatsapp-input"
+                    className="block text-xs font-bold text-[#4A3B33] mb-1.5"
+                  >
                     WhatsApp da Loja
                   </label>
                   <div className="relative">
-                    <Phone className="w-4 h-4 text-[#8C7A70] absolute left-3.5 top-3.5" />
+                    <Phone className="w-4 h-4 text-[#8C7A70] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
+                      id="store-whatsapp-input"
                       type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      enterKeyHint="done"
                       maxLength={15}
                       placeholder={cityContext ? '(94) 99999-9999' : '(99) 99999-9999'}
                       value={whatsapp}
                       onChange={(e) => setWhatsapp(formatarTelefone(e.target.value))}
-                      className="w-full pl-10 pr-4 py-3 bg-[#FFFDF9] border border-[#EADFCF] rounded-xl text-sm text-[#1F1713] focus:outline-none focus:border-[#D71920] transition"
+                      className="w-full pl-10 pr-4 py-3 bg-[#FFFDF9] border border-[#EADFCF] rounded-xl text-base text-[#1F1713] focus:outline-none focus:border-[#D71920] transition"
                     />
                   </div>
                 </div>
@@ -326,7 +339,9 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
               >
                 {modoCadastro
                   ? 'Já tem uma loja cadastrada? Entrar com Google'
-                  : 'Ainda não tem painel? Cadastrar restaurante'}
+                  : cityContext
+                    ? 'Ainda não tem painel? Cadastrar restaurante ou loja'
+                    : 'Ainda não tem painel? Cadastrar restaurante'}
               </button>
             </div>
           </form>

@@ -26,15 +26,19 @@ import {
 } from '../firebase';
 
 interface AuthRestauranteProps {
+  defaultCadastro?: boolean;
+  cityContext?: string;
   onLoginSuccess?: (user: User, storeData: PartnerStoreDoc | null) => void;
   onCancel?: () => void;
 }
 
 export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
+  defaultCadastro = false,
+  cityContext,
   onLoginSuccess,
   onCancel,
 }) => {
-  const [modoCadastro, setModoCadastro] = useState(false);
+  const [modoCadastro, setModoCadastro] = useState(defaultCadastro);
   const [nomeLoja, setNomeLoja] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
@@ -215,11 +219,17 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
               <Store className="w-6 h-6" />
             </div>
             <h1 className="text-xl font-extrabold text-[#1F1713] tracking-tight">
-              {modoCadastro ? 'Cadastrar Restaurante' : 'Acesso do Lojista'}
+              {modoCadastro
+                ? cityContext
+                  ? 'Cadastrar Restaurante ou Loja'
+                  : 'Cadastrar Restaurante'
+                : 'Acesso do Lojista'}
             </h1>
             <p className="text-xs sm:text-sm text-[#6E5C52]">
               {modoCadastro
-                ? 'Cadastre sua loja para gerenciar pedidos e cupons'
+                ? cityContext
+                  ? `Cadastro aberto para restaurantes e lojas de ${cityContext}`
+                  : 'Cadastre sua loja para gerenciar pedidos e cupons'
                 : 'Entre com e-mail ou Google para abrir o painel da sua loja'}
             </p>
           </div>
@@ -244,7 +254,7 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
               <>
                 <div>
                   <label className="block text-xs font-bold text-[#4A3B33] mb-1.5">
-                    Nome do Restaurante
+                    {cityContext ? 'Nome do Restaurante ou Loja' : 'Nome do Restaurante'}
                   </label>
                   <div className="relative">
                     <Store className="w-4 h-4 text-[#8C7A70] absolute left-3.5 top-3.5" />
@@ -270,7 +280,7 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
                       type="tel"
                       required
                       maxLength={15}
-                      placeholder="(99) 99999-9999"
+                      placeholder={cityContext ? '(94) 99999-9999' : '(99) 99999-9999'}
                       value={whatsapp}
                       onChange={(e) => setWhatsapp(formatarTelefone(e.target.value))}
                       className="w-full pl-10 pr-4 py-3 bg-[#FFFDF9] border border-[#EADFCF] rounded-xl text-sm text-[#1F1713] focus:outline-none focus:border-[#D71920] transition"

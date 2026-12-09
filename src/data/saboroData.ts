@@ -218,6 +218,11 @@ export function getStoreAvatarTheme(store: {
 }
 
 export const NEIGHBORHOODS: Neighborhood[] = [
+  { id: 'centro-redencao', label: 'Centro, Redenção', cityState: 'Redenção - PA', extraFee: 0 },
+  { id: 'setor-oeste-redencao', label: 'Setor Oeste, Redenção', cityState: 'Redenção - PA', extraFee: 2.0 },
+  { id: 'vila-paulista-redencao', label: 'Vila Paulista, Redenção', cityState: 'Redenção - PA', extraFee: 2.5 },
+  { id: 'jardim-umuarama-redencao', label: 'Jardim Umuarama, Redenção', cityState: 'Redenção - PA', extraFee: 3.0 },
+  { id: 'alto-parana-redencao', label: 'Alto Paraná, Redenção', cityState: 'Redenção - PA', extraFee: 3.0 },
   { id: 'centro-balsas', label: 'Centro, Balsas', cityState: 'Balsas - MA', extraFee: 0 },
   { id: 'potosi-balsas', label: 'Potosi, Balsas', cityState: 'Balsas - MA', extraFee: 3.0 },
   { id: 'sao-felix-balsas', label: 'São Félix, Balsas', cityState: 'Balsas - MA', extraFee: 2.5 },

@@ -8,8 +8,14 @@ import { CheckoutOverlay } from './components/CheckoutOverlay';
 import { CouponsPopupModal } from './components/CouponsPopupModal';
 import { RestaurantCardArtwork } from './components/FoodIllustrations';
 import { CategoriasCarousel } from './components/CategoriasCarousel';
+import { AuthRestaurante } from './components/AuthRestaurante';
 import { PainelRestaurante } from './components/PainelRestaurante';
 import { PainelRestauranteProtegido } from './components/PainelRestauranteProtegido';
+import { PreLaunchRedencaoScreen } from './components/PreLaunchRedencaoScreen';
+import {
+  NeighborhoodRedencaoScreen,
+  REDENCAO_NEIGHBORHOOD_OPTIONS,
+} from './components/NeighborhoodRedencaoScreen';
 import { OfflineIndicator } from './components/PWAInstallBanner';
 import { StorePage } from './components/StorePage';
 import { BannerCarrossel3 } from './components/RestaurantesDestaqueCarousel';
@@ -270,6 +276,19 @@ export default function App() {
       return false;
     }
   });
+  const [selectedRedencaoNeighborhoodId, setSelectedRedencaoNeighborhoodId] = useState<string>(
+    () => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEYS.NEIGHBORHOOD);
+        if (saved && REDENCAO_NEIGHBORHOOD_OPTIONS.some((n) => n.id === saved)) {
+          return saved;
+        }
+      } catch {
+        // ignore
+      }
+      return 'centro-redencao';
+    }
+  );
 
   const [activeCouponId, setActiveCouponId] = useState<string | null>(() => {
     try {
@@ -580,12 +599,7 @@ export default function App() {
       // ignore
     }
   }, [notifications]);
-  const [showSplash, setShowSplash] = useState(
-    () =>
-      !extractTrackedOrderIdFromUrl() &&
-      !resolveInitialPortalFocusFromUrl() &&
-      !extractOpenStoreIdFromUrl()
-  );
+  const [showSplash, setShowSplash] = useState(false);
   const [isCouponsPopupOpen, setIsCouponsPopupOpen] = useState(false);
   const [isNeighborhoodModalOpen, setIsNeighborhoodModalOpen] = useState(false);
   const [neighborhoodCityFilter, setNeighborhoodCityFilter] = useState<'Balsas - MA' | 'Riachão - MA'>('Balsas - MA');
@@ -607,6 +621,8 @@ export default function App() {
     }
   });
   const [isAccountPhotoModalOpen, setIsAccountPhotoModalOpen] = useState(false);
+  const [isCustomerVitrineEnabled] = useState<boolean>(false);
+  const [isBusinessSignupOpen, setIsBusinessSignupOpen] = useState<boolean>(false);
   const [isPartnerAuthOpen, setIsPartnerAuthOpen] = useState<boolean>(false);
   const [isPartnerStoreOwner, setIsPartnerStoreOwner] = useState(false);
 
@@ -1103,8 +1119,13 @@ export default function App() {
     user: User,
     storeData: PartnerStoreDoc | null
   ) => {
+    roleSeqRef.current += 1;
+    setAuthUser(user);
     if (storeData) {
       setIsPartnerStoreOwner(true);
+      setIsRoleResolved(true);
+      setIsBusinessSignupOpen(false);
+      setIsPartnerAuthOpen(true);
       upsertPartnerStoreIntoState(storeData);
     }
     showToast(`Bem-vindo ao painel, ${storeData?.nome || user.email || 'Parceiro'}!`);
@@ -2700,7 +2721,37 @@ export default function App() {
           onOpenCheckout={() => setIsCheckoutOpen(true)}
           onToast={showToast}
         />
+      ) : isBusinessSignupOpen ? (
+        <AuthRestaurante
+          defaultCadastro={true}
+          cityContext="Redenção"
+          onLoginSuccess={handlePartnerLoginSuccess}
+          onCancel={() => setIsBusinessSignupOpen(false)}
+        />
+      ) : typeof window !== 'undefined' &&
+        window.location.hash.toLowerCase().startsWith('#/bairros') ? (
+        <NeighborhoodRedencaoScreen
+          selectedId={selectedRedencaoNeighborhoodId}
+          cityState="Redenção - PA"
+          onSelect={(option) => {
+            setSelectedRedencaoNeighborhoodId(option.id);
+            setSelectedNeighborhoodId(option.id);
+            setHasChosenNeighborhood(true);
+          }}
+        />
       ) : (
+        <PreLaunchRedencaoScreen
+          onOpenBusinessSignup={() => {
+            if (isStoreOwner) {
+              handleOpenPartnerPortal();
+            } else {
+              setIsBusinessSignupOpen(true);
+            }
+          }}
+        />
+      )}
+
+      {isCustomerVitrineEnabled && (
         <div className="saboro-app min-h-dvh bg-[var(--saboro-bg)] text-[var(--saboro-text)] flex flex-col">
 
       {/* Cabeçalho Superior Branco Sticky */}
@@ -3759,79 +3810,31 @@ export default function App() {
         onToast={showToast}
       />
 
-      {/* Modal Seletor de Bairros */}
+      {/* Bottom Sheet Seletor de Bairros */}
       {isNeighborhoodModalOpen && (
         <div
           onClick={() => setIsNeighborhoodModalOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Selecionar bairro"
-          className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 popup-backdrop-opening"
+          className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 popup-backdrop-opening"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+            className="w-full max-w-[390px] sheet-slide-up"
           >
-            <div className="shrink-0">
-              <div className="flex items-start justify-between gap-2 mb-1">
-                <h3 className="text-lg font-extrabold text-[var(--saboro-text)]">Onde vamos entregar?</h3>
-              </div>
-              <p className="text-xs text-[var(--saboro-muted)] mb-3.5 text-center">
-                Selecione seu bairro em Balsas - MA
-              </p>
-              <div className="flex items-center justify-center mb-4" role="tablist" aria-label="Filtrar cidade">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={true}
-                  onClick={() => setNeighborhoodCityFilter('Balsas - MA')}
-                  className="py-2 px-6 rounded-full text-xs font-extrabold bg-[var(--saboro-red)] text-white shadow-sm transition"
-                >
-                  Balsas - MA
-                </button>
-              </div>
-            </div>
-            <div className="space-y-4 overflow-y-auto overscroll-contain scroll-smooth no-scrollbar pr-0.5 pb-24">
-              {filteredNeighborhoodGroups.map(([cityState, items]) => (
-                <div key={cityState} className="space-y-2">
-                  <p className="px-1 text-[11px] font-extrabold uppercase tracking-wider text-[var(--saboro-muted)]">
-                    {cityState}
-                  </p>
-                  <div className="space-y-2">
-                    {items.map((n) => {
-                      const isSelected = n.id === selectedNeighborhoodId && hasChosenNeighborhood;
-                      const shortName = extractNeighborhoodShortName(n.label);
-                      return (
-                        <button
-                          key={n.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedNeighborhoodId(n.id);
-                            setHasChosenNeighborhood(true);
-                            setIsNeighborhoodModalOpen(false);
-                            showToast(`Entrega definida para ${shortName} (${cityState})`);
-                          }}
-                          className={`w-full p-3.5 rounded-2xl text-left flex items-center justify-between font-bold text-sm transition ${
-                            isSelected
-                              ? 'bg-red-50 dark:bg-red-950/40 border border-[var(--saboro-red)]/35 text-[var(--saboro-red)]'
-                              : 'bg-[var(--saboro-surface-alt)] hover:bg-red-50/70 dark:hover:bg-red-950/25 text-[var(--saboro-text)]'
-                          }`}
-                        >
-                          <span className="truncate">📍 {shortName}</span>
-                          <span
-                            className={`text-xs font-extrabold shrink-0 ${
-                              isSelected ? 'text-[var(--saboro-red)]' : 'text-[var(--saboro-muted)]'
-                            }`}
-                          >
-                            {isSelected ? 'Selecionado ✓' : 'Selecionar'}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <NeighborhoodRedencaoScreen
+              variant="sheet"
+              selectedId={selectedRedencaoNeighborhoodId}
+              cityState="Redenção - PA"
+              onSelect={(option) => {
+                setSelectedRedencaoNeighborhoodId(option.id);
+                setSelectedNeighborhoodId(option.id);
+                setHasChosenNeighborhood(true);
+                setIsNeighborhoodModalOpen(false);
+                showToast(`Entrega definida para ${option.name} (Redenção - PA)`);
+              }}
+            />
           </div>
         </div>
       )}

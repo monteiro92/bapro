@@ -8,12 +8,10 @@ import { CheckoutOverlay } from './components/CheckoutOverlay';
 import { CouponsPopupModal } from './components/CouponsPopupModal';
 import { RestaurantCardArtwork } from './components/FoodIllustrations';
 import { CategoriasCarousel } from './components/CategoriasCarousel';
-import { ManagementPortal, PortalInitialFocus } from './components/ManagementPortal';
 import { PainelRestaurante } from './components/PainelRestaurante';
 import { PainelRestauranteProtegido } from './components/PainelRestauranteProtegido';
-import { PrivateAdminGate } from './components/PrivateAdminGate';
 import { OfflineIndicator } from './components/PWAInstallBanner';
-import { RestaurantMenuSheet } from './components/RestaurantMenuSheet';
+import { StorePage } from './components/StorePage';
 import { BannerCarrossel3 } from './components/RestaurantesDestaqueCarousel';
 import { VitrineEntregaGratis } from './components/VitrineEntregaGratis';
 import { ListaLojasSaboro } from './components/ListaLojasSaboro';
@@ -130,6 +128,31 @@ function extractTrackedOrderIdFromUrl(): string | null {
     return match[1].replace(/^#/, '').trim().toUpperCase() || null;
   }
 }
+
+function extractOpenStoreIdFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const pathMatch = window.location.pathname.match(/^\/loja\/([^/]+)\/?$/i);
+  if (pathMatch?.[1]) {
+    try {
+      return decodeURIComponent(pathMatch[1]).trim() || null;
+    } catch {
+      return pathMatch[1].trim() || null;
+    }
+  }
+  const hashMatch = window.location.hash.match(/^#\/loja\/([^/?]+)\/?$/i);
+  if (hashMatch?.[1]) {
+    try {
+      return decodeURIComponent(hashMatch[1]).trim() || null;
+    } catch {
+      return hashMatch[1].trim() || null;
+    }
+  }
+  const params = new URLSearchParams(window.location.search);
+  const queryStore = params.get('loja');
+  return queryStore && queryStore.trim() ? queryStore.trim() : null;
+}
+
+type PortalInitialFocus = 'dono' | 'master' | 'choice';
 
 function resolveInitialPortalFocusFromUrl(): PortalInitialFocus | null {
   if (typeof window === 'undefined') return null;
@@ -532,10 +555,10 @@ export default function App() {
     });
   };
 
-  const [portalFocus, setPortalFocus] = useState<PortalInitialFocus | null>(() => {
-    const initial = resolveInitialPortalFocusFromUrl();
-    return initial === 'dono' ? null : initial;
-  });
+  const [pendingProtectedRoute, setPendingProtectedRoute] = useState<PortalInitialFocus | null>(() =>
+    resolveInitialPortalFocusFromUrl()
+  );
+  const [isRoleResolved, setIsRoleResolved] = useState<boolean>(false);
   const [isMasterUnlocked, setIsMasterUnlocked] = useState<boolean>(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
     try {
@@ -558,13 +581,18 @@ export default function App() {
     }
   }, [notifications]);
   const [showSplash, setShowSplash] = useState(
-    () => !extractTrackedOrderIdFromUrl() && !resolveInitialPortalFocusFromUrl()
+    () =>
+      !extractTrackedOrderIdFromUrl() &&
+      !resolveInitialPortalFocusFromUrl() &&
+      !extractOpenStoreIdFromUrl()
   );
   const [isCouponsPopupOpen, setIsCouponsPopupOpen] = useState(false);
   const [isNeighborhoodModalOpen, setIsNeighborhoodModalOpen] = useState(false);
   const [neighborhoodCityFilter, setNeighborhoodCityFilter] = useState<'Balsas - MA' | 'Riachão - MA'>('Balsas - MA');
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const [openMenuRestaurantId, setOpenMenuRestaurantId] = useState<RestaurantId | null>(null);
+  const [openMenuRestaurantId, setOpenMenuRestaurantId] = useState<RestaurantId | null>(() =>
+    extractOpenStoreIdFromUrl()
+  );
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [couponBtnBouncing, setCouponBtnBouncing] = useState(false);
@@ -579,10 +607,16 @@ export default function App() {
     }
   });
   const [isAccountPhotoModalOpen, setIsAccountPhotoModalOpen] = useState(false);
-  const [isPartnerAuthOpen, setIsPartnerAuthOpen] = useState<boolean>(
-    () => resolveInitialPortalFocusFromUrl() === 'dono'
-  );
+  const [isPartnerAuthOpen, setIsPartnerAuthOpen] = useState<boolean>(false);
   const [isPartnerStoreOwner, setIsPartnerStoreOwner] = useState(false);
+
+  const isMasterAdmin = Boolean(isRoleResolved && authUser && isVerifiedAdminUser(authUser));
+  const isStoreOwner = Boolean(
+    isRoleResolved && authUser && !isVerifiedAdminUser(authUser) && isPartnerStoreOwner
+  );
+  const isAdminSessionActive = Boolean(isMasterAdmin && isMasterUnlocked);
+  const isStoreSessionActive = Boolean(isStoreOwner && isPartnerAuthOpen);
+  const isManagementViewActive = isStoreSessionActive || isAdminSessionActive;
 
   const activeUserPhotoUrl = customerPhotoUrl || authUser?.photoURL || null;
 
@@ -689,32 +723,46 @@ export default function App() {
     });
   };
 
+  const roleSeqRef = useRef(0);
+
   useEffect(() => {
     const unsubscribe = subscribeAuthState((user) => {
+      const seq = ++roleSeqRef.current;
       setAuthUser(user);
-      if (!user || !isVerifiedAdminUser(user)) {
-        setIsMasterUnlocked(false);
-      }
+
       if (!user) {
+        setIsMasterUnlocked(false);
+        setIsPartnerAuthOpen(false);
         setIsPartnerStoreOwner(false);
+        setIsRoleResolved(true);
         return;
       }
-      if (!isVerifiedAdminUser(user)) {
-        void getPartnerStoreByUid(user.uid)
-          .then((storeDoc) => {
-            if (storeDoc) {
-              setIsPartnerStoreOwner(true);
-              upsertPartnerStoreIntoState(storeDoc);
-            } else {
-              setIsPartnerStoreOwner(false);
-            }
-          })
-          .catch(() => {
-            setIsPartnerStoreOwner(false);
-          });
-      } else {
+
+      if (isVerifiedAdminUser(user)) {
+        setIsPartnerAuthOpen(false);
         setIsPartnerStoreOwner(false);
+        setIsRoleResolved(true);
+        return;
       }
+
+      setIsMasterUnlocked(false);
+      setIsRoleResolved(false);
+      void getPartnerStoreByUid(user.uid)
+        .then((storeDoc) => {
+          if (roleSeqRef.current !== seq) return;
+          if (storeDoc) {
+            setIsPartnerStoreOwner(true);
+            upsertPartnerStoreIntoState(storeDoc);
+          } else {
+            setIsPartnerStoreOwner(false);
+          }
+          setIsRoleResolved(true);
+        })
+        .catch(() => {
+          if (roleSeqRef.current !== seq) return;
+          setIsPartnerStoreOwner(false);
+          setIsRoleResolved(true);
+        });
     });
     return () => unsubscribe();
   }, []);
@@ -775,6 +823,8 @@ export default function App() {
   const syncedCouponIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    if (!isRoleResolved) return;
+
     const syncRemoteCoupons = (remoteCoupons: Coupon[]) => {
       const incomingIds = new Set(remoteCoupons.map((c) => c.id));
       const previouslySynced = syncedCouponIdsRef.current;
@@ -800,16 +850,18 @@ export default function App() {
       syncedCouponIdsRef.current = incomingIds;
     };
 
-    const unsubCoupons = isVerifiedAdminUser(authUser)
+    const unsubCoupons = isAdminSessionActive
       ? subscribeAllCouponsForAdmin(syncRemoteCoupons)
       : subscribePublicCoupons(syncRemoteCoupons);
 
     return () => {
       unsubCoupons();
     };
-  }, [authUser]);
+  }, [isRoleResolved, isAdminSessionActive]);
 
   useEffect(() => {
+    if (!isRoleResolved) return;
+
     const syncRemotePromoCards = (remoteCards: PromoCarouselCard[]) => {
       if (remoteCards.length === 0) return;
       setPromoCards((prev) => {
@@ -824,9 +876,18 @@ export default function App() {
       });
     };
 
-    const unsubCards = isVerifiedAdminUser(authUser)
+    const unsubCards = isAdminSessionActive
       ? subscribeAllPromoCardsForAdmin(syncRemotePromoCards)
       : subscribePublicPromoCards(syncRemotePromoCards);
+
+    return () => {
+      unsubCards();
+    };
+  }, [isRoleResolved, isAdminSessionActive]);
+
+  useEffect(() => {
+    if (!isManagementViewActive) return;
+
     const unsubConfig = subscribePromoBoostConfig((cfg) => {
       setPromoBoostConfig(cfg);
     });
@@ -848,10 +909,9 @@ export default function App() {
       });
 
     return () => {
-      unsubCards();
       unsubConfig();
     };
-  }, [authUser]);
+  }, [isManagementViewActive]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -875,24 +935,14 @@ export default function App() {
   useEffect(() => {
     const syncRoute = () => {
       setTrackedOrderId(extractTrackedOrderIdFromUrl());
+      setOpenMenuRestaurantId(extractOpenStoreIdFromUrl());
       const focus = resolveInitialPortalFocusFromUrl();
-      if (focus === 'dono') {
-        setIsMasterUnlocked(false);
-        setPortalFocus(null);
-        setIsPartnerAuthOpen(true);
-      } else if (focus === 'master') {
-        setIsPartnerAuthOpen(false);
-        if (isVerifiedAdminUser(authUser)) {
-          setPortalFocus(null);
-          setIsMasterUnlocked(true);
-        } else {
-          setIsMasterUnlocked(false);
-          setPortalFocus('master');
-        }
-      } else if (focus) {
+      if (focus) {
+        setPendingProtectedRoute(focus);
+      } else {
+        setPendingProtectedRoute(null);
         setIsMasterUnlocked(false);
         setIsPartnerAuthOpen(false);
-        setPortalFocus(focus);
       }
     };
     window.addEventListener('popstate', syncRoute);
@@ -901,16 +951,74 @@ export default function App() {
       window.removeEventListener('popstate', syncRoute);
       window.removeEventListener('hashchange', syncRoute);
     };
-  }, [authUser]);
+  }, []);
 
   useEffect(() => {
-    if (!authUser || isPartnerAuthOpen) return;
-    if (!authUser.emailVerified && !isPartnerStoreOwner && !isVerifiedAdminUser(authUser)) return;
-    const orderMode = isVerifiedAdminUser(authUser)
-      ? 'master'
-      : isPartnerStoreOwner
-        ? 'owner'
-        : 'customer';
+    if (!isRoleResolved) return;
+
+    const redirectUnauthorized = (message: string) => {
+      setIsMasterUnlocked(false);
+      setIsPartnerAuthOpen(false);
+      clearPanelRouteFromUrl();
+      setActiveTab(authUser ? 'perfil' : 'inicio');
+      showToast(message);
+    };
+
+    if (pendingProtectedRoute !== null) {
+      if (pendingProtectedRoute === 'master') {
+        if (isMasterAdmin) {
+          setIsPartnerAuthOpen(false);
+          setIsMasterUnlocked(true);
+        } else {
+          redirectUnauthorized('Acesso restrito ao Admin Master.');
+        }
+      } else if (pendingProtectedRoute === 'dono') {
+        if (isStoreOwner) {
+          setIsMasterUnlocked(false);
+          setIsPartnerAuthOpen(true);
+        } else {
+          redirectUnauthorized('Acesso restrito a lojistas autorizados.');
+        }
+      } else if (pendingProtectedRoute === 'choice') {
+        if (isMasterAdmin) {
+          setIsPartnerAuthOpen(false);
+          setIsMasterUnlocked(true);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/#/admin');
+          }
+        } else if (isStoreOwner) {
+          setIsMasterUnlocked(false);
+          setIsPartnerAuthOpen(true);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/#/dono');
+          }
+        } else {
+          redirectUnauthorized('Acesso restrito à gestão autorizada.');
+        }
+      }
+      setPendingProtectedRoute(null);
+      return;
+    }
+
+    if (isPartnerAuthOpen && !isStoreOwner) {
+      redirectUnauthorized('Acesso restrito a lojistas autorizados.');
+    } else if (isMasterUnlocked && !isMasterAdmin) {
+      redirectUnauthorized('Acesso restrito ao Admin Master.');
+    }
+  }, [
+    isRoleResolved,
+    isMasterAdmin,
+    isStoreOwner,
+    authUser,
+    pendingProtectedRoute,
+    isPartnerAuthOpen,
+    isMasterUnlocked,
+  ]);
+
+  useEffect(() => {
+    if (!isRoleResolved || !authUser || isPartnerAuthOpen) return;
+    if (!isAdminSessionActive && !authUser.emailVerified) return;
+    const orderMode = isAdminSessionActive ? 'master' : 'customer';
     const unsubscribe = subscribeOrdersForUser(
       authUser,
       (remoteOrders) => {
@@ -989,7 +1097,7 @@ export default function App() {
       orderMode
     );
     return () => unsubscribe();
-  }, [authUser, isPartnerStoreOwner, isPartnerAuthOpen]);
+  }, [isRoleResolved, authUser, isAdminSessionActive, isPartnerAuthOpen]);
 
   const handlePartnerLoginSuccess = (
     user: User,
@@ -1011,37 +1119,33 @@ export default function App() {
     }
   };
 
-  const handleOpenAdmin = async () => {
-    if (isVerifiedAdminUser(authUser)) {
-      setPortalFocus(null);
+  const handleOpenPartnerPortal = () => {
+    if (!isRoleResolved || !isStoreOwner) {
       setIsPartnerAuthOpen(false);
-      setIsMasterUnlocked(true);
-      if (typeof window !== 'undefined') {
-        window.history.pushState({}, '', '/#/admin');
-      }
+      setIsMasterUnlocked(false);
+      clearPanelRouteFromUrl();
+      setActiveTab(authUser ? 'perfil' : 'inicio');
+      showToast('Acesso restrito a lojistas autorizados.');
       return;
     }
-
-    if (!authUser) {
-      try {
-        const signedInUser = await signInWithGoogle();
-        if (isVerifiedAdminUser(signedInUser)) {
-          setPortalFocus(null);
-          setIsPartnerAuthOpen(false);
-          setIsMasterUnlocked(true);
-          if (typeof window !== 'undefined') {
-            window.history.pushState({}, '', '/#/admin');
-          }
-          showToast(`Painel Admin aberto (${signedInUser.email})`);
-          return;
-        }
-      } catch {
-        showToast('Não foi possível conectar a conta Google agora.');
-      }
+    setIsMasterUnlocked(false);
+    setIsPartnerAuthOpen(true);
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/#/dono');
     }
+  };
 
+  const handleOpenAdmin = () => {
+    if (!isRoleResolved || !isMasterAdmin) {
+      setIsMasterUnlocked(false);
+      setIsPartnerAuthOpen(false);
+      clearPanelRouteFromUrl();
+      setActiveTab(authUser ? 'perfil' : 'inicio');
+      showToast('Acesso restrito ao Admin Master.');
+      return;
+    }
     setIsPartnerAuthOpen(false);
-    setPortalFocus('master');
+    setIsMasterUnlocked(true);
     if (typeof window !== 'undefined') {
       window.history.pushState({}, '', '/#/admin');
     }
@@ -1336,6 +1440,23 @@ export default function App() {
     [visibleStores, openMenuRestaurantId]
   );
 
+  const openStorePage = (storeId: RestaurantId) => {
+    setOpenMenuRestaurantId(storeId);
+    if (typeof window !== 'undefined') {
+      const targetPath = `/loja/${encodeURIComponent(storeId)}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    }
+  };
+
+  const closeStorePage = () => {
+    setOpenMenuRestaurantId(null);
+    if (typeof window !== 'undefined' && extractOpenStoreIdFromUrl()) {
+      window.history.replaceState({}, '', '/');
+    }
+  };
+
   const unreadNotifCount = notifications.filter((n) => n.unread).length;
   const activeOrdersCount = orders.filter((o) => o.status !== 'entregue').length;
   const cartQty = cart.items.reduce((sum, i) => sum + i.qty, 0);
@@ -1403,7 +1524,7 @@ export default function App() {
       }
       setActivePromoCardId(null);
       setActivePromoFilter(null);
-      setOpenMenuRestaurantId(targetStore.id);
+      openStorePage(targetStore.id);
       return;
     }
 
@@ -1444,7 +1565,7 @@ export default function App() {
       if (linkedStore && !card.isOfficial) {
         setActivePromoCardId(null);
         setActivePromoFilter(null);
-        setOpenMenuRestaurantId(linkedStore.id);
+        openStorePage(linkedStore.id);
         return;
       }
 
@@ -1849,7 +1970,7 @@ export default function App() {
       )
     );
     if (nextBlocked && openMenuRestaurantId === storeId) {
-      setOpenMenuRestaurantId(null);
+      closeStorePage();
     }
     if (nextBlocked && cart.restaurantId === storeId) {
       setCart({ restaurantId: null, items: [] });
@@ -2425,10 +2546,23 @@ export default function App() {
         </div>
       )}
 
-      {isPartnerAuthOpen ? (
+      {pendingProtectedRoute !== null && !isRoleResolved ? (
+        <div className="min-h-dvh bg-[#FFF7EC] flex items-center justify-center p-6">
+          <p className="text-sm font-semibold text-[#6E5C52] animate-pulse">
+            Verificando permissões...
+          </p>
+        </div>
+      ) : isStoreSessionActive ? (
         <PainelRestauranteProtegido
+          isRoleResolved={isRoleResolved}
+          isStoreOwner={isStoreOwner}
+          onUnauthorized={() => {
+            setIsPartnerAuthOpen(false);
+            clearPanelRouteFromUrl();
+            setActiveTab(authUser ? 'perfil' : 'inicio');
+          }}
           onLoginSuccess={handlePartnerLoginSuccess}
-          onOpenMasterPanel={() => void handleOpenAdmin()}
+          onOpenMasterPanel={handleOpenAdmin}
           onCancel={() => {
             setIsPartnerAuthOpen(false);
             clearPanelRouteFromUrl();
@@ -2484,7 +2618,7 @@ export default function App() {
             />
           )}
         </PainelRestauranteProtegido>
-      ) : isMasterUnlocked && isVerifiedAdminUser(authUser) ? (
+      ) : isAdminSessionActive ? (
         <AdminMasterPanel
           stores={stores}
           setStores={setStores}
@@ -2530,56 +2664,41 @@ export default function App() {
           onSignOutGoogle={() => void handleGoogleSignOut()}
           onExitAdmin={() => {
             setIsMasterUnlocked(false);
-            setPortalFocus(null);
             clearPanelRouteFromUrl();
           }}
           onSignOutMaster={() => {
             setIsMasterUnlocked(false);
-            setPortalFocus('master');
+            clearPanelRouteFromUrl();
+            setActiveTab('inicio');
+            void handleGoogleSignOut();
           }}
           onToast={showToast}
-        />
-      ) : portalFocus === 'master' ? (
-        <PrivateAdminGate
-          authUser={authUser}
-          onEnterMaster={() => {
-            if (!isVerifiedAdminUser(authUser)) {
-              showToast('Conecte a Conta Google autorizada.');
-              return;
-            }
-            setPortalFocus(null);
-            setIsMasterUnlocked(true);
-            if (typeof window !== 'undefined') {
-              window.history.replaceState({}, '', '/admin');
-            }
-          }}
-          onSignInGoogle={() => handleGoogleSignIn()}
-          onSignOutGoogle={() => handleGoogleSignOut()}
-          onExitToClient={() => {
-            setPortalFocus(null);
-            clearPanelRouteFromUrl();
-          }}
-        />
-      ) : portalFocus ? (
-        <ManagementPortal
-          authUser={authUser}
-          onOpenPartnerEmailAuth={() => {
-            setPortalFocus(null);
-            setIsPartnerAuthOpen(true);
-          }}
-          onEnterAdmin={handleOpenAdmin}
-          onSignInGoogle={() => handleGoogleSignIn()}
-          onSignOutGoogle={() => handleGoogleSignOut()}
-          onExitToClient={() => {
-            setPortalFocus(null);
-            clearPanelRouteFromUrl();
-          }}
         />
       ) : trackedOrderId ? (
         <TrackOrderPage
           orderId={trackedOrderId}
           localFallback={trackedLocalFallback}
           onBackToApp={() => handleClearTracking(true)}
+        />
+      ) : activeMenuRestaurant ? (
+        <StorePage
+          restaurant={activeMenuRestaurant}
+          cart={cart}
+          effectiveDeliveryFee={getEffectiveDeliveryFee(activeMenuRestaurant, currentNeighborhood)}
+          hasChosenNeighborhood={hasChosenNeighborhood}
+          storeCoupons={coupons.filter(
+            (c) =>
+              c.restaurantId === activeMenuRestaurant.id &&
+              c.isPopup !== true &&
+              c.active !== false
+          )}
+          activeCouponId={activeCouponId}
+          onActivateCoupon={handleActivateCoupon}
+          onBack={closeStorePage}
+          onAddItem={handleAddItemToCart}
+          onUpdateQty={handleUpdateCartQty}
+          onOpenCheckout={() => setIsCheckoutOpen(true)}
+          onToast={showToast}
         />
       ) : (
         <div className="saboro-app min-h-dvh bg-[var(--saboro-bg)] text-[var(--saboro-text)] flex flex-col">
@@ -2720,7 +2839,7 @@ export default function App() {
                 ]))}
                 onSelecionarLoja={(lojaId) => {
                   if (visibleStores.some((store) => store.id === lojaId)) {
-                    setOpenMenuRestaurantId(lojaId);
+                    openStorePage(lojaId);
                   } else {
                     showToast('Este restaurante ainda não está disponível no cardápio.');
                   }
@@ -2735,7 +2854,7 @@ export default function App() {
                 onSelecionarItem={(item) => {
                   const lojaExiste = visibleStores.some((store) => store.id === item.lojaId);
                   if (lojaExiste) {
-                    setOpenMenuRestaurantId(item.lojaId);
+                    openStorePage(item.lojaId);
                   } else {
                     showToast('Esta loja não está disponível no momento.');
                   }
@@ -2807,7 +2926,7 @@ export default function App() {
                     corFundo: avatarTheme.bgHex,
                   };
                 })}
-                onAbrirLoja={(loja) => setOpenMenuRestaurantId(loja.id)}
+                onAbrirLoja={(loja) => openStorePage(loja.id)}
               />
             </div>
           </div>
@@ -2867,7 +2986,7 @@ export default function App() {
                 <button
                   key={rest.id}
                   type="button"
-                  onClick={() => setOpenMenuRestaurantId(rest.id)}
+                  onClick={() => openStorePage(rest.id)}
                   className={`bg-[var(--saboro-surface)] rounded-2xl p-4 shadow-xs border border-[var(--saboro-border)] flex items-center justify-between gap-3 text-left hover:border-[var(--saboro-red)]/50 active:scale-[0.99] transition ${
                     !rest.isOpen ? 'opacity-75' : ''
                   }`}
@@ -3238,29 +3357,32 @@ export default function App() {
               </button>
             </div>
 
-            <div className="mt-5 pb-2 grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsMasterUnlocked(false);
-                  setPortalFocus(null);
-                  setIsPartnerAuthOpen(true);
-                  if (typeof window !== 'undefined') {
-                    window.history.pushState({}, '', '/#/dono');
-                  }
-                }}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white border border-[#EADFCF] hover:bg-[#FFF7EC] text-xs font-extrabold text-[#1F1713] shadow-xs transition active:scale-[0.98]"
+            {(isStoreOwner || isMasterAdmin) && (
+              <div
+                className={`mt-5 pb-2 grid gap-2.5 ${
+                  isStoreOwner && isMasterAdmin ? 'grid-cols-2' : 'grid-cols-1'
+                }`}
               >
-                Painel da Loja
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleOpenAdmin()}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-xs font-extrabold text-white shadow-xs transition active:scale-[0.98]"
-              >
-                Abrir Admin
-              </button>
-            </div>
+                {isStoreOwner && (
+                  <button
+                    type="button"
+                    onClick={handleOpenPartnerPortal}
+                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white border border-[#EADFCF] hover:bg-[#FFF7EC] text-xs font-extrabold text-[#1F1713] shadow-xs transition active:scale-[0.98]"
+                  >
+                    Painel da Loja
+                  </button>
+                )}
+                {isMasterAdmin && (
+                  <button
+                    type="button"
+                    onClick={handleOpenAdmin}
+                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-xs font-extrabold text-white shadow-xs transition active:scale-[0.98]"
+                  >
+                    Abrir Admin
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </main>
@@ -3406,83 +3528,6 @@ export default function App() {
         onViewAllCoupons={() => setActiveTab('cupons')}
       />
 
-      {/* Modal Seletor de Bairros */}
-      {isNeighborhoodModalOpen && (
-        <div
-          onClick={() => setIsNeighborhoodModalOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Selecionar bairro"
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 popup-backdrop-opening"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
-          >
-            <div className="shrink-0">
-              <div className="flex items-start justify-between gap-2 mb-1">
-                <h3 className="text-lg font-extrabold text-[var(--saboro-text)]">Onde vamos entregar?</h3>
-              </div>
-              <p className="text-xs text-[var(--saboro-muted)] mb-3.5 text-center">
-                Selecione seu bairro em Balsas - MA
-              </p>
-              <div className="flex items-center justify-center mb-4" role="tablist" aria-label="Filtrar cidade">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={true}
-                  onClick={() => setNeighborhoodCityFilter('Balsas - MA')}
-                  className="py-2 px-6 rounded-full text-xs font-extrabold bg-[var(--saboro-red)] text-white shadow-sm transition"
-                >
-                  Balsas - MA
-                </button>
-              </div>
-            </div>
-            <div className="space-y-4 overflow-y-auto overscroll-contain scroll-smooth no-scrollbar pr-0.5 pb-24">
-              {filteredNeighborhoodGroups.map(([cityState, items]) => (
-                <div key={cityState} className="space-y-2">
-                  <p className="px-1 text-[11px] font-extrabold uppercase tracking-wider text-[var(--saboro-muted)]">
-                    {cityState}
-                  </p>
-                  <div className="space-y-2">
-                    {items.map((n) => {
-                      const isSelected = n.id === selectedNeighborhoodId && hasChosenNeighborhood;
-                      const shortName = extractNeighborhoodShortName(n.label);
-                      return (
-                        <button
-                          key={n.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedNeighborhoodId(n.id);
-                            setHasChosenNeighborhood(true);
-                            setIsNeighborhoodModalOpen(false);
-                            showToast(`Entrega definida para ${shortName} (${cityState})`);
-                          }}
-                          className={`w-full p-3.5 rounded-2xl text-left flex items-center justify-between font-bold text-sm transition ${
-                            isSelected
-                              ? 'bg-red-50 dark:bg-red-950/40 border border-[var(--saboro-red)]/35 text-[var(--saboro-red)]'
-                              : 'bg-[var(--saboro-surface-alt)] hover:bg-red-50/70 dark:hover:bg-red-950/25 text-[var(--saboro-text)]'
-                          }`}
-                        >
-                          <span className="truncate">📍 {shortName}</span>
-                          <span
-                            className={`text-xs font-extrabold shrink-0 ${
-                              isSelected ? 'text-[var(--saboro-red)]' : 'text-[var(--saboro-muted)]'
-                            }`}
-                          >
-                            {isSelected ? 'Selecionado ✓' : 'Selecionar'}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Modal de Notificações */}
       {isNotificationsOpen && (
         <div
@@ -3611,58 +3656,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Cardápio Rápido do Restaurante */}
-      <RestaurantMenuSheet
-        restaurant={activeMenuRestaurant}
-        cart={cart}
-        effectiveDeliveryFee={
-          activeMenuRestaurant
-            ? getEffectiveDeliveryFee(activeMenuRestaurant, currentNeighborhood)
-            : undefined
-        }
-        storeCoupons={
-          activeMenuRestaurant
-            ? coupons.filter(
-                (c) =>
-                  c.restaurantId === activeMenuRestaurant.id &&
-                  c.isPopup !== true &&
-                  c.active !== false
-              )
-            : []
-        }
-        activeCouponId={activeCouponId}
-        onActivateCoupon={handleActivateCoupon}
-        onClose={() => setOpenMenuRestaurantId(null)}
-        onAddItem={handleAddItemToCart}
-        onUpdateQty={handleUpdateCartQty}
-        onOpenCheckout={() => setIsCheckoutOpen(true)}
-      />
-
-      {/* Tela Dedicada de Checkout -> WhatsApp */}
-      <CheckoutOverlay
-        isOpen={isCheckoutOpen}
-        cart={cart}
-        stores={stores}
-        coupons={coupons}
-        neighborhood={currentNeighborhood}
-        neighborhoods={availableNeighborhoods}
-        hasChosenNeighborhood={hasChosenNeighborhood}
-        activeCoupon={activeCoupon}
-        onClose={() => setIsCheckoutOpen(false)}
-        onUpdateQty={handleUpdateCartQty}
-        onSelectCouponId={(couponId) => setActiveCouponId(couponId)}
-        onSelectNeighborhoodId={(neighborhoodId) => {
-          setSelectedNeighborhoodId(neighborhoodId);
-          setHasChosenNeighborhood(true);
-        }}
-        onOpenNeighborhoodModal={() => setIsNeighborhoodModalOpen(true)}
-        onOpenCouponsTab={() => setActiveTab('cupons')}
-        onCopyText={handleCopyText}
-        onOrderConfirmed={handleOrderConfirmed}
-        onGoToOrders={() => setActiveTab('pedidos')}
-        onToast={showToast}
-      />
-
       {/* Pop-up Exclusivo de Entrega Turbo (até 20 min) */}
       <EntregaTurboModal
         isOpen={isTurboModalOpen}
@@ -3700,7 +3693,7 @@ export default function App() {
             }
             const matchedStore = visibleStores.find((s) => s.id === story.storeId);
             if (matchedStore) {
-              setOpenMenuRestaurantId(matchedStore.id);
+              openStorePage(matchedStore.id);
             } else {
               setActiveTab('cupons');
             }
@@ -3725,21 +3718,122 @@ export default function App() {
         onSaveCustomPhoto={(dataUrl) => setCustomerPhotoUrl(dataUrl)}
         onClearCustomPhoto={() => setCustomerPhotoUrl(null)}
         onOpenFullProfile={() => setActiveTab('perfil')}
-        onOpenPartnerPortal={() => {
-          setIsMasterUnlocked(false);
-          setPortalFocus(null);
-          setIsPartnerAuthOpen(true);
-          if (typeof window !== 'undefined') {
-            window.history.pushState({}, '', '/#/dono');
-          }
-        }}
-        onOpenAdmin={() => void handleOpenAdmin()}
+        onOpenPartnerPortal={isStoreOwner ? handleOpenPartnerPortal : undefined}
+        onOpenAdmin={isMasterAdmin ? handleOpenAdmin : undefined}
         onToast={showToast}
       />
 
       {/* Splash Screen Inicial */}
       <SplashScreen visible={showSplash} onFinish={() => setShowSplash(false)} />
     </div>
+      )}
+
+      {/* Tela Dedicada de Checkout -> WhatsApp (acessível tanto da vitrine quanto da página da loja) */}
+      <CheckoutOverlay
+        isOpen={isCheckoutOpen}
+        cart={cart}
+        stores={stores}
+        coupons={coupons}
+        neighborhood={currentNeighborhood}
+        neighborhoods={availableNeighborhoods}
+        hasChosenNeighborhood={hasChosenNeighborhood}
+        activeCoupon={activeCoupon}
+        onClose={() => setIsCheckoutOpen(false)}
+        onUpdateQty={handleUpdateCartQty}
+        onSelectCouponId={(couponId) => setActiveCouponId(couponId)}
+        onSelectNeighborhoodId={(neighborhoodId) => {
+          setSelectedNeighborhoodId(neighborhoodId);
+          setHasChosenNeighborhood(true);
+        }}
+        onOpenNeighborhoodModal={() => setIsNeighborhoodModalOpen(true)}
+        onOpenCouponsTab={() => {
+          closeStorePage();
+          setActiveTab('cupons');
+        }}
+        onCopyText={handleCopyText}
+        onOrderConfirmed={handleOrderConfirmed}
+        onGoToOrders={() => {
+          closeStorePage();
+          setActiveTab('pedidos');
+        }}
+        onToast={showToast}
+      />
+
+      {/* Modal Seletor de Bairros */}
+      {isNeighborhoodModalOpen && (
+        <div
+          onClick={() => setIsNeighborhoodModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Selecionar bairro"
+          className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 popup-backdrop-opening"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+          >
+            <div className="shrink-0">
+              <div className="flex items-start justify-between gap-2 mb-1">
+                <h3 className="text-lg font-extrabold text-[var(--saboro-text)]">Onde vamos entregar?</h3>
+              </div>
+              <p className="text-xs text-[var(--saboro-muted)] mb-3.5 text-center">
+                Selecione seu bairro em Balsas - MA
+              </p>
+              <div className="flex items-center justify-center mb-4" role="tablist" aria-label="Filtrar cidade">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={true}
+                  onClick={() => setNeighborhoodCityFilter('Balsas - MA')}
+                  className="py-2 px-6 rounded-full text-xs font-extrabold bg-[var(--saboro-red)] text-white shadow-sm transition"
+                >
+                  Balsas - MA
+                </button>
+              </div>
+            </div>
+            <div className="space-y-4 overflow-y-auto overscroll-contain scroll-smooth no-scrollbar pr-0.5 pb-24">
+              {filteredNeighborhoodGroups.map(([cityState, items]) => (
+                <div key={cityState} className="space-y-2">
+                  <p className="px-1 text-[11px] font-extrabold uppercase tracking-wider text-[var(--saboro-muted)]">
+                    {cityState}
+                  </p>
+                  <div className="space-y-2">
+                    {items.map((n) => {
+                      const isSelected = n.id === selectedNeighborhoodId && hasChosenNeighborhood;
+                      const shortName = extractNeighborhoodShortName(n.label);
+                      return (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedNeighborhoodId(n.id);
+                            setHasChosenNeighborhood(true);
+                            setIsNeighborhoodModalOpen(false);
+                            showToast(`Entrega definida para ${shortName} (${cityState})`);
+                          }}
+                          className={`w-full p-3.5 rounded-2xl text-left flex items-center justify-between font-bold text-sm transition ${
+                            isSelected
+                              ? 'bg-red-50 dark:bg-red-950/40 border border-[var(--saboro-red)]/35 text-[var(--saboro-red)]'
+                              : 'bg-[var(--saboro-surface-alt)] hover:bg-red-50/70 dark:hover:bg-red-950/25 text-[var(--saboro-text)]'
+                          }`}
+                        >
+                          <span className="truncate">📍 {shortName}</span>
+                          <span
+                            className={`text-xs font-extrabold shrink-0 ${
+                              isSelected ? 'text-[var(--saboro-red)]' : 'text-[var(--saboro-muted)]'
+                            }`}
+                          >
+                            {isSelected ? 'Selecionado ✓' : 'Selecionar'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

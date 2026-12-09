@@ -10,6 +10,9 @@ interface PainelRestauranteProtegidoRenderProps {
 
 interface PainelRestauranteProtegidoProps {
   children: (props: PainelRestauranteProtegidoRenderProps) => React.ReactNode;
+  isRoleResolved?: boolean;
+  isStoreOwner?: boolean;
+  onUnauthorized?: () => void;
   onLoginSuccess?: (user: User, storeData: PartnerStoreDoc | null) => void;
   onOpenMasterPanel?: () => void;
   onCancel?: () => void;
@@ -17,7 +20,15 @@ interface PainelRestauranteProtegidoProps {
 
 export const PainelRestauranteProtegido: React.FC<
   PainelRestauranteProtegidoProps
-> = ({ children, onLoginSuccess, onOpenMasterPanel, onCancel }) => {
+> = ({
+  children,
+  isRoleResolved = true,
+  isStoreOwner,
+  onUnauthorized,
+  onLoginSuccess,
+  onOpenMasterPanel,
+  onCancel,
+}) => {
   const [usuario, setUsuario] = useState<User | null>(null);
   const [verificando, setVerificando] = useState(true);
 
@@ -29,7 +40,19 @@ export const PainelRestauranteProtegido: React.FC<
     return () => unsub();
   }, []);
 
-  if (verificando) {
+  const aguardandoPermissao = verificando || !isRoleResolved;
+  const acessoLojistaNegado =
+    !aguardandoPermissao &&
+    ((isStoreOwner === false) ||
+      (isStoreOwner === undefined && Boolean(usuario && isVerifiedAdminUser(usuario)) && Boolean(onUnauthorized)));
+
+  useEffect(() => {
+    if (acessoLojistaNegado && onUnauthorized) {
+      onUnauthorized();
+    }
+  }, [acessoLojistaNegado, onUnauthorized]);
+
+  if (aguardandoPermissao) {
     return (
       <div className="min-h-dvh bg-[#FFF7EC] flex items-center justify-center p-6">
         <p className="text-sm font-semibold text-[#6E5C52] animate-pulse">
@@ -37,6 +60,10 @@ export const PainelRestauranteProtegido: React.FC<
         </p>
       </div>
     );
+  }
+
+  if (acessoLojistaNegado) {
+    return null;
   }
 
   if (!usuario) {

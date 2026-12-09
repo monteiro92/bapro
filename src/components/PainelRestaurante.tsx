@@ -169,7 +169,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
   // Escuta documento exclusivo da própria loja: stores/{user.uid}
   useEffect(() => {
-    const storePath = `stores/${user.uid}`;
     const unsub = onSnapshot(
       doc(db, 'stores', user.uid),
       (snap) => {
@@ -180,9 +179,9 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         }
         setLoadingStore(false);
       },
-      (error) => {
+      () => {
+        setRemoteStore(null);
         setLoadingStore(false);
-        handleFirestoreError(error, OperationType.GET, storePath);
       }
     );
     return () => unsub();
@@ -227,8 +226,8 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         const docs = snap.docs.map((d) => d.data() as FirestoreOrderDoc);
         setRemoteOrders(docs);
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'orders');
+      () => {
+        setRemoteOrders([]);
       }
     );
     return () => unsub();

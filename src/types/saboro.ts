@@ -9,6 +9,7 @@ export interface MenuItem {
   name: string;
   description: string;
   price: number;
+  category?: string;
   tag?: string;
   available?: boolean;
   imageUrl?: string;

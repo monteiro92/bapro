@@ -295,7 +295,11 @@ export const AccountPhotoModal: React.FC<AccountPhotoModalProps> = ({
           </button>
 
           {(onOpenPartnerPortal || onOpenAdmin) && (
-            <div className="pt-2.5 border-t border-[var(--saboro-border)] grid grid-cols-2 gap-2">
+            <div
+              className={`pt-2.5 border-t border-[var(--saboro-border)] grid gap-2 ${
+                onOpenPartnerPortal && onOpenAdmin ? 'grid-cols-2' : 'grid-cols-1'
+              }`}
+            >
               {onOpenPartnerPortal && (
                 <button
                   type="button"

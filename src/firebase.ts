@@ -266,13 +266,13 @@ export interface PartnerStoreDoc {
 
 export async function getPartnerStoreByUid(uid: string): Promise<PartnerStoreDoc | null> {
   if (!uid) return null;
-  const path = `stores/${uid}`;
   try {
     const snap = await getDoc(doc(db, 'stores', uid));
     if (!snap.exists()) return null;
     return snap.data() as PartnerStoreDoc;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    console.warn('Não foi possível verificar permissão de lojista:', error);
+    return null;
   }
 }
 
@@ -334,7 +334,6 @@ export function subscribePublicOrderTracking(
     return () => {};
   }
 
-  const path = `order_tracking/${cleanId}`;
   return onSnapshot(
     doc(db, 'order_tracking', cleanId),
     (snapshot) => {
@@ -345,7 +344,8 @@ export function subscribePublicOrderTracking(
       onData(snapshot.data() as FirestoreTrackingDoc);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.GET, path);
+      console.warn('Rastreamento público indisponível no Firestore:', error);
+      onData(null);
     }
   );
 }
@@ -379,7 +379,6 @@ export function subscribeOrdersForUser(
     return () => {};
   }
 
-  const path = 'orders';
   const q =
     resolvedMode === 'master'
       ? query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100))
@@ -394,7 +393,8 @@ export function subscribeOrdersForUser(
       onData(rows);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
+      console.warn('Pedidos indisponíveis para este perfil no momento:', error);
+      onData([]);
     }
   );
 }
@@ -746,7 +746,8 @@ export function subscribeOwnStoreCoupons(
       onData(snapshot.docs.map((d) => d.data() as Coupon));
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'coupons');
+      console.warn('Cupons da loja indisponíveis no momento:', error);
+      onData([]);
     }
   );
 }
@@ -759,7 +760,8 @@ export function subscribeAllCouponsForAdmin(onData: (coupons: Coupon[]) => void)
       onData(snapshot.docs.map((d) => d.data() as Coupon));
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'coupons');
+      console.warn('Cupons administrativos indisponíveis no momento:', error);
+      onData([]);
     }
   );
 }

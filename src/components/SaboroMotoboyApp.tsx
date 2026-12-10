@@ -376,7 +376,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
     <div className="min-h-dvh w-full bg-[#FDF6EC] text-[#1F1A17] font-['Inter',sans-serif] flex justify-center">
       <div className="w-full max-w-[430px] min-h-dvh flex flex-col relative">
         {/* Barra Superior */}
-        <header className="sticky top-0 z-30 bg-[#FDF6EC]/95 backdrop-blur-md border-b border-[#E9DCC8] pt-[env(safe-area-inset-top,0px)]">
+        <header className="sticky top-0 z-30 bg-[#FDF6EC]/95 backdrop-blur-md border-b border-[#E9DCC8] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))]">
           <div className="px-4 h-[68px] flex items-center justify-between gap-2.5">
             {/* Marca Saborô */}
             <button

@@ -3129,7 +3129,7 @@ export default function App() {
         {activeTab === 'inicio' && (
           <div>
             {/* Barra de Pesquisa mantida fixa abaixo do cabeçalho branco */}
-            <div className="sticky top-[calc(env(safe-area-inset-top,0px)+var(--saboro-ios-top-pad,0px)+64px)] z-30 bg-[var(--saboro-bg)]/95 backdrop-blur-md px-4 pt-2.5 pb-2 border-b border-[var(--saboro-border)]/40">
+            <div className="sticky top-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+64px)] z-30 bg-[var(--saboro-bg)]/95 backdrop-blur-md px-4 pt-2.5 pb-2 border-b border-[var(--saboro-border)]/40">
               <div className="relative flex items-center min-h-[44px] bg-[var(--saboro-surface)] rounded-full shadow-xs border border-[var(--saboro-border)] px-4 py-2.5 focus-within:ring-2 focus-within:ring-[#D92027]/30 transition">
                 <svg className="w-5 h-5 text-[var(--saboro-muted)] mr-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                   <circle cx="11" cy="11" r="7" />
@@ -3266,7 +3266,7 @@ export default function App() {
             </div>
 
             {/* Seção: Lojas */}
-            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(env(safe-area-inset-top,0px)+var(--saboro-ios-top-pad,0px)+128px)]">
+            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+128px)]">
               {(activePromoFilter || activePromoCard) && (
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <span className="font-bold text-[var(--saboro-muted)]">
@@ -3333,7 +3333,7 @@ export default function App() {
 
         {/* ======================== TELA 2: BUSCAR ======================== */}
         {activeTab === 'buscar' && (
-          <div className="px-4 pt-4">
+          <div className="px-4 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+16px)]">
             <h1 className="text-2xl font-extrabold text-[var(--saboro-text)] mb-3">
               Buscar no <span className="text-[#D92027]">Saborô<span className="text-[#FFB52E]">.</span></span>
             </h1>
@@ -3429,7 +3429,7 @@ export default function App() {
             (c) => c.active !== false && (c.isPopup === true || c.restaurantId === 'all')
           );
           return (
-          <div className="px-4 pt-4">
+          <div className="px-4 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+16px)]">
             <div className="flex items-center justify-between mb-1">
               <h1 className="text-2xl font-extrabold text-[var(--saboro-text)]">Cupons Ativos</h1>
               <span className="px-3 py-1 rounded-full bg-red-50 dark:bg-red-950/45 text-[var(--saboro-red)] text-xs font-extrabold tabular-nums">
@@ -3508,7 +3508,7 @@ export default function App() {
 
         {/* ======================== TELA 4: PEDIDOS ======================== */}
         {activeTab === 'pedidos' && (
-          <div className="px-4 pt-4">
+          <div className="px-4 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+16px)]">
             <div className="flex items-center justify-between gap-2 mb-1">
               <h1 className="text-2xl font-extrabold text-[var(--saboro-text)]">Meus Pedidos</h1>
               {cartQty > 0 && (
@@ -3630,7 +3630,7 @@ export default function App() {
 
         {/* ======================== TELA 5: PERFIL ======================== */}
         {activeTab === 'perfil' && (
-          <div className="px-4 pt-4">
+          <div className="px-4 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+16px)]">
             <div className="bg-[var(--saboro-surface)] rounded-3xl p-5 shadow-sm border border-[var(--saboro-border)] flex items-center gap-4">
               <button
                 type="button"

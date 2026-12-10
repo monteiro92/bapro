@@ -31,7 +31,7 @@ export function HeaderSaboro({
   const mostrarFoto = Boolean(avatarPhotoUrl && !photoError);
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 backdrop-blur-md border-b border-gray-100 dark:border-[var(--saboro-border)] pt-[calc(env(safe-area-inset-top,0px)+var(--saboro-ios-top-pad,0px))] before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:-top-24 before:h-24 before:bg-white dark:before:bg-[var(--saboro-surface)]">
+    <header className="sticky top-0 z-40 w-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 backdrop-blur-md border-b border-gray-100 dark:border-[var(--saboro-border)] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))] before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:-top-24 before:h-24 before:bg-white dark:before:bg-[var(--saboro-surface)]">
       <div className="mx-auto grid max-w-[480px] md:max-w-3xl lg:max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-3">
         {/* Esquerda: Pílula compacta Entregar em / Selecionar bairro v */}
         <button

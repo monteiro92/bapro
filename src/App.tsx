@@ -14,6 +14,9 @@ import { PainelRestaurante } from './components/PainelRestaurante';
 import { PainelRestauranteProtegido } from './components/PainelRestauranteProtegido';
 import { PreLaunchRedencaoScreen } from './components/PreLaunchRedencaoScreen';
 import { PrivateAdminGate } from './components/PrivateAdminGate';
+import { SaboroAdsOwnerPanel } from './components/SaboroAdsOwnerPanel';
+import { SaboroAdsRestaurantPanel } from './components/SaboroAdsRestaurantPanel';
+import { SaboroMotoboyApp } from './components/SaboroMotoboyApp';
 import {
   NeighborhoodRedencaoScreen,
   REDENCAO_NEIGHBORHOOD_OPTIONS,
@@ -203,12 +206,55 @@ function clearPanelRouteFromUrl() {
   const hash = window.location.hash.toLowerCase();
   const params = new URLSearchParams(window.location.search);
   if (
-    /^\/(parceiros?|dono|admin|master|gestao)\/?$/i.test(path) ||
-    ['#/dono', '#/parceiro', '#/master', '#/admin', '#/gestao'].includes(hash) ||
+    /^\/(parceiros?|dono|admin|master|gestao|ads|restaurante-ads|motoboy)\/?$/i.test(path) ||
+    [
+      '#/dono',
+      '#/parceiro',
+      '#/master',
+      '#/admin',
+      '#/gestao',
+      '#/ads',
+      '#/restaurante-ads',
+      '#/motoboy',
+    ].includes(hash) ||
     params.has('painel')
   ) {
     window.history.replaceState({}, '', '/');
   }
+}
+
+function resolveInitialSaboroAdsFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const panel = (params.get('painel') || '').toLowerCase();
+
+  return /^\/ads\/?$/i.test(path) || hash === '#/ads' || panel === 'ads';
+}
+
+function resolveInitialSaboroAdsRestaurantFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const panel = (params.get('painel') || '').toLowerCase();
+
+  return (
+    /^\/restaurante-ads\/?$/i.test(path) ||
+    hash === '#/restaurante-ads' ||
+    panel === 'restaurante-ads'
+  );
+}
+
+function resolveInitialSaboroMotoboyFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const panel = (params.get('painel') || '').toLowerCase();
+
+  return /^\/motoboy\/?$/i.test(path) || hash === '#/motoboy' || panel === 'motoboy';
 }
 
 function mapBranchToCustomerStatus(status: BranchOrderStatus): OrderStatus {
@@ -640,6 +686,15 @@ export default function App() {
   const [isBusinessSignupOpen, setIsBusinessSignupOpen] = useState<boolean>(false);
   const [isPartnerAuthOpen, setIsPartnerAuthOpen] = useState<boolean>(false);
   const [isPartnerStoreOwner, setIsPartnerStoreOwner] = useState(false);
+  const [isSaboroAdsOwnerOpen, setIsSaboroAdsOwnerOpen] = useState<boolean>(() =>
+    resolveInitialSaboroAdsFromUrl()
+  );
+  const [isSaboroAdsRestaurantOpen, setIsSaboroAdsRestaurantOpen] = useState<boolean>(() =>
+    resolveInitialSaboroAdsRestaurantFromUrl()
+  );
+  const [isSaboroMotoboyOpen, setIsSaboroMotoboyOpen] = useState<boolean>(() =>
+    resolveInitialSaboroMotoboyFromUrl()
+  );
 
   const isMasterAdmin = Boolean(isRoleResolved && authUser && isVerifiedAdminUser(authUser));
   const isStoreOwner = Boolean(
@@ -1039,8 +1094,40 @@ export default function App() {
     const syncRoute = () => {
       setTrackedOrderId(extractTrackedOrderIdFromUrl());
       setOpenMenuRestaurantId(extractOpenStoreIdFromUrl());
+      const hash = window.location.hash.toLowerCase();
+      const path = window.location.pathname.toLowerCase();
+      const params = new URLSearchParams(window.location.search);
+      const panel = (params.get('painel') || '').toLowerCase();
+      if (/^\/ads\/?$/i.test(path) || hash === '#/ads' || panel === 'ads') {
+        setIsSaboroAdsOwnerOpen(true);
+        setIsSaboroAdsRestaurantOpen(false);
+        setIsSaboroMotoboyOpen(false);
+      } else if (
+        /^\/restaurante-ads\/?$/i.test(path) ||
+        hash === '#/restaurante-ads' ||
+        panel === 'restaurante-ads'
+      ) {
+        setIsSaboroAdsRestaurantOpen(true);
+        setIsSaboroAdsOwnerOpen(false);
+        setIsSaboroMotoboyOpen(false);
+      } else if (
+        /^\/motoboy\/?$/i.test(path) ||
+        hash === '#/motoboy' ||
+        panel === 'motoboy'
+      ) {
+        setIsSaboroMotoboyOpen(true);
+        setIsSaboroAdsOwnerOpen(false);
+        setIsSaboroAdsRestaurantOpen(false);
+      } else {
+        setIsSaboroAdsOwnerOpen(false);
+        setIsSaboroAdsRestaurantOpen(false);
+        setIsSaboroMotoboyOpen(false);
+      }
       const focus = resolveInitialPortalFocusFromUrl();
       if (focus) {
+        setIsSaboroAdsOwnerOpen(false);
+        setIsSaboroAdsRestaurantOpen(false);
+        setIsSaboroMotoboyOpen(false);
         setPendingProtectedRoute(focus);
       } else {
         setPendingProtectedRoute(null);
@@ -2968,6 +3055,22 @@ export default function App() {
             setHasChosenNeighborhood(true);
           }}
         />
+      ) : isSaboroAdsOwnerOpen ? (
+        <SaboroAdsOwnerPanel
+          onGoToClientApp={() => {
+            setIsSaboroAdsOwnerOpen(false);
+            clearPanelRouteFromUrl();
+          }}
+        />
+      ) : isSaboroAdsRestaurantOpen ? (
+        <SaboroAdsRestaurantPanel />
+      ) : isSaboroMotoboyOpen ? (
+        <SaboroMotoboyApp
+          onExitToApp={() => {
+            setIsSaboroMotoboyOpen(false);
+            clearPanelRouteFromUrl();
+          }}
+        />
       ) : !isCustomerVitrineEnabled ? (
         <PreLaunchRedencaoScreen
           onOpenBusinessSignup={() => {
@@ -2977,10 +3080,16 @@ export default function App() {
               setIsBusinessSignupOpen(true);
             }
           }}
+          onOpenMotoboy={() => {
+            setIsSaboroMotoboyOpen(true);
+          }}
         />
       ) : null}
 
       {isCustomerVitrineEnabled &&
+        !isSaboroAdsOwnerOpen &&
+        !isSaboroAdsRestaurantOpen &&
+        !isSaboroMotoboyOpen &&
         !isStoreSessionActive &&
         !isAdminSessionActive &&
         !activeRouteGate &&
@@ -3640,6 +3749,23 @@ export default function App() {
                       {authUser
                         ? `${authUser.email} (toque para sair)`
                         : 'Sincronize pedidos na nuvem em tempo real'}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsSaboroMotoboyOpen(true)}
+                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="text-lg">🛵</span>
+                  <div>
+                    <p className="text-sm font-bold text-[var(--saboro-text)]">Entrega motoboy</p>
+                    <p className="text-xs text-[var(--saboro-muted)]">
+                      Acessar painel do entregador Saborô
                     </p>
                   </div>
                 </div>

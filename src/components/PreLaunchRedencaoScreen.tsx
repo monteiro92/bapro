@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Share2, Store } from 'lucide-react';
+import { Bike, Check, Share2, Store } from 'lucide-react';
 
 interface PreLaunchRedencaoScreenProps {
   onOpenBusinessSignup: () => void;
+  onOpenMotoboy?: () => void;
 }
 
 export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = ({
   onOpenBusinessSignup,
+  onOpenMotoboy,
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -164,6 +166,17 @@ export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = (
             <Store className="w-5 h-5 shrink-0" strokeWidth={2.5} />
             <span>Quero vender no Saborô</span>
           </button>
+
+          {onOpenMotoboy && (
+            <button
+              type="button"
+              onClick={onOpenMotoboy}
+              className="w-full min-h-[48px] px-6 py-3 rounded-full bg-white/10 hover:bg-white/15 active:scale-[0.98] border border-white/20 text-[#FFF6E6] font-extrabold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Bike className="w-4 h-4 shrink-0" strokeWidth={2.3} />
+              <span>Entrega motoboy</span>
+            </button>
+          )}
 
           <p className="text-xs font-extrabold text-[#FFF6E6]/85 leading-relaxed">
             Cadastro aberto para restaurantes e lojas de Redenção

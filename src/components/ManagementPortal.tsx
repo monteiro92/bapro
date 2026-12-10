@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowLeft, ArrowRight, LogOut, Mail, ShieldCheck, Store } from 'lucide-react';
+import { ArrowLeft, ArrowRight, LogOut, ShieldCheck, Store } from 'lucide-react';
 import { isVerifiedAdminUser } from '../firebase';
+import { SaboroBrandLogo } from './SaboroBrandLogo';
 
 export type PortalInitialFocus = 'choice' | 'dono' | 'master';
 
@@ -25,14 +26,33 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
   const activeEmail = authUser?.email || authUser?.displayName || null;
   const isGoogleMaster = isVerifiedAdminUser(authUser);
 
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#FFFFFF';
+
+    document.documentElement.style.backgroundColor = '#FFF7EC';
+    document.body.style.backgroundColor = '#FFF7EC';
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#FFFFFF');
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, []);
+
   return (
-    <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] flex flex-col">
-      <header className="bg-white border-b border-[#EADFCF] sticky top-0 z-30">
-        <div className="max-w-3xl w-full mx-auto px-3.5 sm:px-4 h-[60px] flex items-center justify-between gap-2.5">
+    <div className="h-dvh w-full bg-[#FFF7EC] text-[#1F1713] flex flex-col overflow-hidden">
+      <header className="shrink-0 bg-white border-b border-[#EADFCF] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-top-pad,0px))] z-30">
+        <div className="max-w-3xl w-full mx-auto px-3.5 sm:px-4 h-[62px] flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-['Nunito',sans-serif] text-xl sm:text-2xl font-black tracking-tight text-[#D71920] leading-none shrink-0">
-              Saborô<span className="text-[#F2A20C]">.</span>
-            </span>
+            <SaboroBrandLogo size="sm" />
             <span className="px-2.5 py-1 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[11px] font-extrabold whitespace-nowrap truncate">
               Área de Gestão
             </span>
@@ -49,7 +69,8 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-6 sm:py-10 space-y-5">
+      <main className="flex-1 w-full overflow-y-auto overscroll-contain">
+        <div className="max-w-3xl w-full mx-auto px-4 pt-6 sm:pt-10 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-5">
         <div className="text-center space-y-1.5">
           <h1 className="text-xl sm:text-2xl font-extrabold text-[#1F1713] tracking-tight">
             Portal de Gestão Saborô
@@ -103,10 +124,10 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
             ) : (
               <div className="rounded-2xl bg-[#FFF7EC] border border-[#EADFCF] p-4 space-y-1.5">
                 <p className="text-xs font-extrabold text-[#1F1713]">
-                  Acesso por E-mail ou Google
+                  Acesso com Conta Google
                 </p>
                 <p className="text-[11px] text-[#6E5C52] leading-relaxed">
-                  Entre com o e-mail e senha da sua loja ou conecte sua Conta Google.
+                  Conecte sua Conta Google para cadastrar sua loja ou abrir o painel do restaurante.
                 </p>
               </div>
             )}
@@ -122,52 +143,31 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
               </button>
 
               {!authUser && (
-                <>
-                  <div className="flex items-center gap-2.5 py-0.5">
-                    <div className="flex-1 h-px bg-[#EADFCF]" />
-                    <span className="text-[11px] font-bold text-[#8C7A70] uppercase">
-                      ou acesse com
-                    </span>
-                    <div className="flex-1 h-px bg-[#EADFCF]" />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={onOpenPartnerEmailAuth}
-                      className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-[0.99] text-xs font-extrabold text-[#1F1713] inline-flex items-center justify-center gap-1.5 transition"
-                    >
-                      <Mail className="w-4 h-4 text-[#D71920] shrink-0" />
-                      <span>E-mail</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => void onSignInGoogle()}
-                      className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-white border border-[#EADFCF] hover:bg-[#FFF7EC] active:scale-[0.99] text-xs font-extrabold text-[#1F1713] inline-flex items-center justify-center gap-1.5 transition"
-                    >
-                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                        <path
-                          fill="#4285F4"
-                          d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3.01h3.88c2.27-2.09 3.54-5.17 3.54-8.88Z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.01c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.27v3.11A12 12 0 0 0 12 24Z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28V6.61H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.39l4.01-3.11Z"
-                        />
-                        <path
-                          fill="#EA4335"
-                          d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4.01 3.11C6.23 6.87 8.88 4.76 12 4.76Z"
-                        />
-                      </svg>
-                      <span>Google</span>
-                    </button>
-                  </div>
-                </>
+                <button
+                  type="button"
+                  onClick={() => void onSignInGoogle()}
+                  className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-white border border-[#EADFCF] hover:bg-[#FFF7EC] active:scale-[0.99] text-xs sm:text-sm font-extrabold text-[#1F1713] inline-flex items-center justify-center gap-2 transition"
+                >
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3.01h3.88c2.27-2.09 3.54-5.17 3.54-8.88Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.01c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.27v3.11A12 12 0 0 0 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28V6.61H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.39l4.01-3.11Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4.01 3.11C6.23 6.87 8.88 4.76 12 4.76Z"
+                    />
+                  </svg>
+                  <span>Entrar com Google</span>
+                </button>
               )}
             </div>
           </section>
@@ -220,6 +220,7 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
               <ArrowRight className="w-4 h-4 shrink-0" />
             </button>
           </section>
+        </div>
         </div>
       </main>
     </div>

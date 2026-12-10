@@ -496,7 +496,7 @@ export const MerchantPromoCardBoostSection: React.FC<MerchantPromoCardBoostSecti
                   value={title}
                   onChange={(e) => setTitle(e.target.value.slice(0, PROMO_CARD_TITLE_MAX_LENGTH))}
                   placeholder="Ex: combo smash na brasa"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-bold focus:outline-none focus:border-[#EA580C]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-bold focus:outline-none focus:border-[#EA580C]"
                 />
               </div>
             ) : (
@@ -508,7 +508,7 @@ export const MerchantPromoCardBoostSection: React.FC<MerchantPromoCardBoostSecti
                     maxLength={12}
                     value={couponTopLabel}
                     onChange={(e) => setCouponTopLabel(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-base sm:text-xs font-bold"
                   />
                 </div>
                 <div>
@@ -518,7 +518,7 @@ export const MerchantPromoCardBoostSection: React.FC<MerchantPromoCardBoostSecti
                     maxLength={12}
                     value={couponPrefix}
                     onChange={(e) => setCouponPrefix(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-base sm:text-xs font-bold"
                   />
                 </div>
                 <div>
@@ -528,7 +528,7 @@ export const MerchantPromoCardBoostSection: React.FC<MerchantPromoCardBoostSecti
                     maxLength={6}
                     value={couponValue}
                     onChange={(e) => setCouponValue(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-black"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-base sm:text-xs font-black"
                   />
                 </div>
               </div>
@@ -602,7 +602,7 @@ export const MerchantPromoCardBoostSection: React.FC<MerchantPromoCardBoostSecti
                 <select
                   value={destinationType}
                   onChange={(e) => setDestinationType(e.target.value === 'cupom' ? 'cupom' : 'loja')}
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold"
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base sm:text-xs font-bold"
                 >
                   <option value="loja">Abrir minha loja ({storeName})</option>
                   <option value="cupom">Aplicar cupom da minha loja</option>
@@ -622,7 +622,7 @@ export const MerchantPromoCardBoostSection: React.FC<MerchantPromoCardBoostSecti
                     <select
                       value={selectedCouponId}
                       onChange={(e) => setSelectedCouponId(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold"
+                      className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base sm:text-xs font-bold"
                     >
                       {activeStoreCoupons.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -826,7 +826,7 @@ export const MerchantPromoCardBoostSection: React.FC<MerchantPromoCardBoostSecti
                     <input
                       readOnly
                       value={pixData.payload}
-                      className="min-w-0 flex-1 truncate bg-transparent font-mono text-[11px] text-gray-700 outline-none"
+                      className="min-w-0 flex-1 truncate bg-transparent font-mono text-base sm:text-[11px] text-gray-700 outline-none"
                     />
                     <button
                       type="button"

@@ -426,17 +426,41 @@ export const StorePage: React.FC<StorePageProps> = ({
       ? 'Entrega Grátis'
       : `Entrega ${formatBRL(deliveryFeeValue)}`;
 
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#FAF7F2';
+
+    const resolvedBg = getComputedStyle(document.documentElement)
+      .getPropertyValue('--saboro-bg')
+      .trim() || '#FAF7F2';
+    document.documentElement.style.backgroundColor = resolvedBg;
+    document.body.style.backgroundColor = resolvedBg;
+    if (metaTheme) {
+      metaTheme.setAttribute('content', resolvedBg);
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, []);
+
   return (
-    <div className="min-h-screen w-full bg-[var(--saboro-bg)] text-[var(--saboro-text)]">
+    <div className="min-h-dvh w-full bg-[var(--saboro-bg)] text-[var(--saboro-text)]">
       {/* Barra superior fixa ao rolar + botões fixos Voltar / Compartilhar */}
       <div
-        className={`fixed top-0 left-0 right-0 h-14 z-30 transition-opacity duration-200 pointer-events-none ${
+        className={`fixed top-0 left-0 right-0 pt-[env(safe-area-inset-top,0px)] z-30 transition-opacity duration-200 pointer-events-none ${
           isHeaderScrolled
             ? 'opacity-100 bg-[var(--saboro-bg)]/95 backdrop-blur-md border-b border-[var(--saboro-border)]'
             : 'opacity-0'
         }`}
       >
-        <div className="max-w-5xl mx-auto h-full flex items-center justify-center px-28">
+        <div className="max-w-5xl mx-auto h-14 flex items-center justify-center px-28">
           <span className="text-sm font-extrabold text-[var(--saboro-text)] truncate">
             {restaurant.name}
           </span>
@@ -447,7 +471,7 @@ export const StorePage: React.FC<StorePageProps> = ({
         type="button"
         onClick={onBack}
         aria-label="Voltar para a vitrine"
-        className="fixed top-2.5 left-3 z-40 min-h-[44px] px-3.5 rounded-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 text-[#241B19] dark:text-[var(--saboro-text)] border border-black/10 dark:border-[var(--saboro-border)] shadow-sm flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap shrink-0 hover:bg-white active:scale-95 transition"
+        className="fixed top-[calc(env(safe-area-inset-top,0px)+10px)] left-3 z-40 min-h-[44px] px-3.5 rounded-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 text-[#241B19] dark:text-[var(--saboro-text)] border border-black/10 dark:border-[var(--saboro-border)] shadow-sm flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap shrink-0 hover:bg-white active:scale-95 transition"
       >
         <ArrowLeft className="w-4 h-4 shrink-0" />
         <span>Voltar</span>
@@ -457,7 +481,7 @@ export const StorePage: React.FC<StorePageProps> = ({
         type="button"
         onClick={() => void handleShareStore()}
         aria-label={`Compartilhar link de ${restaurant.name}`}
-        className="fixed top-2.5 right-3 z-40 min-h-[44px] min-w-[44px] px-3 rounded-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 text-[#241B19] dark:text-[var(--saboro-text)] border border-black/10 dark:border-[var(--saboro-border)] shadow-sm flex items-center justify-center gap-1.5 text-xs font-extrabold whitespace-nowrap shrink-0 hover:bg-white active:scale-95 transition"
+        className="fixed top-[calc(env(safe-area-inset-top,0px)+10px)] right-3 z-40 min-h-[44px] min-w-[44px] px-3 rounded-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 text-[#241B19] dark:text-[var(--saboro-text)] border border-black/10 dark:border-[var(--saboro-border)] shadow-sm flex items-center justify-center gap-1.5 text-xs font-extrabold whitespace-nowrap shrink-0 hover:bg-white active:scale-95 transition"
       >
         <Share2 className="w-4 h-4 shrink-0" />
         <span className="hidden sm:inline">Compartilhar</span>
@@ -650,7 +674,7 @@ export const StorePage: React.FC<StorePageProps> = ({
 
       {/* Barra Sticky de Busca Rápida e Abas de Categorias */}
       {restaurant.menu.length > 0 && (
-        <div className="sticky top-14 z-20 bg-[var(--saboro-bg)]/95 backdrop-blur-md border-y border-[var(--saboro-border)]">
+        <div className="sticky top-[calc(env(safe-area-inset-top,0px)+3.5rem)] z-20 bg-[var(--saboro-bg)]/95 backdrop-blur-md border-y border-[var(--saboro-border)]">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
             {/* Busca Rápida dentro da Loja */}
             <div className="relative flex items-center sm:w-64 shrink-0 bg-[var(--saboro-surface)] border border-[var(--saboro-border)] rounded-xl px-3 h-10 focus-within:border-[#D92027]">
@@ -661,7 +685,7 @@ export const StorePage: React.FC<StorePageProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar item nesta loja..."
                 aria-label={`Buscar item em ${restaurant.name}`}
-                className="w-full bg-transparent text-xs sm:text-sm text-[var(--saboro-text)] placeholder:text-[var(--saboro-muted)] focus:outline-none font-medium"
+                className="w-full bg-transparent text-base sm:text-sm text-[var(--saboro-text)] placeholder:text-[var(--saboro-muted)] focus:outline-none font-medium"
               />
               {searchQuery && (
                 <button
@@ -918,7 +942,7 @@ export const StorePage: React.FC<StorePageProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[440px] bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden"
+            className="w-full max-w-[440px] bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88dvh] flex flex-col overflow-hidden"
           >
             <div className="overflow-y-auto no-scrollbar p-5 space-y-4">
               <div className="flex items-center justify-between">
@@ -985,7 +1009,7 @@ export const StorePage: React.FC<StorePageProps> = ({
                   onChange={(e) => setDetailNotes(e.target.value)}
                   maxLength={180}
                   placeholder="Ex.: sem cebola, maionese à parte, ponto da carne..."
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-[var(--saboro-surface-alt)] border border-[var(--saboro-border)] text-sm text-[var(--saboro-text)] placeholder:text-[var(--saboro-muted)]/80 resize-none focus:outline-none focus:border-[#D92027]"
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-[var(--saboro-surface-alt)] border border-[var(--saboro-border)] text-base sm:text-sm text-[var(--saboro-text)] placeholder:text-[var(--saboro-muted)]/80 resize-none focus:outline-none focus:border-[#D92027]"
                 />
               </div>
             </div>

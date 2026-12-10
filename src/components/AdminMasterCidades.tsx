@@ -7,6 +7,7 @@ import { MapPin, Plus, Eye, EyeOff, Trash2, X } from 'lucide-react';
 import { db, isVerifiedAdminUser } from '../firebase';
 
 const CIDADES_INICIAIS = [
+  { id: 'redencao-pa', nome: 'Redenção', uf: 'PA', ativa: true },
   { id: 'balsas-ma', nome: 'Balsas', uf: 'MA', ativa: true },
   { id: 'riachao-ma', nome: 'Riachão', uf: 'MA', ativa: true },
 ];
@@ -24,7 +25,7 @@ export function AdminMasterCidades({ user, onToast }: Props) {
   const isMaster = isVerifiedAdminUser(user);
   const [cidades, setCidades] = useState<Cidade[]>([]);
   const [novaCidade, setNovaCidade] = useState('');
-  const [novoUf, setNovoUf] = useState('MA');
+  const [novoUf, setNovoUf] = useState('PA');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -125,10 +126,10 @@ export function AdminMasterCidades({ user, onToast }: Props) {
         <span className="text-xs font-bold text-gray-500">{cidades.filter((cidade) => cidade.ativa).length} ativas</span>
       </div>
 
-      <form onSubmit={handleAdicionarCidade} className="flex gap-2">
-        <input value={novaCidade} onChange={(event) => setNovaCidade(event.target.value)} placeholder="Nova cidade (ex: Carolina)" className="min-w-0 flex-1 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-xs font-medium" />
-        <input value={novoUf} onChange={(event) => setNovoUf(event.target.value.toUpperCase().slice(0, 2))} aria-label="UF" maxLength={2} className="w-14 rounded-xl border border-gray-200 bg-gray-50 px-2 py-2.5 text-center text-xs font-bold uppercase" />
-        <button type="submit" disabled={salvando} className="flex items-center gap-1 rounded-xl bg-[#EA580C] px-3.5 py-2.5 text-xs font-bold text-white disabled:opacity-60"><Plus className="h-4 w-4" />{salvando ? '...' : 'Add'}</button>
+      <form onSubmit={handleAdicionarCidade} className="flex gap-2 max-w-full">
+        <input value={novaCidade} onChange={(event) => setNovaCidade(event.target.value)} placeholder="Nova cidade (ex: Carolina)" className="min-w-0 flex-1 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-base sm:text-xs font-medium" />
+        <input value={novoUf} onChange={(event) => setNovoUf(event.target.value.toUpperCase().slice(0, 2))} aria-label="UF" maxLength={2} className="w-16 rounded-xl border border-gray-200 bg-gray-50 px-2 py-2.5 text-center text-base sm:text-xs font-bold uppercase shrink-0" />
+        <button type="submit" disabled={salvando} className="flex items-center gap-1 rounded-xl bg-[#EA580C] px-3.5 py-2.5 text-xs font-bold text-white disabled:opacity-60 shrink-0"><Plus className="h-4 w-4" />{salvando ? '...' : 'Add'}</button>
       </form>
 
       {erro && <p role="alert" className="text-xs font-semibold text-red-600">{erro}</p>}

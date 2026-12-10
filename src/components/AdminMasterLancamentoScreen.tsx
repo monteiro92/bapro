@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Building2,
   LayoutDashboard,
@@ -7,6 +7,7 @@ import {
   Settings,
   ShoppingBag,
 } from 'lucide-react';
+import { SaboroBrandLogo } from './SaboroBrandLogo';
 
 type SidebarSectionId =
   | 'painel'
@@ -299,15 +300,34 @@ export const AdminMasterLancamentoScreen: React.FC<AdminMasterLancamentoScreenPr
     notify('Alterações não salvas descartadas.');
   };
 
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#FFFFFF';
+
+    document.documentElement.style.backgroundColor = '#F8F6F2';
+    document.body.style.backgroundColor = '#F8F6F2';
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#FFFFFF');
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, []);
+
   return (
-    <div className="min-h-screen w-full bg-[#F8F6F2] text-[#241B19] font-['Nunito',sans-serif] flex flex-col lg:flex-row">
+    <div className="min-h-dvh w-full bg-[#F8F6F2] text-[#241B19] font-['Nunito',sans-serif] flex flex-col lg:flex-row">
       {/* Barra Lateral Esquerda */}
-      <aside className="w-full lg:w-[248px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-[#E8E2DC] flex flex-col justify-between">
+      <aside className="w-full lg:w-[248px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-[#E8E2DC] flex flex-col justify-between pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-top-pad,0px))] lg:pt-0">
         <div className="p-5 lg:p-6">
-          <div className="px-2 pb-5 lg:pb-7 border-b border-[#F0EAE4]">
-            <span className="text-[28px] leading-none font-black tracking-[-0.03em] text-[#C62828] whitespace-nowrap">
-              Saborô
-            </span>
+          <div className="px-1 pb-5 lg:pb-7 border-b border-[#F0EAE4]">
+            <SaboroBrandLogo size="md" />
           </div>
 
           <nav
@@ -371,7 +391,7 @@ export const AdminMasterLancamentoScreen: React.FC<AdminMasterLancamentoScreenPr
         </header>
 
         {/* Conteúdo Principal */}
-        <main className="flex-1 w-full max-w-[1192px] mx-auto px-5 sm:px-8 py-7 space-y-6">
+        <main className="flex-1 w-full max-w-[1192px] mx-auto px-5 sm:px-8 pt-7 pb-[calc(env(safe-area-inset-bottom,0px)+28px)] space-y-6">
           {activeSidebar !== 'lancamento' ? (
             <section className="bg-white rounded-[16px] border border-[#E8E2DC] p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">

@@ -59,7 +59,7 @@ export const PWAInstallMenuRow: React.FC<{ onToast: (msg: string) => void }> = (
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] overflow-y-auto no-scrollbar space-y-4 animate-in zoom-in-95 duration-200"
+            className="w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82dvh] overflow-y-auto no-scrollbar space-y-4 animate-in zoom-in-95 duration-200"
           >
 
             <div className="flex items-center gap-3.5">
@@ -127,7 +127,7 @@ export const OfflineIndicator: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed top-4 left-1/2 -translate-x-1/2 z-[95] px-3.5 py-2 rounded-full bg-amber-600 text-white text-xs font-extrabold shadow-lg flex items-center gap-2 whitespace-nowrap"
+      className="fixed top-[calc(env(safe-area-inset-top,0px)+12px)] left-1/2 -translate-x-1/2 z-[95] px-3.5 py-2 rounded-full bg-amber-600 text-white text-xs font-extrabold shadow-lg flex items-center gap-2 whitespace-nowrap"
     >
       <span className="w-2 h-2 rounded-full bg-white shrink-0" />
       <span>Modo offline — exibindo dados salvos</span>

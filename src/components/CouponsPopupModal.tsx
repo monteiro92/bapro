@@ -78,7 +78,7 @@ export const CouponsPopupModal: React.FC<CouponsPopupModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] overflow-y-auto no-scrollbar relative ${
+        className={`w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82dvh] overflow-y-auto no-scrollbar relative ${
           closing ? 'popup-card-closing' : 'popup-card-opening'
         }`}
       >

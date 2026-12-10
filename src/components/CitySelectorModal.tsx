@@ -24,6 +24,15 @@ export interface CityConfigItem {
 
 const CITY_CONFIGS: CityConfigItem[] = [
   {
+    id: 'redencao-pa',
+    name: 'Redenção - PA',
+    shortName: 'Redenção',
+    subtitle: 'Entrega ativa na cidade',
+    statusLabel: 'Disponível',
+    active: true,
+    speech: 'Oba! Em Redenção - PA já tá rolando entrega rápida. Bora pedir?',
+  },
+  {
     id: 'balsas-ma',
     name: 'Balsas - MA',
     shortName: 'Balsas',
@@ -48,7 +57,7 @@ const CITY_CONFIGS: CityConfigItem[] = [
     subtitle: 'Expansão regional Maranhão',
     statusLabel: 'Em breve',
     active: false,
-    speech: 'Por enquanto peço em Balsas - MA, mas Carolina - MA tá chegando!',
+    speech: 'Por enquanto peço em Redenção - PA, mas Carolina - MA tá chegando!',
   },
   {
     id: 'estreito-ma',
@@ -57,7 +66,7 @@ const CITY_CONFIGS: CityConfigItem[] = [
     subtitle: 'Expansão regional Maranhão',
     statusLabel: 'Em breve',
     active: false,
-    speech: 'Estreito - MA entra já já na rota! Hoje seguimos em Balsas - MA.',
+    speech: 'Estreito - MA entra já já na rota! Hoje seguimos em Redenção - PA.',
   },
   {
     id: 'imperatriz-ma',
@@ -66,7 +75,7 @@ const CITY_CONFIGS: CityConfigItem[] = [
     subtitle: 'Expansão regional Maranhão',
     statusLabel: 'Em breve',
     active: false,
-    speech: 'Imperatriz - MA tá no forno! Enquanto isso, pede por Balsas - MA.',
+    speech: 'Imperatriz - MA tá no forno! Enquanto isso, pede por Redenção - PA.',
   },
 ];
 
@@ -129,25 +138,25 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
   }, [activeCities]);
 
   const defaultActiveCity = useMemo<CityConfigItem>(() => {
-    const balsas = cityOptions.find(
-      (c) => c.active && normalizeGeoText(c.name) === normalizeGeoText('Balsas - MA')
+    const redencao = cityOptions.find(
+      (c) => c.active && normalizeGeoText(c.name) === normalizeGeoText('Redenção - PA')
     );
     const matchingCurrent = cityOptions.find(
       (c) => c.active && normalizeGeoText(c.name) === normalizeGeoText(currentCity)
     );
     return (
       matchingCurrent ||
-      balsas ||
+      redencao ||
       cityOptions.find((c) => c.active) ||
       cityOptions[0]
     );
   }, [cityOptions, currentCity]);
 
   const [selectedActiveName, setSelectedActiveName] = useState<string>(
-    () => defaultActiveCity?.name || 'Balsas - MA'
+    () => defaultActiveCity?.name || 'Redenção - PA'
   );
   const [speechCityName, setSpeechCityName] = useState<string>(
-    () => defaultActiveCity?.name || 'Balsas - MA'
+    () => defaultActiveCity?.name || 'Redenção - PA'
   );
   const [highlightedInactiveName, setHighlightedInactiveName] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -164,7 +173,7 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    const initialActive = defaultActiveCity?.name || 'Balsas - MA';
+    const initialActive = defaultActiveCity?.name || 'Redenção - PA';
     setSelectedActiveName(initialActive);
     setSpeechCityName(initialActive);
     setHighlightedInactiveName(null);
@@ -439,7 +448,7 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
             onClick={handleConfirm}
             className="w-full min-h-[52px] rounded-[18px] bg-[#D91E2A] hover:bg-[#BE151B] text-white font-black text-[16px] shadow-[0_8px_18px_rgba(217,30,42,0.35)] active:scale-[0.98] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FFB52E]"
           >
-            {`Pedir em ${selectedActiveCity?.shortName || 'Balsas'} →`}
+            {`Pedir em ${selectedActiveCity?.shortName || 'Redenção'} →`}
           </button>
         </div>
       </div>

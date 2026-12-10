@@ -72,7 +72,7 @@ export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = (
   };
 
   return (
-    <div className="relative min-h-dvh w-full bg-[#2B0F10] text-[#FFF6E6] font-['Nunito',sans-serif] flex flex-col items-center justify-center px-6 pt-[calc(env(safe-area-inset-top,0px)+28px)] pb-[calc(env(safe-area-inset-bottom,0px)+28px)]">
+    <div className="relative min-h-dvh w-full overflow-x-hidden bg-[#2B0F10] text-[#FFF6E6] font-['Nunito',sans-serif] flex flex-col items-center justify-center px-6 pt-[calc(env(safe-area-inset-top,0px)+28px)] pb-[calc(env(safe-area-inset-bottom,0px)+28px)]">
       <div aria-hidden="true" className="fixed inset-0 bg-[#2B0F10] -z-10" />
 
       <div className="w-full max-w-[390px] relative min-h-[min(760px,calc(100dvh-72px))] flex flex-col items-center justify-between gap-6 text-center mx-auto">

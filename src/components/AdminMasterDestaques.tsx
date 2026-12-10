@@ -66,7 +66,7 @@ export function AdminMasterDestaques({ user, lojas, currentStore, onToast }: Pro
   const activeStore =
     lojas.find((loja) => loja.id === selectedStoreId) || currentStore || lojas[0];
   const storeNome = activeStore?.name?.trim() || 'Saborô';
-  const storeCidade = activeStore?.city?.trim() || 'Balsas';
+  const storeCidade = activeStore?.city?.trim() || 'Redenção - PA';
 
   const [destaques, setDestaques] = useState<Destaque[]>([]);
   const [descontoTexto, setDescontoTexto] = useState('50%');
@@ -232,7 +232,7 @@ export function AdminMasterDestaques({ user, lojas, currentStore, onToast }: Pro
             <select
               value={activeStore?.id || ''}
               onChange={(event) => setSelectedStoreId(event.target.value)}
-              className="mt-1 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-900"
+              className="mt-1 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-base sm:text-xs font-bold text-gray-900"
             >
               {lojas.map((loja) => (
                 <option key={loja.id} value={loja.id}>
@@ -244,12 +244,12 @@ export function AdminMasterDestaques({ user, lojas, currentStore, onToast }: Pro
         )}
         <div className="grid grid-cols-3 gap-2">
           <label className="text-[10px] font-bold text-gray-500">Selo % OFF
-            <select value={descontoTexto} onChange={(event) => setDescontoTexto(event.target.value)} className="mt-1 w-full rounded-xl border border-gray-200 bg-gray-50 px-2 py-2 text-xs font-bold">
+            <select value={descontoTexto} onChange={(event) => setDescontoTexto(event.target.value)} className="mt-1 w-full rounded-xl border border-gray-200 bg-gray-50 px-2 py-2 text-base sm:text-xs font-bold">
               <option>30%</option><option>50%</option><option>60%</option>
             </select>
           </label>
           <label className="text-[10px] font-bold text-gray-500">Duração
-            <select value={diasDuracao} onChange={(event) => setDiasDuracao(Number(event.target.value))} className="mt-1 w-full rounded-xl border border-gray-200 bg-gray-50 px-2 py-2 text-xs font-bold">
+            <select value={diasDuracao} onChange={(event) => setDiasDuracao(Number(event.target.value))} className="mt-1 w-full rounded-xl border border-gray-200 bg-gray-50 px-2 py-2 text-base sm:text-xs font-bold">
               <option value={7}>7 dias</option><option value={15}>15 dias</option><option value={30}>30 dias</option>
             </select>
           </label>
@@ -300,7 +300,7 @@ export function AdminMasterDestaques({ user, lojas, currentStore, onToast }: Pro
                     {expirado ? 'Expirado' : item.ativo ? 'No Ar' : 'Pausado'}
                   </span>
                 </div>
-                <p className="text-[11px] text-gray-500">{item.cidade || 'Balsas'}</p>
+                <p className="text-[11px] text-gray-500">{item.cidade || 'Redenção - PA'}</p>
                 <p className="mt-0.5 text-[10px] text-gray-400">Expira: {item.expiraEm ? new Date(item.expiraEm).toLocaleDateString('pt-BR') : '—'}</p>
               </div>
               <div className="flex shrink-0 flex-col gap-1.5">

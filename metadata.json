@@ -1,6 +1,6 @@
 {
   "name": "Saborô.",
-  "description": "Delivery de comida em Balsas e Riachão - MA com cupons exclusivos, cardápio interativo e pedido direto no WhatsApp.",
+  "description": "Delivery de comida em Redenção - PA com cupons exclusivos, cardápio interativo e pedido direto no WhatsApp.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

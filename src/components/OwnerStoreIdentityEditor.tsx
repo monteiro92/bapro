@@ -235,7 +235,7 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
                   value={draftLogoUrl}
                   onChange={(e) => setDraftLogoUrl(e.target.value)}
                   placeholder="https://... (deixe vazio para usar o ícone)"
-                  className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-xs text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                  className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-xs text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                 />
               </div>
               <label className="min-h-[38px] px-3 py-2 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#1F1713] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition">

@@ -22,12 +22,12 @@ export const OwnerNeighborhoodFeesSection: React.FC<OwnerNeighborhoodFeesSection
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [neighborhoodName, setNeighborhoodName] = useState('');
-  const [cityState, setCityState] = useState(storeCity || 'Balsas - MA');
+  const [cityState, setCityState] = useState(storeCity || 'Redenção - PA');
   const [isFree, setIsFree] = useState(false);
   const [feeInput, setFeeInput] = useState('5.00');
 
   const cityOptions = useMemo(() => {
-    const base = new Set(['Balsas - MA', 'Riachão - MA']);
+    const base = new Set(['Redenção - PA', 'Balsas - MA', 'Riachão - MA']);
     if (storeCity) base.add(storeCity);
     return Array.from(base);
   }, [storeCity]);
@@ -43,7 +43,7 @@ export const OwnerNeighborhoodFeesSection: React.FC<OwnerNeighborhoodFeesSection
   const resetForm = () => {
     setEditingId(null);
     setNeighborhoodName('');
-    setCityState(storeCity || 'Balsas - MA');
+    setCityState(storeCity || 'Redenção - PA');
     setIsFree(false);
     setFeeInput('5.00');
   };
@@ -51,7 +51,7 @@ export const OwnerNeighborhoodFeesSection: React.FC<OwnerNeighborhoodFeesSection
   const handleEdit = (entry: StoreNeighborhoodFee) => {
     setEditingId(entry.id);
     setNeighborhoodName(entry.neighborhood);
-    setCityState(entry.cityState || storeCity || 'Balsas - MA');
+    setCityState(entry.cityState || storeCity || 'Redenção - PA');
     setIsFree(entry.isFree);
     setFeeInput(entry.isFree ? '0.00' : entry.fee.toFixed(2));
   };
@@ -201,13 +201,13 @@ export const OwnerNeighborhoodFeesSection: React.FC<OwnerNeighborhoodFeesSection
             onChange={(e) => setNeighborhoodName(e.target.value)}
             placeholder="Nome do bairro (ex: Potosi) *"
             maxLength={60}
-            className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#D92027]"
+            className="px-4 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-semibold focus:outline-none focus:border-[#D92027]"
           />
 
           <select
             value={cityState}
             onChange={(e) => setCityState(e.target.value)}
-            className="px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-bold bg-white focus:outline-none focus:border-[#D92027]"
+            className="px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-bold bg-white focus:outline-none focus:border-[#D92027]"
           >
             {cityOptions.map((c) => (
               <option key={c} value={c}>
@@ -238,7 +238,7 @@ export const OwnerNeighborhoodFeesSection: React.FC<OwnerNeighborhoodFeesSection
                 onChange={(e) => setFeeInput(e.target.value)}
                 placeholder="Taxa R$"
                 required={!isFree}
-                className="w-full min-w-0 px-3 py-2.5 rounded-xl border border-gray-200 text-sm font-bold tabular-nums focus:outline-none focus:border-[#D92027]"
+                className="w-full min-w-0 px-3 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-bold tabular-nums focus:outline-none focus:border-[#D92027]"
               />
             )}
           </div>

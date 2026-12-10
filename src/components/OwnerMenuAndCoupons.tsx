@@ -219,7 +219,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
             onChange={(e) => setName(e.target.value)}
             placeholder="Nome do produto *"
             required
-            className="sm:col-span-2 px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+            className="sm:col-span-2 px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
           />
           <input
             type="number"
@@ -229,7 +229,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
             onChange={(e) => setPriceText(e.target.value)}
             placeholder="Preço R$ *"
             required
-            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-bold text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
+            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-sm font-bold text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
           />
         </div>
 
@@ -238,7 +238,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Descrição completa (ingredientes, tamanho, acompanhamentos...)"
-          className="w-full px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm text-[#1F1713] resize-none focus:outline-none focus:border-[#D71920]"
+          className="w-full px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-sm text-[#1F1713] resize-none focus:outline-none focus:border-[#D71920]"
         />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -251,7 +251,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                 onChange={(e) => setTag(e.target.value)}
                 placeholder="Etiqueta opcional (ex: Mais pedido)"
                 maxLength={28}
-                className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-xs font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-xs font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -281,7 +281,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
                   placeholder="Foto obrigatória * (cole URL ou escolha abaixo)"
-                  className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-xs text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                  className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-xs text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                 />
               </div>
               <label className="min-h-[38px] px-3 py-2 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] text-[#1F1713] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition">
@@ -370,7 +370,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar item no cardápio..."
-                className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-xs text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-xs text-[#1F1713] focus:outline-none focus:border-[#D71920]"
               />
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -746,7 +746,7 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             placeholder="Código (ex: LOJA20) *"
             maxLength={20}
             required
-            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-extrabold uppercase text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-sm font-extrabold uppercase text-[#1F1713] focus:outline-none focus:border-[#D71920]"
           />
 
           <div className="flex rounded-xl border border-[#EADFCF] overflow-hidden bg-[#FFF7EC]">
@@ -783,7 +783,7 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             onChange={(e) => setValueText(e.target.value)}
             placeholder={discountType === 'percent' ? 'Valor % (ex: 20) *' : 'Valor R$ (ex: 10) *'}
             required
-            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-bold text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
+            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-sm font-bold text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
           />
 
           <input
@@ -793,7 +793,7 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             value={minOrderText}
             onChange={(e) => setMinOrderText(e.target.value)}
             placeholder="Pedido mín. R$ (opcional)"
-            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-sm text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
+            className="px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-sm text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
           />
         </div>
 
@@ -804,7 +804,7 @@ export const OwnerCouponsSection: React.FC<OwnerCouponsSectionProps> = ({
             onChange={(e) => setConditionText(e.target.value)}
             placeholder={`Regra/descrição curta (padrão: exclusivo ${storeName})`}
             maxLength={60}
-            className="flex-1 px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-xs font-medium text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+            className="flex-1 px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-xs font-medium text-[#1F1713] focus:outline-none focus:border-[#D71920]"
           />
           <button
             type="submit"

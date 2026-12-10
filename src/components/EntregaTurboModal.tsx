@@ -96,7 +96,7 @@ export function EntregaTurboModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-[400px] bg-white dark:bg-[#1E1512] text-[#241B19] dark:text-[#FFF7F2] border border-[#E9E1DC] dark:border-[#3A2924] rounded-[28px] p-5 shadow-2xl max-h-[84vh] overflow-y-auto no-scrollbar ${
+        className={`w-full max-w-[400px] bg-white dark:bg-[#1E1512] text-[#241B19] dark:text-[#FFF7F2] border border-[#E9E1DC] dark:border-[#3A2924] rounded-[28px] p-5 shadow-2xl max-h-[84dvh] overflow-y-auto no-scrollbar ${
           closing ? 'popup-card-closing' : 'popup-card-opening'
         }`}
       >

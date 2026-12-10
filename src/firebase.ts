@@ -195,7 +195,7 @@ export async function createFirestoreOrder(input: {
     : undefined;
   const clienteNome = clampStr(input.clienteNome, 'Cliente Saborô', 1, 120);
   const clienteTelefone = clampStr(input.clienteTelefone, '(99) 99999-9999', 8, 30);
-  const endereco = clampStr(input.endereco, 'Centro, Balsas - MA', 3, 240);
+  const endereco = clampStr(input.endereco, 'Centro, Redenção - PA', 3, 240);
   const resumoItens = clampStr(input.resumoItens, '1x Pedido Saborô', 1, 600);
   const formaPagamento = clampStr(input.formaPagamento, 'PIX', 1, 160);
   const horario = clampStr(input.horario, 'Agora mesmo', 1, 40);
@@ -257,6 +257,7 @@ export interface PartnerStoreDoc {
   aberta: boolean;
   bloqueada?: boolean;
   adsTabEnabled?: boolean;
+  cidade?: string;
   categoria?: Exclude<CategoryKey, 'Todos'>;
   icone?: string;
   logoUrl?: string;

@@ -10,6 +10,7 @@ import {
   PartnerStoreDoc,
   signInWithGoogle,
 } from '../firebase';
+import { SaboroBrandLogo } from './SaboroBrandLogo';
 
 interface AuthRestauranteProps {
   defaultCadastro?: boolean;
@@ -66,12 +67,17 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
     cleanWhatsapp: string
   ): Promise<PartnerStoreDoc> => {
     const cleanEmail = (targetUser.email || '').trim().toLowerCase().slice(0, 160);
+    const resolvedCidade =
+      cityContext && cityContext.toLowerCase().includes('redenção')
+        ? 'Redenção - PA'
+        : cityContext?.trim() || 'Redenção - PA';
     const storePayload: PartnerStoreDoc = {
       ownerId: targetUser.uid,
       nome: cleanNome,
       whatsapp: cleanWhatsapp,
       email: cleanEmail,
       aberta: true,
+      cidade: resolvedCidade,
     };
 
     const storePath = `stores/${targetUser.uid}`;
@@ -175,12 +181,10 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
 
   return (
     <div className="h-dvh w-full bg-[#FFF7EC] text-[#1F1713] flex flex-col overflow-hidden">
-      <header className="shrink-0 bg-white border-b border-[#EADFCF] pt-[env(safe-area-inset-top,0px)] z-30">
-        <div className="max-w-lg w-full mx-auto px-3.5 sm:px-4 h-[60px] flex items-center justify-between gap-2.5">
+      <header className="shrink-0 bg-white border-b border-[#EADFCF] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-top-pad,0px))] z-30">
+        <div className="max-w-lg w-full mx-auto px-3.5 sm:px-4 h-[62px] flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-['Nunito',sans-serif] text-xl sm:text-2xl font-black tracking-tight text-[#D71920] leading-none shrink-0">
-              Saborô<span className="text-[#F2A20C]">.</span>
-            </span>
+            <SaboroBrandLogo size="sm" />
             <span className="px-2.5 py-1 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[11px] font-extrabold whitespace-nowrap truncate">
               Área de Gestão
             </span>
@@ -203,8 +207,14 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
         <div className="max-w-sm w-full mx-auto space-y-5">
           {/* Marca Saborô */}
           <div className="text-center space-y-1.5">
-            <div className="w-12 h-12 bg-[#D71920] text-white rounded-2xl mx-auto flex items-center justify-center shadow-xs mb-2">
-              <Store className="w-6 h-6" />
+            <div className="w-16 h-16 rounded-full p-[2.5px] bg-[#D71920] mx-auto shadow-xs mb-2 flex items-center justify-center">
+              <div className="w-full h-full rounded-full overflow-hidden bg-[#FFF7EC] flex items-center justify-center">
+                <img
+                  src="/assets/saboro-mascote.jpg"
+                  alt="Logo Saborô"
+                  className="w-full h-full object-cover object-[50%_28%]"
+                />
+              </div>
             </div>
             <h1 className="text-xl font-extrabold text-[#1F1713] tracking-tight">
               {modoCadastro

@@ -52,9 +52,30 @@ export const PainelRestauranteProtegido: React.FC<
     }
   }, [acessoLojistaNegado, onUnauthorized]);
 
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#2B0F10';
+
+    document.documentElement.style.backgroundColor = '#FFF7EC';
+    document.body.style.backgroundColor = '#FFF7EC';
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#FFF7EC');
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, []);
+
   if (aguardandoPermissao) {
     return (
-      <div className="min-h-dvh bg-[#FFF7EC] flex items-center justify-center p-6">
+      <div className="min-h-dvh bg-[#FFF7EC] flex items-center justify-center px-6 pt-[calc(env(safe-area-inset-top,0px)+24px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)]">
         <p className="text-sm font-semibold text-[#6E5C52] animate-pulse">
           Verificando acesso...
         </p>
@@ -80,7 +101,7 @@ export const PainelRestauranteProtegido: React.FC<
 
   if (isVerifiedAdminUser(usuario)) {
     return (
-      <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] flex items-center justify-center px-4 pt-[calc(env(safe-area-inset-top,0px)+16px)] pb-[calc(env(safe-area-inset-bottom,0px)+16px)]">
         <div className="max-w-md w-full bg-white rounded-3xl p-6 border border-[#EADFCF] shadow-sm space-y-4 text-center">
           <span className="inline-block px-3 py-1 rounded-full bg-[#FFF0F0] border border-[#F3C8CA] text-[#D71920] text-[11px] font-extrabold">
             Perfis Separados

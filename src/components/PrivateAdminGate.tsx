@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import type { User } from 'firebase/auth';
 import { ArrowLeft, ArrowRight, LogOut, ShieldCheck } from 'lucide-react';
 import { ADMIN_BOOTSTRAP_EMAIL, isVerifiedAdminUser } from '../firebase';
+import { SaboroBrandLogo } from './SaboroBrandLogo';
 
 interface PrivateAdminGateProps {
   authUser: User | null;
@@ -20,14 +21,33 @@ export const PrivateAdminGate: React.FC<PrivateAdminGateProps> = ({
 }) => {
   const isAuthorizedAdmin = isVerifiedAdminUser(authUser);
 
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#FFFFFF';
+
+    document.documentElement.style.backgroundColor = '#FFF7EC';
+    document.body.style.backgroundColor = '#FFF7EC';
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#FFFFFF');
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, []);
+
   return (
-    <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] flex flex-col">
-      <header className="bg-white border-b border-[#EADFCF] sticky top-0 z-30">
-        <div className="max-w-lg w-full mx-auto px-3.5 sm:px-4 h-[60px] flex items-center justify-between gap-2.5">
+    <div className="h-dvh w-full bg-[#FFF7EC] text-[#1F1713] flex flex-col overflow-hidden">
+      <header className="shrink-0 bg-white border-b border-[#EADFCF] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-top-pad,0px))] z-30">
+        <div className="max-w-lg w-full mx-auto px-3.5 sm:px-4 h-[62px] flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-['Nunito',sans-serif] text-xl sm:text-2xl font-black tracking-tight text-[#D71920] leading-none shrink-0">
-              Saborô<span className="text-[#F2A20C]">.</span>
-            </span>
+            <SaboroBrandLogo size="sm" />
             <span className="px-2.5 py-1 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[11px] font-extrabold whitespace-nowrap">
               Admin
             </span>
@@ -44,7 +64,8 @@ export const PrivateAdminGate: React.FC<PrivateAdminGateProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 max-w-lg w-full mx-auto px-4 py-8 flex flex-col justify-center">
+      <main className="flex-1 w-full overflow-y-auto overscroll-contain">
+        <div className="max-w-lg w-full mx-auto min-h-full px-4 pt-8 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] flex flex-col justify-center">
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#EADFCF] shadow-xs space-y-5">
           <div className="flex items-start gap-3.5">
             <div className="w-11 h-11 rounded-2xl bg-[#D71920]/10 text-[#D71920] flex items-center justify-center shrink-0">
@@ -114,6 +135,7 @@ export const PrivateAdminGate: React.FC<PrivateAdminGateProps> = ({
             </div>
           )}
         </section>
+        </div>
       </main>
     </div>
   );

@@ -374,7 +374,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
   // Tela de Confirmação após Enviar Pedido
   if (confirmedOrder) {
     return (
-      <div className="fixed inset-0 mx-auto w-full max-w-[480px] md:max-w-[560px] md:my-6 md:rounded-3xl bg-[#FFF7EC] dark:bg-[var(--saboro-surface)] text-[#1F1713] dark:text-[var(--saboro-text)] border border-[#EADFCF] dark:border-[var(--saboro-border)] z-50 flex flex-col overflow-y-auto no-scrollbar px-5 pt-8 pb-8 shadow-2xl">
+      <div className="fixed inset-0 mx-auto w-full max-w-[480px] md:max-w-[560px] md:my-6 md:rounded-3xl bg-[#FFF7EC] dark:bg-[var(--saboro-surface)] text-[#1F1713] dark:text-[var(--saboro-text)] border border-[#EADFCF] dark:border-[var(--saboro-border)] z-50 flex flex-col overflow-y-auto no-scrollbar px-5 pt-[calc(env(safe-area-inset-top,0px)+2rem)] pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] shadow-2xl">
         <div className="flex flex-col items-center text-center">
           <div className="w-20 h-20 rounded-full bg-[#DCFCE7] dark:bg-emerald-950/60 text-[#1E9E55] dark:text-emerald-400 flex items-center justify-center mb-4 shadow-inner">
             <Check className="w-10 h-10" strokeWidth={2.8} />
@@ -647,7 +647,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
                           }}
                           placeholder="Código do cupom"
                           aria-label="Código do cupom"
-                          className="w-full min-h-[42px] pl-8 pr-3 py-2 rounded-2xl bg-[#FFF7EC]/80 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] text-xs font-extrabold uppercase tracking-wide text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:normal-case placeholder:font-medium placeholder:text-[#8E7F74] outline-none transition"
+                          className="w-full min-h-[42px] pl-8 pr-3 py-2 rounded-2xl bg-[#FFF7EC]/80 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] text-base sm:text-xs font-extrabold uppercase tracking-wide text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:normal-case placeholder:font-medium placeholder:text-[#8E7F74] outline-none transition"
                         />
                       </div>
                       <button
@@ -851,7 +851,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
                     value={changeForInput}
                     onChange={(e) => setChangeForInput(maskCurrencyInput(e.target.value))}
                     placeholder="Ex: R$ 50,00"
-                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-white dark:bg-[var(--saboro-surface)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] text-xs font-extrabold text-[#1F1713] dark:text-[var(--saboro-text)] outline-none tabular-nums"
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-white dark:bg-[var(--saboro-surface)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] text-base sm:text-xs font-extrabold text-[#1F1713] dark:text-[var(--saboro-text)] outline-none tabular-nums"
                   />
                   {changeForInput.trim() && (
                     <p
@@ -883,7 +883,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Ex: Sem cebola, caprichar no molho..."
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#FFF7EC]/70 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] text-[13px] font-medium text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:text-[#8E7F74] outline-none transition"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#FFF7EC]/70 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] text-base sm:text-[13px] font-medium text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:text-[#8E7F74] outline-none transition"
             />
           </div>
         </section>

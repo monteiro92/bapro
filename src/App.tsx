@@ -260,9 +260,9 @@ export default function App() {
 
   const [selectedNeighborhoodId, setSelectedNeighborhoodId] = useState<string>(() => {
     try {
-      return localStorage.getItem(STORAGE_KEYS.NEIGHBORHOOD) || 'centro-balsas';
+      return localStorage.getItem(STORAGE_KEYS.NEIGHBORHOOD) || 'centro-redencao';
     } catch {
-      return 'centro-balsas';
+      return 'centro-redencao';
     }
   });
   const [hasChosenNeighborhood, setHasChosenNeighborhood] = useState<boolean>(() => {
@@ -340,8 +340,13 @@ export default function App() {
                       }
                     : undefined);
             const resolvedLogoUrl = store.logoUrl?.trim() || defaultStore?.logoUrl;
+            const resolvedCity =
+              !defaultStore && !store.id.startsWith('loja-') && store.city === 'Balsas - MA'
+                ? 'Redenção - PA'
+                : store.city;
             return {
               ...store,
+              city: resolvedCity,
               icon: normalizedIcon,
               ...(resolvedLogoUrl ? { logoUrl: resolvedLogoUrl } : {}),
               ...(resolvedBoosts ? { boosts: resolvedBoosts } : {}),
@@ -598,7 +603,9 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(false);
   const [isCouponsPopupOpen, setIsCouponsPopupOpen] = useState(false);
   const [isNeighborhoodModalOpen, setIsNeighborhoodModalOpen] = useState(false);
-  const [neighborhoodCityFilter, setNeighborhoodCityFilter] = useState<'Balsas - MA' | 'Riachão - MA'>('Balsas - MA');
+  const [neighborhoodCityFilter, setNeighborhoodCityFilter] = useState<
+    'Redenção - PA' | 'Balsas - MA' | 'Riachão - MA'
+  >('Redenção - PA');
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [openMenuRestaurantId, setOpenMenuRestaurantId] = useState<RestaurantId | null>(() =>
     extractOpenStoreIdFromUrl()
@@ -659,6 +666,7 @@ export default function App() {
     const displayPart1 = parts[0] || storeData.nome;
     const displayPart2 = parts.slice(1).join(' ') || 'Parceiro';
 
+    const storeCidade = storeData.cidade?.trim();
     setStores((prev) => {
       const exists = prev.some((s) => s.id === storeData.ownerId);
       const nextCategory = storeData.categoria;
@@ -677,6 +685,12 @@ export default function App() {
                 whatsappNumber: waDigits,
                 isOpen: effectiveOpen,
                 bloqueada: isBlocked,
+                ...(storeCidade
+                  ? { city: storeCidade }
+                  : !['brasa', 'top-sabor', 'saboro-express', 'acai-vale'].includes(s.id) &&
+                      s.city === 'Balsas - MA'
+                    ? { city: 'Redenção - PA' }
+                    : {}),
                 ...(typeof storeData.adsTabEnabled === 'boolean'
                   ? { adsTabEnabled: storeData.adsTabEnabled }
                   : {}),
@@ -708,7 +722,7 @@ export default function App() {
         displayPart1,
         displayPart2,
         subtitle: 'Parceiro Saborô',
-        city: 'Balsas - MA',
+        city: storeCidade || 'Redenção - PA',
         category: createdCategory,
         icon: createdIcon,
         ...(nextLogoUrl ? { logoUrl: nextLogoUrl } : {}),
@@ -1375,7 +1389,7 @@ export default function App() {
 
     stores.forEach((store) => {
       (store.neighborhoodFees || []).forEach((entry) => {
-        const cityState = entry.cityState || store.city || 'Balsas - MA';
+        const cityState = entry.cityState || store.city || 'Redenção - PA';
         const cityShort = cityState.split(' - ')[0].trim();
         const shortName = entry.neighborhood.trim();
         if (!shortName) return;
@@ -1420,7 +1434,7 @@ export default function App() {
 
   useEffect(() => {
     if (isNeighborhoodModalOpen) {
-      setNeighborhoodCityFilter('Balsas - MA');
+      setNeighborhoodCityFilter('Redenção - PA');
     }
   }, [isNeighborhoodModalOpen]);
 
@@ -1779,7 +1793,7 @@ export default function App() {
       code: cleanCode,
       restaurantId: 'all',
       storeTitle: store,
-      storeSub: 'Balsas & Riachão',
+      storeSub: 'Redenção - PA',
       discountLabel,
       discountSuffix: 'OFF',
       conditionLabel: 'promoção master',
@@ -1824,7 +1838,7 @@ export default function App() {
       restaurantId: isAll ? 'all' : targetStore.id,
       storeTitle: isAll ? 'Todas as Lojas' : targetStore.name,
       storeSub: isAll
-        ? 'Balsas & Riachão'
+        ? 'Redenção - PA'
         : targetStore.city.split(' - ')[0] || targetStore.city,
       discountLabel,
       discountSuffix: 'OFF',
@@ -2554,7 +2568,7 @@ export default function App() {
       {toastMsg && (
         <div
           role="status"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-[420px] bg-gray-900/95 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-md"
+          className="fixed top-[calc(env(safe-area-inset-top,0px)+12px)] left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-[420px] bg-gray-900/95 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-md"
         >
           <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-extrabold shrink-0">
             ✓
@@ -2564,7 +2578,7 @@ export default function App() {
       )}
 
       {pendingProtectedRoute !== null && !isRoleResolved ? (
-        <div className="min-h-dvh bg-[#FFF7EC] flex items-center justify-center p-6">
+        <div className="min-h-dvh bg-[#FFF7EC] flex items-center justify-center px-6 pt-[calc(env(safe-area-inset-top,0px)+24px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)]">
           <p className="text-sm font-semibold text-[#6E5C52] animate-pulse">
             Verificando permissões...
           </p>
@@ -2788,7 +2802,7 @@ export default function App() {
                   value={homeSearch}
                   onChange={(e) => setHomeSearch(e.target.value)}
                   placeholder="Qual comida ou restaurante você procura?"
-                  className="w-full bg-transparent text-sm text-[var(--saboro-text)] placeholder:text-[var(--saboro-muted)] focus:outline-none font-medium"
+                  className="w-full bg-transparent text-base sm:text-sm text-[var(--saboro-text)] placeholder:text-[var(--saboro-muted)] focus:outline-none font-medium"
                 />
                 {homeSearch && (
                   <button
@@ -2996,7 +3010,7 @@ export default function App() {
                 value={tabSearch}
                 onChange={(e) => setTabSearch(e.target.value)}
                 placeholder="Digite prato, pizza, lanche ou loja..."
-                className="w-full bg-transparent text-sm text-[var(--saboro-text)] placeholder:text-[var(--saboro-muted)] focus:outline-none font-medium"
+                className="w-full bg-transparent text-base sm:text-sm text-[var(--saboro-text)] placeholder:text-[var(--saboro-muted)] focus:outline-none font-medium"
               />
               {tabSearch && (
                 <button
@@ -3586,7 +3600,7 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+            className="w-full max-w-[380px] bg-white dark:bg-[var(--saboro-surface)] text-[var(--saboro-text)] border border-[var(--saboro-border)] rounded-3xl p-5 shadow-2xl max-h-[82dvh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
           >
             <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
               <div className="flex items-center gap-2 min-w-0">

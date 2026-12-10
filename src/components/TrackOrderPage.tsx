@@ -66,6 +66,33 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
     };
   }, [orderId]);
 
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#FAF7F2';
+
+    const resolvedBg = getComputedStyle(document.documentElement)
+      .getPropertyValue('--saboro-bg')
+      .trim() || '#FAF7F2';
+    const resolvedSurface = getComputedStyle(document.documentElement)
+      .getPropertyValue('--saboro-surface')
+      .trim() || '#FFFFFF';
+    document.documentElement.style.backgroundColor = resolvedBg;
+    document.body.style.backgroundColor = resolvedBg;
+    if (metaTheme) {
+      metaTheme.setAttribute('content', resolvedSurface);
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, []);
+
   const pedido: TrackOrderViewData | null = remoteTracking
     ? {
         id: remoteTracking.id,
@@ -82,7 +109,7 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
 
   if (carregando) {
     return (
-      <div className="min-h-dvh bg-[var(--saboro-bg)] text-[var(--saboro-text)] flex items-center justify-center p-6">
+      <div className="min-h-dvh bg-[var(--saboro-bg)] text-[var(--saboro-text)] flex items-center justify-center px-6 pt-[calc(env(safe-area-inset-top,0px)+24px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)]">
         <p className="text-[var(--saboro-muted)] font-medium animate-pulse">
           Carregando status do pedido...
         </p>
@@ -92,7 +119,7 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
 
   if (!pedido) {
     return (
-      <div className="min-h-dvh bg-[var(--saboro-bg)] text-[var(--saboro-text)] flex items-center justify-center p-6 text-center">
+      <div className="min-h-dvh bg-[var(--saboro-bg)] text-[var(--saboro-text)] flex items-center justify-center px-6 pt-[calc(env(safe-area-inset-top,0px)+24px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)] text-center">
         <div className="bg-[var(--saboro-surface)] border border-[var(--saboro-border)] p-6 rounded-2xl shadow-sm max-w-sm w-full space-y-4">
           <div>
             <h2 className="font-bold text-lg text-[var(--saboro-text)]">
@@ -159,9 +186,9 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
     : '';
 
   return (
-    <div className="min-h-dvh bg-[var(--saboro-bg)] text-[var(--saboro-text)] pb-10">
+    <div className="h-dvh w-full bg-[var(--saboro-bg)] text-[var(--saboro-text)] flex flex-col overflow-hidden">
       {/* Topo Saborô */}
-      <header className="bg-[var(--saboro-surface)] border-b border-[var(--saboro-border)] px-4 py-4 sticky top-0 z-10">
+      <header className="shrink-0 bg-[var(--saboro-surface)] border-b border-[var(--saboro-border)] px-4 pt-[calc(env(safe-area-inset-top,0px)+14px)] pb-3.5 z-10">
         <div className="max-w-md mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -187,7 +214,8 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
         </div>
       </header>
 
-      <main className="max-w-md mx-auto px-4 pt-5 space-y-4">
+      <main className="flex-1 w-full overflow-y-auto overscroll-contain">
+        <div className="max-w-md mx-auto px-4 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-4">
         {/* Card de Status em Tempo Real */}
         <div className="bg-[var(--saboro-surface)] rounded-2xl p-5 shadow-sm border border-[var(--saboro-border)]">
           <h2 className="font-bold text-[var(--saboro-text)] text-base mb-4">
@@ -286,6 +314,7 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
             <span>Falar com o Restaurante no WhatsApp</span>
           </a>
         )}
+        </div>
       </main>
     </div>
   );

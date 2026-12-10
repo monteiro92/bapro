@@ -334,7 +334,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
               step={0.1}
               value={cfgPrice}
               onChange={(e) => setCfgPrice(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-extrabold tabular-nums"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-extrabold tabular-nums"
             />
           </div>
           <div>
@@ -347,7 +347,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
               max={365}
               value={cfgDays}
               onChange={(e) => setCfgDays(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-extrabold tabular-nums"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-extrabold tabular-nums"
             />
           </div>
           <div>
@@ -357,7 +357,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
             <select
               value={cfgMode}
               onChange={(e) => setCfgMode(e.target.value === 'automatico' ? 'automatico' : 'manual')}
-              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-extrabold"
+              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base sm:text-xs font-extrabold"
             >
               <option value="manual">Aprovação Manual do Master</option>
               <option value="automatico">Ativação Automática na Home</option>
@@ -536,7 +536,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                         value={rejectReason}
                         onChange={(e) => setRejectReason(e.target.value)}
                         placeholder="Motivo da reprovação para o lojista..."
-                        className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs"
+                        className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-base sm:text-xs"
                       />
                       <button
                         type="button"
@@ -702,7 +702,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                 <select
                   value={variant}
                   onChange={(e) => setVariant(e.target.value === 'coupon' ? 'coupon' : 'standard')}
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold"
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base sm:text-xs font-bold"
                 >
                   <option value="standard">Padrão (Título)</option>
                   <option value="coupon">Cupom (Valor R$)</option>
@@ -713,7 +713,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value as PromoCardStatus)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold"
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base sm:text-xs font-bold"
                 >
                   <option value="ativo">Ativo</option>
                   <option value="pausado">Pausado</option>
@@ -730,7 +730,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                   max={10000}
                   value={priority}
                   onChange={(e) => setPriority(Number(e.target.value) || 1)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs font-extrabold tabular-nums"
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-base sm:text-xs font-extrabold tabular-nums"
                 />
               </div>
             </div>
@@ -750,7 +750,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                   value={title}
                   onChange={(e) => setTitle(e.target.value.slice(0, PROMO_CARD_TITLE_MAX_LENGTH))}
                   placeholder="Ex: festival de burgers"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-bold"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-bold"
                 />
               </div>
 
@@ -763,7 +763,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                       maxLength={12}
                       value={couponTopLabel}
                       onChange={(e) => setCouponTopLabel(e.target.value)}
-                      className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-xs font-bold"
+                      className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-xs font-bold"
                     />
                   </div>
                   <div>
@@ -773,7 +773,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                       maxLength={12}
                       value={couponPrefix}
                       onChange={(e) => setCouponPrefix(e.target.value)}
-                      className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-xs font-bold"
+                      className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-xs font-bold"
                     />
                   </div>
                   <div>
@@ -783,7 +783,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                       maxLength={6}
                       value={couponValue}
                       onChange={(e) => setCouponValue(e.target.value)}
-                      className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-xs font-black"
+                      className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-xs font-black"
                     />
                   </div>
                 </div>
@@ -797,7 +797,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                   type="datetime-local"
                   value={startsAtInput}
                   onChange={(e) => setStartsAtInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 text-base sm:text-xs font-bold"
                 />
               </div>
               <div>
@@ -806,7 +806,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                   type="datetime-local"
                   value={endsAtInput}
                   onChange={(e) => setEndsAtInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 text-base sm:text-xs font-bold"
                 />
               </div>
             </div>
@@ -817,7 +817,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                 <select
                   value={destinationType}
                   onChange={(e) => setDestinationType(e.target.value as PromoCardDestinationType)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold"
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base sm:text-xs font-bold"
                 >
                   <option value="categoria">Categoria</option>
                   <option value="loja">Loja específica</option>
@@ -831,7 +831,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                   <select
                     value={targetCategory}
                     onChange={(e) => setTargetCategory(e.target.value as CategoryKey)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold"
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base sm:text-xs font-bold"
                   >
                     <option value="Lanches">Lanches</option>
                     <option value="Pizzas">Pizzas</option>
@@ -848,7 +848,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                   <select
                     value={targetStoreId}
                     onChange={(e) => setTargetStoreId(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold"
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base sm:text-xs font-bold"
                   >
                     {stores.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -865,7 +865,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                   <select
                     value={targetCouponId}
                     onChange={(e) => setTargetCouponId(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold"
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base sm:text-xs font-bold"
                   >
                     {coupons.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -913,7 +913,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                 value={imageUrl}
                 onChange={(e) => setImageUrl(e.target.value)}
                 placeholder="URL PNG opcional (https://...)"
-                className="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl border border-gray-200 text-xs"
+                className="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl border border-gray-200 text-base sm:text-xs"
               />
             </div>
 

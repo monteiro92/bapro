@@ -120,7 +120,7 @@ export const OwnerStoriesSection: React.FC<OwnerStoriesSectionProps> = ({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Ex: Combo Duplo na Brasa hoje!"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-semibold focus:outline-none focus:border-[#D92027]"
               />
             </div>
 
@@ -134,7 +134,7 @@ export const OwnerStoriesSection: React.FC<OwnerStoriesSectionProps> = ({
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
                 placeholder="Ex: Acompanha batata crocante e refri"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm focus:outline-none focus:border-[#D92027]"
               />
             </div>
           </div>
@@ -172,7 +172,7 @@ export const OwnerStoriesSection: React.FC<OwnerStoriesSectionProps> = ({
                 value={priceLabel}
                 onChange={(e) => setPriceLabel(e.target.value)}
                 placeholder="Ex: R$ 24,90"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-bold focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-bold focus:outline-none focus:border-[#D92027]"
               />
             </div>
 
@@ -186,7 +186,7 @@ export const OwnerStoriesSection: React.FC<OwnerStoriesSectionProps> = ({
                 value={couponCode}
                 onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
                 placeholder="Ex: HOJE10"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-extrabold uppercase focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-extrabold uppercase focus:outline-none focus:border-[#D92027]"
               />
             </div>
           </div>
@@ -222,7 +222,7 @@ export const OwnerStoriesSection: React.FC<OwnerStoriesSectionProps> = ({
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
                   placeholder="https://..."
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:border-[#D92027]"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-base sm:text-xs focus:outline-none focus:border-[#D92027]"
                 />
                 <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                   {QUICK_MENU_IMAGE_PRESETS.map((preset) => (

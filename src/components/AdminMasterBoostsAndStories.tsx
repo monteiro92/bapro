@@ -306,7 +306,7 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
                 onChange={(e) =>
                   onUpdatePackagePrice(pkg.id, Math.max(0, Number(e.target.value) || 0))
                 }
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-extrabold tabular-nums focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-extrabold tabular-nums focus:outline-none focus:border-[#D92027]"
               />
             </div>
           ))}
@@ -322,7 +322,7 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
               value={masterPixKey}
               onChange={(e) => onUpdateMasterPixKey(e.target.value)}
               placeholder="pix@saboro.app"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-bold focus:outline-none focus:border-[#D92027]"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-bold focus:outline-none focus:border-[#D92027]"
             />
           </div>
           <div>
@@ -334,7 +334,7 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
               value={masterWhatsapp}
               onChange={(e) => onUpdateMasterWhatsapp(e.target.value)}
               placeholder="5599999990000"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-bold focus:outline-none focus:border-[#D92027]"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-bold focus:outline-none focus:border-[#D92027]"
             />
           </div>
         </div>
@@ -437,7 +437,7 @@ export const AdminMasterStoriesSection: React.FC<AdminMasterStoriesSectionProps>
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Ex: Festival Saborô com até 50% OFF"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-semibold focus:outline-none focus:border-[#D92027]"
               />
             </div>
 
@@ -448,7 +448,7 @@ export const AdminMasterStoriesSection: React.FC<AdminMasterStoriesSectionProps>
               <select
                 value={linkedStoreId}
                 onChange={(e) => setLinkedStoreId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-bold bg-white focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-bold bg-white focus:outline-none focus:border-[#D92027]"
               >
                 <option value="">Abrir cupom/destaque geral</option>
                 {stores.map((s) => (
@@ -469,8 +469,8 @@ export const AdminMasterStoriesSection: React.FC<AdminMasterStoriesSectionProps>
                 type="text"
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
-                placeholder="Ex: Válido em Balsas e Riachão"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#D92027]"
+                placeholder="Ex: Válido em Redenção - PA"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm focus:outline-none focus:border-[#D92027]"
               />
             </div>
             <div>
@@ -482,7 +482,7 @@ export const AdminMasterStoriesSection: React.FC<AdminMasterStoriesSectionProps>
                 value={priceLabel}
                 onChange={(e) => setPriceLabel(e.target.value)}
                 placeholder="Ex: A partir de R$ 19,90"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-bold focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-bold focus:outline-none focus:border-[#D92027]"
               />
             </div>
             <div>
@@ -494,7 +494,7 @@ export const AdminMasterStoriesSection: React.FC<AdminMasterStoriesSectionProps>
                 value={couponCode}
                 onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
                 placeholder="Ex: SABORO15"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-extrabold uppercase focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-extrabold uppercase focus:outline-none focus:border-[#D92027]"
               />
             </div>
           </div>
@@ -542,7 +542,7 @@ export const AdminMasterStoriesSection: React.FC<AdminMasterStoriesSectionProps>
                 value={imageUrl}
                 onChange={(e) => setImageUrl(e.target.value)}
                 placeholder="https://..."
-                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-base sm:text-xs focus:outline-none focus:border-[#D92027]"
               />
               <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
                 {QUICK_MENU_IMAGE_PRESETS.map((preset) => (

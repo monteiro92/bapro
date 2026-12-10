@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
@@ -35,6 +35,7 @@ import {
   OwnerStoryInput,
 } from './OwnerStoriesAndBoost';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
+import { SaboroBrandLogo } from './SaboroBrandLogo';
 
 type OwnerTab = 'orders' | 'menu' | 'stories' | 'boost' | 'neighborhoods' | 'coupons_turbo';
 
@@ -116,11 +117,32 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
     (id) => getStoreBoostStatus(store, id) === 'ativo'
   ).length;
 
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#FFFFFF';
+
+    document.documentElement.style.backgroundColor = '#FFF7EC';
+    document.body.style.backgroundColor = '#FFF7EC';
+    if (metaTheme) {
+      metaTheme.setAttribute('content', masterBanner ? '#0A0A0A' : '#FFFFFF');
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, [masterBanner]);
+
   return (
-    <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] pb-16">
+    <div className="h-dvh w-full bg-[#FFF7EC] text-[#1F1713] flex flex-col overflow-hidden">
       {/* Barra exclusiva do Master somente quando o próprio Master entra para administrar */}
       {masterBanner && (
-        <div className="bg-neutral-950 text-white px-4 py-2.5 border-b border-white/10">
+        <div className="shrink-0 bg-neutral-950 text-white px-4 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-top-pad,0px))+10px)] pb-2.5 border-b border-white/10">
           <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
             <span>
               👑 <strong>Admin Master</strong> • Administrando {store.name}{' '}
@@ -153,12 +175,14 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
       )}
 
       {/* Cabeçalho discreto e isolado (sem acesso ao Master ou a outras lojas) */}
-      <header className="bg-white border-b border-[#EADFCF] sticky top-0 z-40">
-        <div className="max-w-5xl mx-auto px-3 sm:px-4 h-[58px] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#D71920] leading-none shrink-0">
-              Saborô<span className="text-[#F2A20C]">.</span>
-            </span>
+      <header
+        className={`shrink-0 bg-white border-b border-[#EADFCF] z-40 ${
+          masterBanner ? '' : 'pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-top-pad,0px))]'
+        }`}
+      >
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 h-[60px] flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <SaboroBrandLogo size="sm" />
             <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-[#FFF7EC] border border-[#EADFCF] text-[#1F1713] truncate">
               {avatarTheme.icon} {store.name}
             </span>
@@ -174,7 +198,8 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-3 sm:px-4 pt-5 space-y-5">
+      <main className="flex-1 w-full overflow-y-auto overscroll-contain">
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-5">
         {/* Cabeçalho exclusivo da Loja */}
         <section className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -453,6 +478,7 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
             />
           </section>
         )}
+        </div>
       </main>
     </div>
   );

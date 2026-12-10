@@ -24,6 +24,7 @@ import {
   OwnerStoryInput,
 } from './OwnerStoriesAndBoost';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
+import { SaboroBrandLogo } from './SaboroBrandLogo';
 import {
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
@@ -167,6 +168,27 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     window.setTimeout(() => setLocalNotice(null), 2600);
   };
 
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#FFFFFF';
+
+    document.documentElement.style.backgroundColor = '#FFF7EC';
+    document.body.style.backgroundColor = '#FFF7EC';
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#FFFFFF');
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, []);
+
   // Escuta documento exclusivo da própria loja: stores/{user.uid}
   useEffect(() => {
     const unsub = onSnapshot(
@@ -259,7 +281,10 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   const storeWhatsapp = formatWhatsappDisplay(
     remoteStore?.whatsapp || ownStore?.whatsappDisplay || ''
   );
-  const storeCity = remoteStoreExtended?.cidade || ownStore?.city || 'Balsas - MA';
+  const storeCity =
+    remoteStoreExtended?.cidade ||
+    (remoteStore ? 'Redenção - PA' : ownStore?.city) ||
+    'Redenção - PA';
 
   const mergedOrders = useMemo<BranchOrder[]>(() => {
     const map = new Map<string, BranchOrder>();
@@ -442,6 +467,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       email: (user.email || `${user.uid}@saboro.pro`).trim().toLowerCase().slice(0, 160),
       aberta: true,
       bloqueada: false,
+      cidade: 'Redenção - PA',
     };
 
     try {
@@ -712,11 +738,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   };
 
   return (
-    <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] pb-16">
+    <div className="h-dvh w-full bg-[#FFF7EC] text-[#1F1713] flex flex-col overflow-hidden">
       {localNotice && (
         <div
           role="status"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-[420px] bg-[#1F1713]/95 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-md"
+          className="fixed top-[calc(env(safe-area-inset-top,0px)+12px)] left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-[420px] bg-[#1F1713]/95 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-md"
         >
           <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-extrabold shrink-0">
             ✓
@@ -726,14 +752,14 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       )}
 
       {/* Top Bar Exclusiva do Dono da Loja */}
-      <header className="bg-white border-b border-[#EADFCF] sticky top-0 z-40">
-        <div className="max-w-3xl mx-auto px-3 sm:px-4 h-[60px] grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <div className="justify-self-start">
+      <header className="shrink-0 bg-white border-b border-[#EADFCF] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-top-pad,0px))] z-40">
+        <div className="max-w-3xl mx-auto px-3 sm:px-4 h-[62px] flex items-center justify-between gap-2">
+          <div className="shrink-0">
             {onExitToClient && (
               <button
                 type="button"
                 onClick={onExitToClient}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-95 text-xs font-extrabold text-[#1F1713] inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-95 text-xs font-extrabold text-[#1F1713] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition"
               >
                 <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                 <span>App Cliente</span>
@@ -741,20 +767,18 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             )}
           </div>
 
-          <div className="justify-self-center flex items-center gap-1.5">
-            <span className="font-['Nunito',sans-serif] text-[22px] sm:text-2xl font-black tracking-tight text-[#D71920] leading-none whitespace-nowrap">
-              Saborô<span className="text-[#F2A20C]">.</span>
-            </span>
+          <div className="flex items-center justify-center gap-1.5 min-w-0">
+            <SaboroBrandLogo size="sm" />
             <span className="px-2 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[10px] font-extrabold whitespace-nowrap">
               Dono
             </span>
           </div>
 
-          <div className="justify-self-end">
+          <div className="shrink-0">
             <button
               type="button"
               onClick={() => void onLogout()}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF0F0] border border-[#F3C8CA] hover:bg-[#FFE3E3] active:scale-95 text-[#D71920] text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+              className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FFF0F0] border border-[#F3C8CA] hover:bg-[#FFE3E3] active:scale-95 text-[#D71920] text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span>Sair</span>
@@ -763,7 +787,8 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-3.5 sm:px-4 pt-4 sm:pt-5 space-y-4">
+      <main className="flex-1 w-full overflow-y-auto overscroll-contain">
+        <div className="max-w-3xl mx-auto px-3.5 sm:px-4 pt-4 sm:pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-4">
         {isBlocked && (
           <div
             role="alert"
@@ -809,16 +834,18 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                 value={setupNome}
                 onChange={(e) => setSetupNome(e.target.value)}
                 placeholder="Nome do Restaurante"
-                className="px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                className="px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
               />
               <input
                 type="tel"
+                inputMode="tel"
+                autoComplete="tel"
                 required
                 maxLength={15}
                 value={setupWhatsapp}
                 onChange={(e) => setSetupWhatsapp(e.target.value)}
                 placeholder="WhatsApp com DDD"
-                className="px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                className="px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
               />
               <button
                 type="submit"
@@ -1161,6 +1188,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             onToast={notify}
           />
         )}
+        </div>
       </main>
     </div>
   );

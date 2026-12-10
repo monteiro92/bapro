@@ -198,7 +198,7 @@ export const FormularioEntregaSaboro: React.FC<FormularioEntregaSaboroProps> = (
             placeholder="Ex: Maria Silva"
             value={form.nome}
             onChange={(e) => atualizarCampo('nome', e.target.value)}
-            className="w-full min-w-0 min-h-[44px] bg-[#FFF7EC]/70 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] rounded-2xl px-3.5 py-2.5 text-[13px] font-semibold text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:text-[#8E7F74] outline-none transition"
+            className="w-full min-w-0 min-h-[44px] bg-[#FFF7EC]/70 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] rounded-2xl px-3.5 py-2.5 text-base sm:text-[13px] font-semibold text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:text-[#8E7F74] outline-none transition"
           />
         </div>
 
@@ -219,7 +219,7 @@ export const FormularioEntregaSaboro: React.FC<FormularioEntregaSaboroProps> = (
             placeholder="(99) 99999-9999"
             value={form.whatsapp}
             onChange={(e) => atualizarCampo('whatsapp', e.target.value)}
-            className="w-full min-w-0 min-h-[44px] bg-[#FFF7EC]/70 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] rounded-2xl px-3.5 py-2.5 text-[13px] font-semibold text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:text-[#8E7F74] outline-none transition tabular-nums"
+            className="w-full min-w-0 min-h-[44px] bg-[#FFF7EC]/70 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] rounded-2xl px-3.5 py-2.5 text-base sm:text-[13px] font-semibold text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:text-[#8E7F74] outline-none transition tabular-nums"
           />
         </div>
       </div>
@@ -263,7 +263,7 @@ export const FormularioEntregaSaboro: React.FC<FormularioEntregaSaboroProps> = (
                   id="entrega-bairro"
                   value={neighborhood.id}
                   onChange={(e) => onSelectNeighborhood(e.target.value)}
-                  className="w-full bg-transparent py-2.5 text-[13px] font-bold text-[#1F1713] dark:text-[var(--saboro-text)] outline-none cursor-pointer"
+                  className="w-full bg-transparent py-2.5 text-base sm:text-[13px] font-bold text-[#1F1713] dark:text-[var(--saboro-text)] outline-none cursor-pointer"
                 >
                   {neighborhoods.map((item) => (
                     <option key={item.id} value={item.id} className="text-gray-900">
@@ -281,7 +281,7 @@ export const FormularioEntregaSaboro: React.FC<FormularioEntregaSaboroProps> = (
                   readOnly
                   required
                   value={form.bairroCidade || neighborhood.label}
-                  className="flex-1 min-w-0 bg-transparent text-[13px] font-bold text-[#1F1713] dark:text-[var(--saboro-text)] outline-none"
+                  className="flex-1 min-w-0 bg-transparent text-base sm:text-[13px] font-bold text-[#1F1713] dark:text-[var(--saboro-text)] outline-none"
                 />
                 <button
                   type="button"
@@ -311,7 +311,7 @@ export const FormularioEntregaSaboro: React.FC<FormularioEntregaSaboroProps> = (
                 placeholder="Ex: Rua Principal, 120"
                 value={form.enderecoNumero}
                 onChange={(e) => atualizarCampo('enderecoNumero', e.target.value)}
-                className="w-full min-w-0 min-h-[44px] bg-[#FFF7EC]/70 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] rounded-2xl px-3.5 py-2.5 text-[13px] font-semibold text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:text-[#8E7F74] outline-none transition"
+                className="w-full min-w-0 min-h-[44px] bg-[#FFF7EC]/70 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] rounded-2xl px-3.5 py-2.5 text-base sm:text-[13px] font-semibold text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:text-[#8E7F74] outline-none transition"
               />
             </div>
 
@@ -329,7 +329,7 @@ export const FormularioEntregaSaboro: React.FC<FormularioEntregaSaboroProps> = (
                 placeholder="Ex: Próx. à praça / portão preto"
                 value={form.referencia}
                 onChange={(e) => atualizarCampo('referencia', e.target.value)}
-                className="w-full min-w-0 min-h-[44px] bg-[#FFF7EC]/70 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] rounded-2xl px-3.5 py-2.5 text-[13px] font-medium text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:text-[#8E7F74] outline-none transition"
+                className="w-full min-w-0 min-h-[44px] bg-[#FFF7EC]/70 dark:bg-[var(--saboro-surface-alt)] border border-[#EADFCF] dark:border-[var(--saboro-border)] focus:border-[#D71920] focus:bg-white dark:focus:bg-[var(--saboro-surface)] rounded-2xl px-3.5 py-2.5 text-base sm:text-[13px] font-medium text-[#1F1713] dark:text-[var(--saboro-text)] placeholder:text-[#8E7F74] outline-none transition"
               />
             </div>
           </div>

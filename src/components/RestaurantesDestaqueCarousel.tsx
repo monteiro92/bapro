@@ -190,7 +190,7 @@ export function BannerCarrossel3({ stores, cidadeFiltro, onSelecionarLoja, dados
                 <span className="mt-0.5 block text-[12px] font-bold text-white/90 drop-shadow">
                   {dadosLoja[item.lojaId]
                     ? `★ ${dadosLoja[item.lojaId].nota} · ${dadosLoja[item.lojaId].tempo} · ${dadosLoja[item.lojaId].taxa}`
-                    : item.cidade || 'Balsas'}
+                    : item.cidade || 'Redenção - PA'}
                 </span>
               </div>
             </button>

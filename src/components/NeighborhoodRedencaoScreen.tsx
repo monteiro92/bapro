@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { MapPin } from 'lucide-react';
 
 export interface RedencaoNeighborhoodOption {
@@ -31,12 +31,34 @@ export const NeighborhoodRedencaoScreen: React.FC<NeighborhoodRedencaoScreenProp
 }) => {
   const isSheet = variant === 'sheet';
 
+  useEffect(() => {
+    if (isSheet) return;
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#F8F6F2';
+
+    document.documentElement.style.backgroundColor = '#F8F6F2';
+    document.body.style.backgroundColor = '#F8F6F2';
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#F8F6F2');
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, [isSheet]);
+
   return (
     <div
       className={
         isSheet
-          ? "w-full max-w-[390px] bg-[#F8F6F2] text-[#241B19] font-['Nunito',sans-serif] rounded-t-[28px] px-5 pt-7 pb-16 max-h-[88dvh] overflow-y-auto shadow-2xl mx-auto"
-          : "min-h-dvh w-full bg-[#F8F6F2] text-[#241B19] font-['Nunito',sans-serif] flex flex-col items-center px-5 pt-10 pb-20"
+          ? "w-full max-w-[390px] bg-[#F8F6F2] text-[#241B19] font-['Nunito',sans-serif] rounded-t-[28px] px-5 pt-7 pb-[calc(env(safe-area-inset-bottom,0px)+24px)] max-h-[88dvh] overflow-y-auto shadow-2xl mx-auto"
+          : "min-h-dvh w-full bg-[#F8F6F2] text-[#241B19] font-['Nunito',sans-serif] flex flex-col items-center px-5 pt-[calc(env(safe-area-inset-top,0px)+28px)] pb-[calc(env(safe-area-inset-bottom,0px)+28px)]"
       }
     >
       <div className="w-full max-w-[390px] flex flex-col">

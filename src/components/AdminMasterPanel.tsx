@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { ArrowLeft, Ban, CheckCircle2, LogOut, Trash2 } from 'lucide-react';
 import {
@@ -43,6 +43,7 @@ import { OwnerIsolatedPanel } from './OwnerIsolatedPanel';
 import { OwnerCouponInput } from './OwnerMenuAndCoupons';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
+import { SaboroBrandLogo } from './SaboroBrandLogo';
 
 interface AdminMasterPanelProps {
   stores: Restaurant[];
@@ -130,7 +131,7 @@ const CATEGORY_ICONS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Bebidas: '🫐',
 };
 
-const KNOWN_PLATFORM_CITIES = ['Balsas - MA', 'Riachão - MA'];
+const KNOWN_PLATFORM_CITIES = ['Redenção - PA', 'Balsas - MA', 'Riachão - MA'];
 
 export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   stores,
@@ -195,8 +196,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [showNewStoreModal, setShowNewStoreModal] = useState(false);
   const [newStoreName, setNewStoreName] = useState('');
   const [newOwnerName, setNewOwnerName] = useState('');
-  const [newOwnerPhone, setNewOwnerPhone] = useState('(99) 99999-0000');
-  const [newStoreCity, setNewStoreCity] = useState(activeCities[0] || 'Balsas - MA');
+  const [newOwnerPhone, setNewOwnerPhone] = useState('(94) 99999-0000');
+  const [newStoreCity, setNewStoreCity] = useState(
+    activeCities.find((c) => c.toLowerCase().includes('redenção')) || activeCities[0] || 'Redenção - PA'
+  );
   const [newStoreCategory, setNewStoreCategory] =
     useState<Exclude<CategoryKey, 'Todos'>>('Lanches');
   const [newStoreIcon, setNewStoreIcon] = useState<string>('🍔');
@@ -269,6 +272,27 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         : [],
     [promoCards, inspectedStore]
   );
+
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metaTheme = document.getElementById('saboro-theme-color');
+    const prevMeta = metaTheme?.getAttribute('content') || '#FFFFFF';
+
+    document.documentElement.style.backgroundColor = '#FFF7EC';
+    document.body.style.backgroundColor = '#FFF7EC';
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#FFFFFF');
+    }
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      if (metaTheme) {
+        metaTheme.setAttribute('content', prevMeta);
+      }
+    };
+  }, []);
 
   const toggleStoreOpenById = (storeId: string) => {
     const target = stores.find((s) => s.id === storeId);
@@ -599,10 +623,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   }
 
   return (
-    <div className="min-h-dvh bg-[#FFF7EC] text-[#1F1713] pb-16">
+    <div className="h-dvh w-full bg-[#FFF7EC] text-[#1F1713] flex flex-col overflow-hidden">
       {/* Cabeçalho Exclusivo Master */}
-      <header className="bg-white border-b border-[#EADFCF] sticky top-0 z-40">
-        <div className="max-w-5xl mx-auto px-3 sm:px-4 h-[60px] flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-white border-b border-[#EADFCF] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-top-pad,0px))] z-40">
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 h-[62px] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -613,10 +637,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               <span>Voltar</span>
             </button>
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-['Nunito',sans-serif] text-xl font-black tracking-tight text-[#D71920] leading-none shrink-0">
-                Saborô<span className="text-[#F2A20C]">.</span>
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[11px] font-extrabold whitespace-nowrap truncate">
+              <SaboroBrandLogo size="sm" />
+              <span className="px-2 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[10px] font-extrabold whitespace-nowrap truncate">
                 Master
               </span>
             </div>
@@ -635,7 +657,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-3 sm:px-4 pt-5 space-y-5">
+      <main className="flex-1 w-full overflow-y-auto overscroll-contain">
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-5">
         {/* KPIs Globais da Plataforma em grade 2x2 */}
         <section aria-label="Indicadores da plataforma" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums">
           <div className="bg-white rounded-3xl p-3.5 sm:p-5 border border-[#EADFCF] shadow-xs">
@@ -709,7 +732,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               <div>
                 <h2 className="text-lg font-extrabold text-[#1F1713]">Rede de Lojas</h2>
                 <p className="text-xs text-[#6E5C52]">
-                  Lojas ativas em Balsas - MA e Riachão - MA
+                  Lojas ativas em Redenção - PA, Balsas - MA e Riachão - MA
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -992,7 +1015,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     setMcTargetStoreId(nextVal);
                     setMcIsPopup(nextVal === 'all');
                   }}
-                  className="px-3.5 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-xs font-bold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                  className="px-3.5 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-base sm:text-xs font-bold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                 >
                   <option value="all">Plataforma (Pop-up &amp; Aba Cupons)</option>
                   {stores.map((s) => (
@@ -1008,7 +1031,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   placeholder="Código (ex: SABORO20)"
                   maxLength={24}
                   required
-                  className="px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm font-bold uppercase text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                  className="px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-base sm:text-sm font-bold uppercase text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                 />
                 <div className="flex rounded-2xl border border-[#EADFCF] overflow-hidden bg-[#FFF7EC]">
                   <button
@@ -1040,7 +1063,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     onChange={(e) => setMcValue(e.target.value)}
                     placeholder={mcType === 'percent' ? '%' : 'R$'}
                     required
-                    className="px-3 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm font-bold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                    className="px-3 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-base sm:text-sm font-bold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                   />
                   <input
                     type="number"
@@ -1049,7 +1072,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     value={mcMinOrder}
                     onChange={(e) => setMcMinOrder(e.target.value)}
                     placeholder="Mín. R$"
-                    className="px-3 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-xs font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                    className="px-3 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-base sm:text-xs font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
                   />
                 </div>
                 <button
@@ -1178,7 +1201,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     onChange={(e) =>
                       setCommissionPct(Math.max(0, Math.min(50, Number(e.target.value) || 0)))
                     }
-                    className="w-full px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-sm font-extrabold text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
+                    className="w-full px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-base sm:text-sm font-extrabold text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
                   />
                 </div>
               </div>
@@ -1262,6 +1285,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             )}
           </section>
         )}
+        </div>
       </main>
 
       {/* MODAL: CADASTRAR NOVA LOJA & DONO */}
@@ -1273,7 +1297,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleRegisterStoreAndOwner}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-3xl p-5 shadow-2xl space-y-3.5"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-3xl p-5 shadow-2xl space-y-3.5"
           >
             <h3 className="text-lg font-extrabold text-gray-950">Cadastrar Nova Loja &amp; Dono</h3>
             <div>
@@ -1286,7 +1310,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 value={newStoreName}
                 onChange={(e) => setNewStoreName(e.target.value)}
                 placeholder="Ex: Pastéis do Cerrado"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-semibold focus:outline-none focus:border-[#D92027]"
               />
             </div>
             <div>
@@ -1299,16 +1323,17 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 value={newOwnerName}
                 onChange={(e) => setNewOwnerName(e.target.value)}
                 placeholder="Ex: Lucas Ferreira"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-semibold focus:outline-none focus:border-[#D92027]"
               />
             </div>
             <div>
               <label className="block text-xs font-bold text-gray-600 mb-1">WhatsApp</label>
               <input
-                type="text"
+                type="tel"
+                inputMode="tel"
                 value={newOwnerPhone}
                 onChange={(e) => setNewOwnerPhone(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#D92027]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-semibold focus:outline-none focus:border-[#D92027]"
               />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
@@ -1317,7 +1342,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 <select
                   value={newStoreCity}
                   onChange={(e) => setNewStoreCity(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs font-bold bg-white focus:outline-none"
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-base sm:text-xs font-bold bg-white focus:outline-none"
                 >
                   {(activeCities.length > 0 ? activeCities : KNOWN_PLATFORM_CITIES).map((city) => (
                     <option key={city} value={city}>
@@ -1335,7 +1360,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     setNewStoreCategory(nextCat);
                     setNewStoreIcon(CATEGORY_ICONS[nextCat]);
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs font-bold bg-white focus:outline-none"
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-base sm:text-xs font-bold bg-white focus:outline-none"
                 >
                   <option value="Lanches">Lanches</option>
                   <option value="Pizzas">Pizzas</option>
@@ -1388,7 +1413,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   value={newStoreLogoUrl}
                   onChange={(e) => setNewStoreLogoUrl(e.target.value)}
                   placeholder="https://... (ou usa o ícone selecionado)"
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#D92027]"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 text-base sm:text-xs focus:outline-none focus:border-[#D92027]"
                 />
               </div>
             </div>

@@ -342,7 +342,7 @@ service cloud.firestore {
         isValidId(storeId) &&
         storeId == request.auth.uid &&
         incoming().keys().hasAll(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'createdAt']) &&
-        incoming().keys().hasOnly(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'bloqueada', 'createdAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'bloqueada', 'cidade', 'createdAt']) &&
         isValidStore(incoming(), storeId) &&
         incoming().get('bloqueada', false) == false &&
         (
@@ -373,7 +373,7 @@ service cloud.firestore {
             existing().get('bloqueada', false) == false &&
             incoming().get('bloqueada', false) == existing().get('bloqueada', false) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl', 'neighborhoodFees', 'updatedAt'
+              'nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl', 'cidade', 'neighborhoodFees', 'updatedAt'
             ])
           )
         );

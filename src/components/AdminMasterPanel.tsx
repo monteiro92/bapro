@@ -98,6 +98,8 @@ interface AdminMasterPanelProps {
   onSavePromoBoostConfig?: (config: PromoBoostConfig) => Promise<void> | void;
   storeAdsEnabled?: boolean;
   onToggleStoreAdsEnabled?: () => void;
+  customerVitrineEnabled?: boolean;
+  onToggleCustomerVitrine?: (nextEnabled: boolean) => Promise<void> | void;
   onToggleStoreBlocked?: (storeId: string) => void;
   onCreateMasterCoupon?: (input: {
     targetStoreId: string | 'all';
@@ -115,7 +117,7 @@ interface AdminMasterPanelProps {
   onToast: (msg: string) => void;
 }
 
-type MasterSubTab = 'stores' | 'boosts' | 'stories' | 'popup' | 'settings';
+type MasterSubTab = 'stores' | 'launch' | 'boosts' | 'stories' | 'popup' | 'settings';
 
 const CATEGORY_GRADIENTS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Lanches: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
@@ -171,6 +173,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onSavePromoBoostConfig,
   storeAdsEnabled = true,
   onToggleStoreAdsEnabled,
+  customerVitrineEnabled = false,
+  onToggleCustomerVitrine,
   onToggleStoreBlocked,
   onCreateMasterCoupon,
   authUser,
@@ -182,6 +186,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
 }) => {
   const [masterSubTab, setMasterSubTab] = useState<MasterSubTab>('stores');
   const [inspectedStoreId, setInspectedStoreId] = useState<string | null>(null);
+  const [confirmVitrineTarget, setConfirmVitrineTarget] = useState<boolean | null>(null);
+  const [savingVitrineToggle, setSavingVitrineToggle] = useState(false);
 
   // Form States (Master Coupons - Plataforma & Lojas)
   const [mcCode, setMcCode] = useState('');
@@ -700,6 +706,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           {[
             { id: 'stores' as const, label: '🏪 Rede de Lojas' },
             {
+              id: 'launch' as const,
+              label: customerVitrineEnabled ? '🟢 App: Ativado' : '🟡 App: Pré-lançamento',
+            },
+            {
               id: 'boosts' as const,
               label:
                 pendingBoostsCount > 0
@@ -724,6 +734,133 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             </button>
           ))}
         </div>
+
+        {/* ABA LANÇAMENTO / ATIVAR OU DESATIVAR APP CLIENTE */}
+        {masterSubTab === 'launch' && (
+          <section className="space-y-4">
+            <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#EADFCF] shadow-xs space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#6E5C52]">
+                    Redenção - PA · Controle do App Público
+                  </p>
+                  <h2 className="mt-1 text-lg sm:text-xl font-black text-[#1F1713]">
+                    Ativar ou Desativar App Cliente
+                  </h2>
+                  <p className="mt-1 text-xs sm:text-sm text-[#6E5C52] leading-relaxed">
+                    Controle se os clientes veem a tela de pré-lançamento ou o app completo de pedidos.
+                  </p>
+                </div>
+
+                <span
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap shrink-0 ${
+                    customerVitrineEnabled
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      : 'bg-amber-100 text-amber-900 border border-amber-200'
+                  }`}
+                >
+                  {customerVitrineEnabled ? 'Ativado (App no ar)' : 'Desativado (Pré-lançamento)'}
+                </span>
+              </div>
+
+              <div className="rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] p-4 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-[#1F1713]">
+                    {customerVitrineEnabled ? 'App Cliente liberado' : 'Modo Pré-lançamento ativo'}
+                  </p>
+                  <p className="text-xs text-[#6E5C52] mt-0.5 leading-relaxed">
+                    {customerVitrineEnabled
+                      ? 'Ligado: clientes visualizam lojas, cardápios, cupons e fazem pedidos.'
+                      : 'Desligado: exibe apenas a tela de pré-lançamento com cadastro para restaurantes e lojas.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={customerVitrineEnabled}
+                  aria-label="Ativar ou desativar App Cliente"
+                  disabled={savingVitrineToggle}
+                  onClick={() => setConfirmVitrineTarget(!customerVitrineEnabled)}
+                  className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition-colors cursor-pointer disabled:opacity-60 ${
+                    customerVitrineEnabled ? 'bg-emerald-600' : 'bg-[#D6C7B5]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-6 w-6 rounded-full bg-white shadow-sm transition-transform ${
+                      customerVitrineEnabled ? 'translate-x-6' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {confirmVitrineTarget !== null ? (
+                <div className="rounded-2xl bg-[#FFF7EC] border border-[#EADFCF] p-4 space-y-3">
+                  <div>
+                    <h3 className="text-sm font-black text-[#1F1713]">
+                      {confirmVitrineTarget
+                        ? 'Ativar App Cliente agora?'
+                        : 'Desativar App Cliente e voltar ao Pré-lançamento?'}
+                    </h3>
+                    <p className="text-xs text-[#5C493F] mt-1 leading-relaxed">
+                      {confirmVitrineTarget
+                        ? 'Todos os visitantes passarão a acessar a vitrine completa do Saborô e poderão enviar pedidos.'
+                        : 'O app voltará para a tela de pré-lançamento em Redenção apenas para captação de lojas.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={savingVitrineToggle}
+                      onClick={async () => {
+                        if (!onToggleCustomerVitrine) return;
+                        setSavingVitrineToggle(true);
+                        try {
+                          await onToggleCustomerVitrine(confirmVitrineTarget);
+                        } finally {
+                          setSavingVitrineToggle(false);
+                          setConfirmVitrineTarget(null);
+                        }
+                      }}
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold transition cursor-pointer disabled:opacity-60"
+                    >
+                      {savingVitrineToggle
+                        ? 'Salvando...'
+                        : confirmVitrineTarget
+                          ? 'Confirmar ativação'
+                          : 'Confirmar desativação'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingVitrineToggle}
+                      onClick={() => setConfirmVitrineTarget(null)}
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-white hover:bg-[#F7EBDC] border border-[#EADFCF] text-[#1F1713] text-xs font-bold transition cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={savingVitrineToggle}
+                    onClick={() => setConfirmVitrineTarget(!customerVitrineEnabled)}
+                    className={`min-h-[44px] px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold transition cursor-pointer disabled:opacity-60 ${
+                      customerVitrineEnabled
+                        ? 'bg-[#FFF0F0] hover:bg-[#FFE3E3] border border-[#F3C8CA] text-[#D71920]'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                    }`}
+                  >
+                    {customerVitrineEnabled
+                      ? 'Desativar App Cliente (Pré-lançamento)'
+                      : 'Ativar App Cliente agora'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
 
         {/* ABA 1: REDE DE LOJAS */}
         {masterSubTab === 'stores' && (
@@ -1183,10 +1320,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               <div className="bg-white rounded-3xl p-5 border border-[#EADFCF] shadow-xs space-y-4">
                 <div>
                   <h2 className="text-base font-black text-[#1F1713]">
-                    Comissão Padrão da Plataforma
+                    Comissão Padrão da Plataforma &amp; App Público
                   </h2>
                   <p className="text-xs text-[#6E5C52]">
-                    Percentual aplicado sobre o volume bruto (GMV) das lojas parceiras.
+                    Percentual aplicado sobre o volume bruto (GMV) e visibilidade do app para clientes.
                   </p>
                 </div>
                 <div>
@@ -1204,6 +1341,37 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     className="w-full px-4 py-2.5 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] text-base sm:text-sm font-extrabold text-[#1F1713] tabular-nums focus:outline-none focus:border-[#D71920]"
                   />
                 </div>
+                {onToggleCustomerVitrine && (
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-[#1F1713]">
+                        App Cliente ({customerVitrineEnabled ? 'Ativo' : 'Pré-lançamento'})
+                      </p>
+                      <p className="text-[11px] text-[#6E5C52]">
+                        Alterna entre a tela de pré-lançamento e o app de pedidos.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingVitrineToggle}
+                      onClick={async () => {
+                        setSavingVitrineToggle(true);
+                        try {
+                          await onToggleCustomerVitrine(!customerVitrineEnabled);
+                        } finally {
+                          setSavingVitrineToggle(false);
+                        }
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition shrink-0 cursor-pointer disabled:opacity-60 ${
+                        customerVitrineEnabled
+                          ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                          : 'bg-[#FFF7EC] text-[#6E5C52] border border-[#EADFCF] hover:bg-[#F5E9D6]'
+                      }`}
+                    >
+                      {customerVitrineEnabled ? 'Ativo ✓' : 'Desativado'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="bg-white rounded-3xl p-5 border border-[#EADFCF] shadow-xs space-y-4">

@@ -41,10 +41,11 @@ export const PainelRestauranteProtegido: React.FC<
   }, []);
 
   const aguardandoPermissao = verificando || !isRoleResolved;
+  const isAdminAccount = Boolean(usuario && isVerifiedAdminUser(usuario));
   const acessoLojistaNegado =
     !aguardandoPermissao &&
-    ((isStoreOwner === false) ||
-      (isStoreOwner === undefined && Boolean(usuario && isVerifiedAdminUser(usuario)) && Boolean(onUnauthorized)));
+    !(isAdminAccount && Boolean(onOpenMasterPanel)) &&
+    (isStoreOwner === false || (isAdminAccount && Boolean(onUnauthorized)));
 
   useEffect(() => {
     if (acessoLojistaNegado && onUnauthorized) {

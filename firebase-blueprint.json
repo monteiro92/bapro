@@ -271,15 +271,16 @@
     },
     "PlatformConfig": {
       "title": "PlatformConfig",
-      "description": "Configurações globais de preços, duração e aprovação de impulsionamento controladas pelo Master Admin.",
+      "description": "Configurações globais controladas pelo Master Admin (impulsionamentos e ativação/desativação do app cliente).",
       "type": "object",
       "properties": {
         "pricePerPeriod": { "type": "number" },
         "durationDays": { "type": "number" },
         "approvalMode": { "type": "string", "enum": ["manual", "automatico"] },
+        "customerVitrineEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["pricePerPeriod", "durationDays", "approvalMode"]
+      "required": ["updatedAt"]
     },
     "AsaasPayment": {
       "title": "AsaasPayment",

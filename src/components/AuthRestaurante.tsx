@@ -3,12 +3,15 @@ import type { User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { ArrowLeft, Phone, Store } from 'lucide-react';
 import {
+  auth,
   db,
   handleFirestoreError,
   isVerifiedAdminUser,
   OperationType,
   PartnerStoreDoc,
   signInWithGoogle,
+  signOutFirebase,
+  subscribeAuthState,
 } from '../firebase';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 
@@ -16,6 +19,7 @@ interface AuthRestauranteProps {
   defaultCadastro?: boolean;
   cityContext?: string;
   onLoginSuccess?: (user: User, storeData: PartnerStoreDoc | null) => void;
+  onAdminMasterDetected?: (user: User) => void;
   onCancel?: () => void;
 }
 
@@ -23,6 +27,7 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
   defaultCadastro = false,
   cityContext,
   onLoginSuccess,
+  onAdminMasterDetected,
   onCancel,
 }) => {
   const [modoCadastro, setModoCadastro] = useState(defaultCadastro);
@@ -32,6 +37,15 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [googlePendingUser, setGooglePendingUser] = useState<User | null>(null);
+  const [activeAuthUser, setActiveAuthUser] = useState<User | null>(() => auth.currentUser);
+
+  useEffect(() => {
+    return subscribeAuthState((user) => {
+      setActiveAuthUser(user);
+    });
+  }, []);
+
+  const connectedAdminUser = isVerifiedAdminUser(activeAuthUser) ? activeAuthUser : null;
 
   useEffect(() => {
     const prevHtmlBg = document.documentElement.style.backgroundColor;
@@ -139,6 +153,10 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
     try {
       const user = await signInWithGoogle();
       if (isVerifiedAdminUser(user)) {
+        if (onAdminMasterDetected) {
+          onAdminMasterDetected(user);
+          return;
+        }
         setErro(
           'Esta conta Google pertence ao Administrador Master. Use outra conta Google para cadastrar ou acessar uma loja.'
         );
@@ -240,6 +258,45 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
             }}
             className="bg-white rounded-3xl p-5 sm:p-6 shadow-xs border border-[#EADFCF] space-y-4"
           >
+            {connectedAdminUser && (
+              <div className="bg-[#FFF7EC] border border-[#EADFCF] rounded-2xl p-3.5 space-y-2.5">
+                <div>
+                  <p className="text-xs font-extrabold text-[#1F1713]">
+                    Conta Admin Master conectada
+                  </p>
+                  <p className="text-[11px] font-semibold text-[#6E5C52] break-all">
+                    {connectedAdminUser.email}
+                  </p>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {onAdminMasterDetected && (
+                    <button
+                      type="button"
+                      onClick={() => onAdminMasterDetected(connectedAdminUser)}
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#D71920] hover:bg-[#B8141A] active:scale-[0.98] text-white text-xs font-extrabold transition cursor-pointer"
+                    >
+                      Abrir Painel Admin Master
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setErro('');
+                      setGooglePendingUser(null);
+                      try {
+                        await signOutFirebase();
+                        setAviso('Conta desconectada. Escolha outra conta Google para sua loja.');
+                      } catch {
+                        setErro('Não foi possível desconectar a conta agora.');
+                      }
+                    }}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-white hover:bg-[#F7EBDC] border border-[#EADFCF] text-[#1F1713] text-xs font-bold transition cursor-pointer"
+                  >
+                    Trocar para outra conta Google
+                  </button>
+                </div>
+              </div>
+            )}
             {erro && (
               <div className="bg-[#FFF0F0] text-[#D71920] text-xs font-semibold p-3 rounded-xl border border-[#F3C8CA]">
                 {erro}

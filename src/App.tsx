@@ -9,9 +9,11 @@ import { CouponsPopupModal } from './components/CouponsPopupModal';
 import { RestaurantCardArtwork } from './components/FoodIllustrations';
 import { CategoriasCarousel } from './components/CategoriasCarousel';
 import { AuthRestaurante } from './components/AuthRestaurante';
+import { ManagementPortal } from './components/ManagementPortal';
 import { PainelRestaurante } from './components/PainelRestaurante';
 import { PainelRestauranteProtegido } from './components/PainelRestauranteProtegido';
 import { PreLaunchRedencaoScreen } from './components/PreLaunchRedencaoScreen';
+import { PrivateAdminGate } from './components/PrivateAdminGate';
 import {
   NeighborhoodRedencaoScreen,
   REDENCAO_NEIGHBORHOOD_OPTIONS,
@@ -63,12 +65,14 @@ import {
   isVerifiedAdminUser,
   PartnerStoreDoc,
   saveAdminCouponFirestore,
+  saveAppLaunchConfigFirestore,
   savePromoBoostConfigFirestore,
   setStoreStatusFirestore,
   signInWithGoogle,
   signOutFirebase,
   subscribeAllCouponsForAdmin,
   subscribeAllPromoCardsForAdmin,
+  subscribeAppLaunchConfig,
   subscribeAuthState,
   subscribeEntregaTurbo,
   subscribeOrdersForUser,
@@ -122,6 +126,7 @@ const STORAGE_KEYS = {
   NOTIFICATIONS: 'saboro_notifications_v1',
   CUSTOMER_PHOTO: 'saboro_customer_photo_v1',
   STORE_ADS_ENABLED: 'saboro_store_ads_enabled_v1',
+  CUSTOMER_VITRINE_ENABLED: 'saboro_customer_vitrine_v1',
 };
 
 function extractTrackedOrderIdFromUrl(): string | null {
@@ -580,6 +585,7 @@ export default function App() {
   );
   const [isRoleResolved, setIsRoleResolved] = useState<boolean>(false);
   const [isMasterUnlocked, setIsMasterUnlocked] = useState<boolean>(false);
+  const [activeRouteGate, setActiveRouteGate] = useState<'admin' | 'gestao' | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
@@ -624,7 +630,13 @@ export default function App() {
     }
   });
   const [isAccountPhotoModalOpen, setIsAccountPhotoModalOpen] = useState(false);
-  const [isCustomerVitrineEnabled] = useState<boolean>(false);
+  const [isCustomerVitrineEnabled, setIsCustomerVitrineEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.CUSTOMER_VITRINE_ENABLED) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [isBusinessSignupOpen, setIsBusinessSignupOpen] = useState<boolean>(false);
   const [isPartnerAuthOpen, setIsPartnerAuthOpen] = useState<boolean>(false);
   const [isPartnerStoreOwner, setIsPartnerStoreOwner] = useState(false);
@@ -940,6 +952,71 @@ export default function App() {
   }, [isManagementViewActive]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEYS.CUSTOMER_VITRINE_ENABLED,
+        isCustomerVitrineEnabled ? '1' : '0'
+      );
+    } catch {
+      // ignore
+    }
+  }, [isCustomerVitrineEnabled]);
+
+  useEffect(() => {
+    return subscribeAppLaunchConfig((remoteEnabled) => {
+      setIsCustomerVitrineEnabled(remoteEnabled);
+    });
+  }, []);
+
+  const handleToggleCustomerVitrine = async (nextEnabled: boolean) => {
+    setIsCustomerVitrineEnabled(nextEnabled);
+    const synced = await saveAppLaunchConfigFirestore(nextEnabled);
+    if (synced) {
+      showToast(
+        nextEnabled
+          ? 'App Cliente ativado para todos os usuários!'
+          : 'App voltou para a tela de Pré-lançamento.'
+      );
+    } else {
+      showToast(
+        nextEnabled
+          ? 'Ativado neste dispositivo; conecte o Admin Master para sincronizar na nuvem.'
+          : 'Desativado neste dispositivo; conecte o Admin Master para sincronizar na nuvem.'
+      );
+    }
+  };
+
+  useEffect(() => {
+    const isShowingVitrine =
+      isCustomerVitrineEnabled &&
+      !isStoreSessionActive &&
+      !isAdminSessionActive &&
+      !activeRouteGate &&
+      !trackedOrderId &&
+      !openMenuRestaurantId &&
+      !isBusinessSignupOpen &&
+      !(
+        typeof window !== 'undefined' &&
+        window.location.hash.toLowerCase().startsWith('#/bairros')
+      );
+    if (!isShowingVitrine) return;
+    document.documentElement.style.backgroundColor = '#FAF7F2';
+    document.body.style.backgroundColor = '#FAF7F2';
+    const metaTheme = document.getElementById('saboro-theme-color');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#FFFFFF');
+    }
+  }, [
+    isCustomerVitrineEnabled,
+    isStoreSessionActive,
+    isAdminSessionActive,
+    activeRouteGate,
+    trackedOrderId,
+    openMenuRestaurantId,
+    isBusinessSignupOpen,
+  ]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => {
       const nowMs = Date.now();
       setPromoCards((prev) => {
@@ -967,6 +1044,7 @@ export default function App() {
         setPendingProtectedRoute(focus);
       } else {
         setPendingProtectedRoute(null);
+        setActiveRouteGate(null);
         setIsMasterUnlocked(false);
         setIsPartnerAuthOpen(false);
       }
@@ -985,6 +1063,7 @@ export default function App() {
     const redirectUnauthorized = (message: string) => {
       setIsMasterUnlocked(false);
       setIsPartnerAuthOpen(false);
+      setActiveRouteGate(null);
       clearPanelRouteFromUrl();
       setActiveTab(authUser ? 'perfil' : 'inicio');
       showToast(message);
@@ -994,36 +1073,92 @@ export default function App() {
       if (pendingProtectedRoute === 'master') {
         if (isMasterAdmin) {
           setIsPartnerAuthOpen(false);
+          setIsBusinessSignupOpen(false);
+          setActiveRouteGate(null);
           setIsMasterUnlocked(true);
         } else {
-          redirectUnauthorized('Acesso restrito ao Admin Master.');
+          setIsPartnerAuthOpen(false);
+          setIsBusinessSignupOpen(false);
+          setIsMasterUnlocked(false);
+          setActiveRouteGate('admin');
         }
       } else if (pendingProtectedRoute === 'dono') {
         if (isStoreOwner) {
           setIsMasterUnlocked(false);
+          setActiveRouteGate(null);
+          setIsBusinessSignupOpen(false);
           setIsPartnerAuthOpen(true);
+        } else if (isMasterAdmin) {
+          setIsPartnerAuthOpen(false);
+          setActiveRouteGate(null);
+          setIsBusinessSignupOpen(false);
+          setIsMasterUnlocked(true);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/#/admin');
+          }
         } else {
-          redirectUnauthorized('Acesso restrito a lojistas autorizados.');
+          setIsMasterUnlocked(false);
+          setActiveRouteGate(null);
+          setIsPartnerAuthOpen(false);
+          setIsBusinessSignupOpen(true);
         }
       } else if (pendingProtectedRoute === 'choice') {
         if (isMasterAdmin) {
           setIsPartnerAuthOpen(false);
+          setIsBusinessSignupOpen(false);
+          setActiveRouteGate(null);
           setIsMasterUnlocked(true);
           if (typeof window !== 'undefined') {
             window.history.replaceState({}, '', '/#/admin');
           }
         } else if (isStoreOwner) {
           setIsMasterUnlocked(false);
+          setIsBusinessSignupOpen(false);
+          setActiveRouteGate(null);
           setIsPartnerAuthOpen(true);
           if (typeof window !== 'undefined') {
             window.history.replaceState({}, '', '/#/dono');
           }
         } else {
-          redirectUnauthorized('Acesso restrito à gestão autorizada.');
+          setIsMasterUnlocked(false);
+          setIsPartnerAuthOpen(false);
+          setIsBusinessSignupOpen(false);
+          setActiveRouteGate('gestao');
         }
       }
       setPendingProtectedRoute(null);
       return;
+    }
+
+    if (activeRouteGate === 'admin' && isMasterAdmin) {
+      setActiveRouteGate(null);
+      setIsPartnerAuthOpen(false);
+      setIsBusinessSignupOpen(false);
+      setIsMasterUnlocked(true);
+      return;
+    }
+
+    if (activeRouteGate === 'gestao') {
+      if (isMasterAdmin) {
+        setActiveRouteGate(null);
+        setIsPartnerAuthOpen(false);
+        setIsBusinessSignupOpen(false);
+        setIsMasterUnlocked(true);
+        if (typeof window !== 'undefined') {
+          window.history.replaceState({}, '', '/#/admin');
+        }
+        return;
+      }
+      if (isStoreOwner) {
+        setActiveRouteGate(null);
+        setIsMasterUnlocked(false);
+        setIsBusinessSignupOpen(false);
+        setIsPartnerAuthOpen(true);
+        if (typeof window !== 'undefined') {
+          window.history.replaceState({}, '', '/#/dono');
+        }
+        return;
+      }
     }
 
     if (isPartnerAuthOpen && !isStoreOwner) {
@@ -1037,6 +1172,7 @@ export default function App() {
     isStoreOwner,
     authUser,
     pendingProtectedRoute,
+    activeRouteGate,
     isPartnerAuthOpen,
     isMasterUnlocked,
   ]);
@@ -1135,10 +1271,26 @@ export default function App() {
       setIsPartnerStoreOwner(true);
       setIsRoleResolved(true);
       setIsBusinessSignupOpen(false);
+      setActiveRouteGate(null);
       setIsPartnerAuthOpen(true);
       upsertPartnerStoreIntoState(storeData);
     }
     showToast(`Bem-vindo ao painel, ${storeData?.nome || user.email || 'Parceiro'}!`);
+  };
+
+  const handleAdminMasterDetected = (user: User) => {
+    roleSeqRef.current += 1;
+    setAuthUser(user);
+    setIsPartnerStoreOwner(false);
+    setIsRoleResolved(true);
+    setIsBusinessSignupOpen(false);
+    setIsPartnerAuthOpen(false);
+    setActiveRouteGate(null);
+    setIsMasterUnlocked(true);
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/#/admin');
+    }
+    showToast('Admin Master conectado!');
   };
 
   const handleGoogleSignIn = async () => {
@@ -1154,11 +1306,13 @@ export default function App() {
     if (!isRoleResolved || !isStoreOwner) {
       setIsPartnerAuthOpen(false);
       setIsMasterUnlocked(false);
+      setActiveRouteGate(null);
       clearPanelRouteFromUrl();
       setActiveTab(authUser ? 'perfil' : 'inicio');
       showToast('Acesso restrito a lojistas autorizados.');
       return;
     }
+    setActiveRouteGate(null);
     setIsMasterUnlocked(false);
     setIsPartnerAuthOpen(true);
     if (typeof window !== 'undefined') {
@@ -1170,11 +1324,14 @@ export default function App() {
     if (!isRoleResolved || !isMasterAdmin) {
       setIsMasterUnlocked(false);
       setIsPartnerAuthOpen(false);
-      clearPanelRouteFromUrl();
-      setActiveTab(authUser ? 'perfil' : 'inicio');
-      showToast('Acesso restrito ao Admin Master.');
+      setActiveRouteGate('admin');
+      if (typeof window !== 'undefined') {
+        window.history.pushState({}, '', '/#/admin');
+      }
       return;
     }
+    setActiveRouteGate(null);
+    setIsBusinessSignupOpen(false);
     setIsPartnerAuthOpen(false);
     setIsMasterUnlocked(true);
     if (typeof window !== 'undefined') {
@@ -2689,6 +2846,8 @@ export default function App() {
           onSavePromoBoostConfig={handleSavePromoBoostConfig}
           storeAdsEnabled={storeAdsEnabled}
           onToggleStoreAdsEnabled={handleToggleStoreAdsEnabled}
+          customerVitrineEnabled={isCustomerVitrineEnabled}
+          onToggleCustomerVitrine={handleToggleCustomerVitrine}
           onToggleStoreBlocked={handleToggleStoreBlocked}
           authUser={authUser}
           onSignInGoogle={() => void handleGoogleSignIn()}
@@ -2704,6 +2863,62 @@ export default function App() {
             void handleGoogleSignOut();
           }}
           onToast={showToast}
+        />
+      ) : activeRouteGate === 'admin' ? (
+        <PrivateAdminGate
+          authUser={authUser}
+          onEnterMaster={handleOpenAdmin}
+          onSignInGoogle={async () => {
+            try {
+              const user = await signInWithGoogle();
+              if (isVerifiedAdminUser(user)) {
+                handleAdminMasterDetected(user);
+              } else {
+                showToast('Esta conta não é a conta autorizada do Admin Master.');
+              }
+            } catch {
+              showToast('Não foi possível conectar a conta Google agora.');
+            }
+          }}
+          onSignOutGoogle={handleGoogleSignOut}
+          onExitToClient={() => {
+            setActiveRouteGate(null);
+            clearPanelRouteFromUrl();
+          }}
+        />
+      ) : activeRouteGate === 'gestao' ? (
+        <ManagementPortal
+          authUser={authUser}
+          onOpenPartnerEmailAuth={() => {
+            setActiveRouteGate(null);
+            if (isStoreOwner) {
+              handleOpenPartnerPortal();
+            } else {
+              setIsBusinessSignupOpen(true);
+            }
+          }}
+          onEnterAdmin={async () => {
+            if (isMasterAdmin && authUser) {
+              handleAdminMasterDetected(authUser);
+              return;
+            }
+            try {
+              const user = await signInWithGoogle();
+              if (isVerifiedAdminUser(user)) {
+                handleAdminMasterDetected(user);
+              } else {
+                showToast('Acesso restrito à conta Google do Admin Master.');
+              }
+            } catch {
+              showToast('Não foi possível conectar a conta Google agora.');
+            }
+          }}
+          onSignInGoogle={handleGoogleSignIn}
+          onSignOutGoogle={handleGoogleSignOut}
+          onExitToClient={() => {
+            setActiveRouteGate(null);
+            clearPanelRouteFromUrl();
+          }}
         />
       ) : trackedOrderId ? (
         <TrackOrderPage
@@ -2736,7 +2951,11 @@ export default function App() {
           defaultCadastro={false}
           cityContext="Redenção"
           onLoginSuccess={handlePartnerLoginSuccess}
-          onCancel={() => setIsBusinessSignupOpen(false)}
+          onAdminMasterDetected={handleAdminMasterDetected}
+          onCancel={() => {
+            setIsBusinessSignupOpen(false);
+            clearPanelRouteFromUrl();
+          }}
         />
       ) : typeof window !== 'undefined' &&
         window.location.hash.toLowerCase().startsWith('#/bairros') ? (
@@ -2749,7 +2968,7 @@ export default function App() {
             setHasChosenNeighborhood(true);
           }}
         />
-      ) : (
+      ) : !isCustomerVitrineEnabled ? (
         <PreLaunchRedencaoScreen
           onOpenBusinessSignup={() => {
             if (isStoreOwner) {
@@ -2759,9 +2978,19 @@ export default function App() {
             }
           }}
         />
-      )}
+      ) : null}
 
-      {isCustomerVitrineEnabled && (
+      {isCustomerVitrineEnabled &&
+        !isStoreSessionActive &&
+        !isAdminSessionActive &&
+        !activeRouteGate &&
+        !trackedOrderId &&
+        !activeMenuRestaurant &&
+        !isBusinessSignupOpen &&
+        !(
+          typeof window !== 'undefined' &&
+          window.location.hash.toLowerCase().startsWith('#/bairros')
+        ) && (
         <div className="saboro-app min-h-dvh bg-[var(--saboro-bg)] text-[var(--saboro-text)] flex flex-col">
 
       {/* Cabeçalho Superior Branco Sticky */}

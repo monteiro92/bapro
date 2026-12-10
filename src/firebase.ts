@@ -572,6 +572,41 @@ export async function savePromoBoostConfigFirestore(
   }
 }
 
+export function subscribeAppLaunchConfig(
+  onData: (enabled: boolean) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'platform_config', 'app_launch'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() as { customerVitrineEnabled?: unknown };
+      if (typeof data.customerVitrineEnabled === 'boolean') {
+        onData(data.customerVitrineEnabled);
+      }
+    },
+    (error) => {
+      console.warn('Configuração de lançamento do app indisponível no Firestore:', error);
+    }
+  );
+}
+
+export async function saveAppLaunchConfigFirestore(
+  enabled: boolean
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  try {
+    await setDoc(doc(db, 'platform_config', 'app_launch'), {
+      customerVitrineEnabled: Boolean(enabled),
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar estado de lançamento do app no Firestore:', error);
+    return false;
+  }
+}
+
 export interface StoreStatusDoc {
   lojaId: string;
   aberta: boolean;

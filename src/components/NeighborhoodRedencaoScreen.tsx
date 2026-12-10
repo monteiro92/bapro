@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { MapPin } from 'lucide-react';
+import { MapPin, X } from 'lucide-react';
 
 export interface RedencaoNeighborhoodOption {
   id: string;
@@ -20,6 +20,7 @@ interface NeighborhoodRedencaoScreenProps {
   neighborhoods?: RedencaoNeighborhoodOption[];
   variant?: 'screen' | 'sheet';
   onSelect?: (option: RedencaoNeighborhoodOption) => void;
+  onClose?: () => void;
 }
 
 export const NeighborhoodRedencaoScreen: React.FC<NeighborhoodRedencaoScreenProps> = ({
@@ -28,6 +29,7 @@ export const NeighborhoodRedencaoScreen: React.FC<NeighborhoodRedencaoScreenProp
   neighborhoods = REDENCAO_NEIGHBORHOOD_OPTIONS,
   variant = 'screen',
   onSelect,
+  onClose,
 }) => {
   const isSheet = variant === 'sheet';
 
@@ -57,35 +59,35 @@ export const NeighborhoodRedencaoScreen: React.FC<NeighborhoodRedencaoScreenProp
     <div
       className={
         isSheet
-          ? "w-full max-w-[390px] bg-[#F8F6F2] text-[#241B19] font-['Nunito',sans-serif] rounded-t-[28px] px-5 pt-7 pb-[calc(env(safe-area-inset-bottom,0px)+24px)] max-h-[88dvh] overflow-y-auto shadow-2xl mx-auto"
+          ? "w-full max-w-[390px] bg-[#F8F6F2] text-[#241B19] font-['Nunito',sans-serif] rounded-3xl px-5 py-6 max-h-[82dvh] overflow-y-auto no-scrollbar shadow-2xl border border-[#E9E1DC] mx-auto"
           : "min-h-dvh w-full bg-[#F8F6F2] text-[#241B19] font-['Nunito',sans-serif] flex flex-col items-center px-5 pt-[calc(env(safe-area-inset-top,0px)+28px)] pb-[calc(env(safe-area-inset-bottom,0px)+28px)]"
       }
     >
       <div className="w-full max-w-[390px] flex flex-col">
         {/* 1. Título em negrito */}
-        <h1 className="text-[26px] leading-[1.2] font-black tracking-[-0.02em] text-[#241B19]">
-          Onde vamos entregar?
-        </h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="text-[24px] leading-[1.2] font-black tracking-[-0.02em] text-[#241B19]">
+            Onde vamos entregar?
+          </h1>
+          {isSheet && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar seleção de bairro"
+              className="w-8 h-8 rounded-full bg-[#F0E9E7] hover:bg-[#E4DAD7] text-[#241B19] flex items-center justify-center shrink-0 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" strokeWidth={2.4} />
+            </button>
+          )}
+        </div>
 
         {/* 2. Subtítulo em cinza */}
         <p className="mt-1.5 text-[14px] font-bold text-[#6B625E]">
           Selecione seu bairro em {cityState}
         </p>
 
-        {/* 3. Chip em formato de pílula vermelha com texto branco em negrito */}
-        <div className="mt-5 flex items-center">
-          <span className="inline-flex items-center justify-center rounded-full bg-[#C62828] px-5 py-2.5 text-[13px] font-extrabold text-white shadow-[0_6px_16px_rgba(198,40,40,0.22)] whitespace-nowrap">
-            {cityState}
-          </span>
-        </div>
-
-        {/* 4. Rótulo de seção pequeno em cinza e maiúsculas */}
-        <p className="mt-7 mb-3 px-0.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-[#756B67]">
-          {cityState.toUpperCase()}
-        </p>
-
-        {/* 5. Lista vertical de cartões de bairro (full width, rounded 20px, 72px tall, 12px gap) */}
-        <div className="flex flex-col gap-3" role="radiogroup" aria-label={`Bairros de ${cityState}`}>
+        {/* 3. Lista vertical de cartões de bairro (full width, rounded 20px, 72px tall, 12px gap) */}
+        <div className="mt-5 flex flex-col gap-3" role="radiogroup" aria-label={`Bairros de ${cityState}`}>
           {neighborhoods.map((item) => {
             const isSelected = item.id === selectedId;
             return (
@@ -126,8 +128,8 @@ export const NeighborhoodRedencaoScreen: React.FC<NeighborhoodRedencaoScreenProp
           })}
         </div>
 
-        {/* 6. Espaço vazio na parte inferior, sem barra de navegação */}
-        <div className="h-12 shrink-0" aria-hidden="true" />
+        {/* 4. Espaço vazio na parte inferior apenas no modo tela cheia */}
+        {!isSheet && <div className="h-12 shrink-0" aria-hidden="true" />}
       </div>
     </div>
   );

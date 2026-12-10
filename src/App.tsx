@@ -4049,23 +4049,24 @@ export default function App() {
         onToast={showToast}
       />
 
-      {/* Bottom Sheet Seletor de Bairros */}
+      {/* Pop-up Seletor de Bairros */}
       {isNeighborhoodModalOpen && (
         <div
           onClick={() => setIsNeighborhoodModalOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Selecionar bairro"
-          className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 popup-backdrop-opening"
+          className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 popup-backdrop-opening"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] sheet-slide-up"
+            className="w-full max-w-[390px] popup-card-opening"
           >
             <NeighborhoodRedencaoScreen
               variant="sheet"
               selectedId={selectedRedencaoNeighborhoodId}
               cityState="Redenção - PA"
+              onClose={() => setIsNeighborhoodModalOpen(false)}
               onSelect={(option) => {
                 setSelectedRedencaoNeighborhoodId(option.id);
                 setSelectedNeighborhoodId(option.id);

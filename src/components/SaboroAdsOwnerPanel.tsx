@@ -59,8 +59,6 @@ interface RunningAdItem {
 
 interface SaboroAdsOwnerPanelProps {
   onGoToClientApp: () => void;
-  initialTab?: AdsTabKey;
-  onBackToStore?: () => void;
 }
 
 const INITIAL_SPACES: AdSpacePriceItem[] = [
@@ -214,10 +212,8 @@ const PixReceiptThumb: React.FC<{
 
 export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
   onGoToClientApp,
-  initialTab = 'painel',
-  onBackToStore,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdsTabKey>(initialTab);
+  const [activeTab, setActiveTab] = useState<AdsTabKey>('painel');
   const [signedOut, setSignedOut] = useState(false);
 
   const [weeklyRevenue, setWeeklyRevenue] = useState<number>(79.8);
@@ -232,7 +228,6 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
   const [priceValidationError, setPriceValidationError] = useState('');
 
   const [discountPct, setDiscountPct] = useState<number>(25);
-  const [previousDiscountPct, setPreviousDiscountPct] = useState<number>(25);
   const [editingDiscount, setEditingDiscount] = useState(false);
   const [discountInput, setDiscountInput] = useState('25');
   const [discountError, setDiscountError] = useState('');
@@ -281,20 +276,10 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
       .reduce((sum, space) => sum + (space.price ?? 0), 0);
   }, [spaces]);
 
-  const effectiveDiscountPct = useMemo(() => {
-    if (!editingDiscount) return discountPct;
-    const normalized = discountInput.trim().replace(',', '.');
-    const parsed = Number(normalized);
-    if (normalized && Number.isFinite(parsed) && parsed > 0 && parsed < 100) {
-      return Math.round(parsed * 100) / 100;
-    }
-    return discountPct;
-  }, [editingDiscount, discountInput, discountPct]);
-
   const packageFinalPrice = useMemo(() => {
-    const multiplier = Math.max(0, 100 - effectiveDiscountPct) / 100;
+    const multiplier = Math.max(0, 100 - discountPct) / 100;
     return Math.round(packageSingleSum * multiplier * 100) / 100;
-  }, [packageSingleSum, effectiveDiscountPct]);
+  }, [packageSingleSum, discountPct]);
 
   const handleApproveRequest = (req: PendingPixRequest) => {
     const isStory = req.spaceId === 'story_24h';
@@ -386,7 +371,6 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
     }
     const cleanDiscount = Math.round(parsed * 100) / 100;
     setDiscountPct(cleanDiscount);
-    setPreviousDiscountPct(cleanDiscount);
     setDiscountInput(String(cleanDiscount).replace('.', ','));
     setEditingDiscount(false);
     setDiscountError('');
@@ -476,15 +460,6 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
                 >
                   Ir para o App Cliente
                 </button>
-                {onBackToStore && (
-                  <button
-                    type="button"
-                    onClick={onBackToStore}
-                    className="w-full min-h-[44px] px-5 py-2.5 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/40 text-[#1F1A17] text-sm font-semibold transition cursor-pointer"
-                  >
-                    Voltar para a Loja
-                  </button>
-                )}
               </div>
             </section>
           </main>
@@ -492,24 +467,13 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
           <>
             {/* Área Principal */}
             <main className="flex-1 px-4 pt-5 pb-[calc(92px+env(safe-area-inset-bottom,0px))] space-y-5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="space-y-1 min-w-0">
-                  <h1 className="text-xl font-bold tracking-tight text-[#1F1A17]">
-                    Saborô Ads - Painel do Dono
-                  </h1>
-                  <p className="text-xs text-[#6B5F57]">
-                    Gestão comercial de espaços patrocinados para restaurantes
-                  </p>
-                </div>
-                {onBackToStore && (
-                  <button
-                    type="button"
-                    onClick={onBackToStore}
-                    className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/40 text-xs font-semibold text-[#1F1A17] whitespace-nowrap shrink-0 transition cursor-pointer"
-                  >
-                    Voltar à Loja
-                  </button>
-                )}
+              <div className="space-y-1">
+                <h1 className="text-xl font-bold tracking-tight text-[#1F1A17]">
+                  Saborô Ads - Painel do Dono
+                </h1>
+                <p className="text-xs text-[#6B5F57]">
+                  Gestão comercial de espaços patrocinados para restaurantes
+                </p>
               </div>
 
               {/* ABA 1: PAINEL */}
@@ -836,11 +800,9 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
                         type="button"
                         onClick={() => {
                           if (editingDiscount) {
-                            setDiscountPct(previousDiscountPct);
                             setEditingDiscount(false);
                             setDiscountError('');
                           } else {
-                            setPreviousDiscountPct(discountPct);
                             setDiscountInput(String(discountPct).replace('.', ','));
                             setDiscountError('');
                             setEditingDiscount(true);
@@ -850,7 +812,7 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
                         className="min-h-[44px] px-3.5 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer tabular-nums"
                       >
                         <Percent className="w-3.5 h-3.5 text-[#C62F2B]" strokeWidth={2} />
-                        <span>{effectiveDiscountPct}% OFF</span>
+                        <span>{discountPct}% OFF</span>
                         <Pencil className="w-3.5 h-3.5 text-[#6B5F57]" strokeWidth={2} />
                       </button>
                     </div>
@@ -864,18 +826,8 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
                             aria-label="Percentual de desconto"
                             value={discountInput}
                             onChange={(e) => {
-                              const nextVal = e.target.value;
-                              setDiscountInput(nextVal);
-                              const parsed = Number(nextVal.trim().replace(',', '.'));
-                              if (
-                                nextVal.trim() &&
-                                Number.isFinite(parsed) &&
-                                parsed > 0 &&
-                                parsed < 100
-                              ) {
-                                setDiscountPct(Math.round(parsed * 100) / 100);
-                                if (discountError) setDiscountError('');
-                              }
+                              setDiscountInput(e.target.value);
+                              if (discountError) setDiscountError('');
                             }}
                             placeholder="25"
                             className="flex-1 min-h-[44px] px-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-sm font-semibold text-[#1F1A17] tabular-nums focus:outline-none focus:border-[#C62F2B]"
@@ -890,7 +842,6 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              setDiscountPct(previousDiscountPct);
                               setEditingDiscount(false);
                               setDiscountError('');
                             }}
@@ -919,7 +870,7 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
 
                       <div className="text-right">
                         <p className="text-xs font-medium text-[#6B5F57]">
-                          Valor do pacote ({effectiveDiscountPct}% desconto)
+                          Valor do pacote ({discountPct}% desconto)
                         </p>
                         <p className="text-2xl font-bold text-[#C62F2B] tabular-nums mt-0.5">
                           {formatCurrencyBRL(packageFinalPrice)}

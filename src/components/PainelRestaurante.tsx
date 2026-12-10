@@ -11,7 +11,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { ArrowLeft, LogOut, Megaphone, PlayCircle, ShieldAlert, Store } from 'lucide-react';
+import { ArrowLeft, LogOut, ShieldAlert, Store } from 'lucide-react';
 import {
   OwnerCouponInput,
   OwnerCouponsSection,
@@ -23,7 +23,6 @@ import {
   OwnerStoriesSection,
   OwnerStoryInput,
 } from './OwnerStoriesAndBoost';
-import { SaboroAdsOwnerPanel } from './SaboroAdsOwnerPanel';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 import {
@@ -159,9 +158,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   const [savingSetup, setSavingSetup] = useState(false);
 
   const [togglingOpen, setTogglingOpen] = useState(false);
-  const [saboroAdsModalTab, setSaboroAdsModalTab] = useState<
-    'painel' | 'fila' | 'valores' | 'no_ar' | null
-  >(null);
 
   const notify = (msg: string) => {
     if (onToast) {
@@ -741,19 +737,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     notify(`Aparência de ${storeName} atualizada no App Cliente!`);
   };
 
-  if (saboroAdsModalTab !== null) {
-    return (
-      <SaboroAdsOwnerPanel
-        initialTab={saboroAdsModalTab}
-        onGoToClientApp={() => {
-          setSaboroAdsModalTab(null);
-          onExitToClient?.();
-        }}
-        onBackToStore={() => setSaboroAdsModalTab(null)}
-      />
-    );
-  }
-
   return (
     <div className="h-dvh w-full bg-[#FFF7EC] text-[#1F1713] flex flex-col overflow-hidden">
       {localNotice && (
@@ -1023,19 +1006,27 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           {isAdsTabVisible && (
             <button
               type="button"
-              onClick={() => setSaboroAdsModalTab('painel')}
-              className={`min-h-[44px] flex-1 min-w-fit px-3.5 sm:px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+              onClick={() => setStoreSubTab('admin')}
+              className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
                 storeSubTab === 'admin'
-                  ? 'bg-[#C62F2B] text-white shadow-xs'
-                  : 'bg-white border border-[#E9DCC8] text-[#1F1A17] hover:border-[#C62F2B]/50'
+                  ? 'bg-[#D71920] text-white shadow-xs'
+                  : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
               }`}
             >
-              <Megaphone
-                className={`w-4 h-4 shrink-0 ${
-                  storeSubTab === 'admin' ? 'text-white' : 'text-[#C62F2B]'
+              <span
+                className={`inline-flex items-center justify-center shrink-0 ${
+                  storeSubTab === 'admin'
+                    ? 'w-4 h-4'
+                    : 'w-5 h-5 rounded-md bg-[#D71920]'
                 }`}
-                strokeWidth={2}
-              />
+              >
+                <img
+                  src="/assets/aistudio/lucros_4415bfec.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="w-3.5 h-3.5 object-contain brightness-0 invert"
+                />
+              </span>
               <span>Ads</span>
             </button>
           )}
@@ -1043,25 +1034,33 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           <button
             type="button"
             onClick={() => setStoreSubTab('stories')}
-            className={`min-h-[44px] flex-1 min-w-fit px-3.5 sm:px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+            className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
               storeSubTab === 'stories'
-                ? 'bg-[#C62F2B] text-white shadow-xs'
-                : 'bg-white border border-[#E9DCC8] text-[#1F1A17] hover:border-[#C62F2B]/50'
+                ? 'bg-[#D71920] text-white shadow-xs'
+                : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
             }`}
           >
-            <PlayCircle
-              className={`w-4 h-4 shrink-0 ${
-                storeSubTab === 'stories' ? 'text-white' : 'text-[#C62F2B]'
+            <span
+              className={`inline-flex items-center justify-center shrink-0 ${
+                storeSubTab === 'stories'
+                  ? 'w-4 h-4'
+                  : 'w-5 h-5 rounded-md bg-[#D71920]'
               }`}
-              strokeWidth={2}
-            />
+            >
+              <img
+                src="/assets/aistudio/lucros_4415bfec.png"
+                alt=""
+                aria-hidden="true"
+                className="w-3.5 h-3.5 object-contain brightness-0 invert"
+              />
+            </span>
             <span>Stories</span>
             {storeStories.length > 0 && (
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
                   storeSubTab === 'stories'
                     ? 'bg-white/20 text-white'
-                    : 'bg-[#FDF6EC] text-[#C62F2B]'
+                    : 'bg-[#FFF7EC] text-[#D71920]'
                 }`}
               >
                 {storeStories.length}
@@ -1175,44 +1174,19 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
         {/* ABA 5: STORIES DA LOJA */}
         {storeSubTab === 'stories' && (
-          <div className="space-y-4">
-            {isAdsTabVisible && (
-              <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-0.5 min-w-0">
-                  <p className="text-xs font-semibold text-[#C62F2B]">
-                    Saborô Ads - Painel do Dono
-                  </p>
-                  <h2 className="text-base font-bold text-[#1F1A17]">
-                    Story Ads (24h)
-                  </h2>
-                  <p className="text-xs text-[#6B5F57]">
-                    Defina o valor, aprove comprovantes PIX e controle anúncios ativos no painel comercial.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSaboroAdsModalTab('valores')}
-                  className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer"
-                >
-                  Abrir Saborô Ads
-                </button>
-              </div>
-            )}
-
-            <OwnerStoriesSection
-              store={currentRestaurantObj}
-              stories={storeStories}
-              onPublishStory={(input) => {
-                if (!ensureNotBlocked()) return;
-                onPublishStoreStory?.(currentRestaurantObj, input);
-              }}
-              onDeleteStory={(storyId) => {
-                if (!ensureNotBlocked()) return;
-                onDeleteStory?.(storyId);
-              }}
-              onToast={notify}
-            />
-          </div>
+          <OwnerStoriesSection
+            store={currentRestaurantObj}
+            stories={storeStories}
+            onPublishStory={(input) => {
+              if (!ensureNotBlocked()) return;
+              onPublishStoreStory?.(currentRestaurantObj, input);
+            }}
+            onDeleteStory={(storyId) => {
+              if (!ensureNotBlocked()) return;
+              onDeleteStory?.(storyId);
+            }}
+            onToast={notify}
+          />
         )}
         </div>
       </main>

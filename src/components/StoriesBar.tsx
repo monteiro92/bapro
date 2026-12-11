@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { PromoStory, Restaurant } from '../types/saboro';
 import { getStoreAvatarTheme } from '../data/saboroData';
 
@@ -33,12 +33,18 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
   viewedStoryIds,
   onOpenStory,
 }) => {
-  const now = Date.now();
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const activeStories = stories
     .filter((story) => {
       if (story.active === false) return false;
       const exp = Date.parse(story.expiresAt);
-      if (Number.isFinite(exp) && exp <= now) return false;
+      if (Number.isFinite(exp) && exp <= nowMs) return false;
       return true;
     })
     .sort((a, b) => {

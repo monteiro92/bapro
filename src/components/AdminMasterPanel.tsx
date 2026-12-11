@@ -31,6 +31,7 @@ import {
   PromoStory,
   Restaurant,
   StoreNeighborhoodFee,
+  TurbinarMasterPricing,
 } from '../types/saboro';
 import {
   AdminMasterBoostsSection,
@@ -96,6 +97,8 @@ interface AdminMasterPanelProps {
   onDeletePromoCard?: (cardId: string) => void;
   onMovePromoCardPriority?: (cardId: string, direction: 'up' | 'down', groupOfficial: boolean) => void;
   onSavePromoBoostConfig?: (config: PromoBoostConfig) => Promise<void> | void;
+  turbinarMasterPricing?: TurbinarMasterPricing;
+  onUpdateTurbinarMasterPricing?: (patch: Partial<TurbinarMasterPricing>) => void;
   storeAdsEnabled?: boolean;
   onToggleStoreAdsEnabled?: () => void;
   customerVitrineEnabled?: boolean;
@@ -171,6 +174,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onDeletePromoCard,
   onMovePromoCardPriority,
   onSavePromoBoostConfig,
+  turbinarMasterPricing,
+  onUpdateTurbinarMasterPricing,
   storeAdsEnabled = true,
   onToggleStoreAdsEnabled,
   customerVitrineEnabled = false,
@@ -1109,6 +1114,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               onDeletePromoCard={onDeletePromoCard}
               onMovePromoCardPriority={onMovePromoCardPriority}
               onSavePromoBoostConfig={onSavePromoBoostConfig}
+              turbinarMasterPricing={turbinarMasterPricing}
+              onUpdateTurbinarMasterPricing={onUpdateTurbinarMasterPricing}
               onToast={onToast}
             />
             {isVerifiedAdminUser(authUser) && (

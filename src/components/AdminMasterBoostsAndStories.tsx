@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { Check, Crown, Gift, ImagePlus, Pause, Play, Trash2, X } from 'lucide-react';
 import {
+  computePacoteCompletoPrices,
+  DEFAULT_PROMO_BOOST_CONFIG,
+  DEFAULT_TURBINAR_MASTER_PRICING,
   formatBRL,
   getStoreBoostRemainingDays,
   getStoreBoostStatus,
@@ -9,12 +12,14 @@ import {
 import {
   BoostPackageConfig,
   BoostRequest,
+  BoostRequestSpaceId,
   BoostSpaceId,
   Coupon,
   PromoBoostConfig,
   PromoCarouselCard,
   PromoStory,
   Restaurant,
+  TurbinarMasterPricing,
 } from '../types/saboro';
 import { AdminMasterPromoCardsSection } from './AdminMasterPromoCardsSection';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
@@ -52,15 +57,20 @@ interface AdminMasterBoostsSectionProps {
   onDeletePromoCard?: (cardId: string) => void;
   onMovePromoCardPriority?: (cardId: string, direction: 'up' | 'down', groupOfficial: boolean) => void;
   onSavePromoBoostConfig?: (config: PromoBoostConfig) => Promise<void> | void;
+  turbinarMasterPricing?: TurbinarMasterPricing;
+  onUpdateTurbinarMasterPricing?: (patch: Partial<TurbinarMasterPricing>) => void;
   showRequestsAndStoreControls?: boolean;
   showGlobalPromoConfig?: boolean;
   onToast?: (msg: string) => void;
 }
 
-const SPACE_SHORT_LABELS: Record<BoostSpaceId, string> = {
+const SPACE_SHORT_LABELS: Record<BoostRequestSpaceId, string> = {
   banner_topo: '🏆 Banner Topo',
   fome_20m: '⚡ FOME 20m',
   vitrine_gratis: '🛵 Vitrine Grátis',
+  story_48h: '📸 Story Ads (48h)',
+  card_142x188: '🎨 Card 142×188',
+  pacote_completo: '🚀 Pacote completo',
 };
 
 export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> = ({
@@ -82,11 +92,18 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
   onDeletePromoCard,
   onMovePromoCardPriority,
   onSavePromoBoostConfig,
+  turbinarMasterPricing = DEFAULT_TURBINAR_MASTER_PRICING,
+  onUpdateTurbinarMasterPricing,
   showRequestsAndStoreControls = true,
   showGlobalPromoConfig = true,
   onToast,
 }) => {
   const pendingRequests = requests.filter((r) => r.status === 'aguardando_aprovacao');
+  const packageSummary = computePacoteCompletoPrices(
+    promoBoostConfig?.pricePerPeriod ?? DEFAULT_PROMO_BOOST_CONFIG.pricePerPeriod,
+    packages,
+    turbinarMasterPricing.packageDiscountPct
+  );
 
   return (
     <section className="space-y-5">
@@ -153,8 +170,21 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
                   </div>
                   <p className="text-xs text-gray-600 tabular-nums">
                     {req.packageTitle} · Valor:{' '}
-                    <strong className="text-[#D92027]">{formatBRL(req.weeklyPrice)}</strong>
+                    <strong className="text-[#D92027]">
+                      {req.weeklyPrice > 0 ? formatBRL(req.weeklyPrice) : 'A definir'}
+                    </strong>
+                    {req.receiptName ? ` · Comprovante: ${req.receiptName}` : ''}
                   </p>
+                  {req.storyDraft?.title && (
+                    <p className="text-[11px] text-gray-500 truncate">
+                      Story: {req.storyDraft.title}
+                    </p>
+                  )}
+                  {(req.bannerHeadline || req.vitrineComboText) && (
+                    <p className="text-[11px] text-gray-500 truncate">
+                      {[req.bannerHeadline, req.vitrineComboText].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
@@ -164,7 +194,11 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
                     className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition"
                   >
                     <Check className="w-3.5 h-3.5" />
-                    <span>Aprovar &amp; Ativar (7d)</span>
+                    <span>
+                      {req.spaceId === 'story_48h'
+                        ? 'Aprovar & Ativar (48h)'
+                        : 'Aprovar & Ativar (7d)'}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -312,6 +346,69 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
           ))}
         </div>
 
+        {onUpdateTurbinarMasterPricing && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-1">
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-gray-600">
+                Story Ads (48h)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={0.1}
+                placeholder="14,90"
+                value={
+                  turbinarMasterPricing.story48hPrice !== null
+                    ? turbinarMasterPricing.story48hPrice
+                    : ''
+                }
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  if (!raw) {
+                    onUpdateTurbinarMasterPricing({ story48hPrice: null });
+                    return;
+                  }
+                  const num = Number(raw);
+                  onUpdateTurbinarMasterPricing({
+                    story48hPrice: Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : null,
+                  });
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-extrabold tabular-nums focus:outline-none focus:border-[#D92027]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-gray-600">
+                Desconto Pacote Completo (%)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={99}
+                step={1}
+                value={turbinarMasterPricing.packageDiscountPct}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.min(99, Number(e.target.value) || 25));
+                  onUpdateTurbinarMasterPricing({ packageDiscountPct: val });
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm font-extrabold tabular-nums focus:outline-none focus:border-[#D92027]"
+              />
+            </div>
+
+            <div className="rounded-xl bg-[#FFFDF9] border border-[#EADFCF] px-3.5 py-2.5">
+              <p className="text-[11px] text-[#6E5C52] tabular-nums">
+                Pacote completo ({packageSummary.discountPct}% OFF):
+              </p>
+              <p className="text-sm font-black text-[#D71920] tabular-nums">
+                {formatBRL(packageSummary.packagePrice)}{' '}
+                <span className="text-[11px] font-semibold text-[#6E5C52] line-through">
+                  {formatBRL(packageSummary.singleSum)}
+                </span>
+              </p>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <div>
             <label className="block text-xs font-bold text-gray-600 mb-1">
@@ -421,7 +518,7 @@ export const AdminMasterStoriesSection: React.FC<AdminMasterStoriesSectionProps>
             Publicar Story Oficial Saborô.
           </h2>
           <p className="text-xs text-gray-500">
-            Stories oficiais ficam fixados em primeiro lugar na barra de Stories do App Cliente por 24h.
+            Stories oficiais ficam fixados em primeiro lugar na barra de Stories do App Cliente por 48h.
           </p>
         </div>
 

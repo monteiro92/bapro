@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   Bike,
   Check,
   CheckCircle2,
-  DollarSign,
+  Clock,
+  Copy,
   History,
+  KeyRound,
+  LogOut,
   MapPin,
   MessageCircle,
   Navigation,
+  Pencil,
   Phone,
   Power,
   ShieldCheck,
@@ -15,9 +20,20 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { signInWithGoogle } from '../firebase';
 
 type MotoboyTabKey = 'entregas' | 'ganhos' | 'historico' | 'perfil';
 type ActiveStepIndex = 0 | 1 | 2 | 3;
+type PaymentStatus = 'aguardando_pix' | 'recebido';
+
+interface CourierProfile {
+  name: string;
+  photoUrl: string;
+  plate: string;
+  phone: string;
+  pixKey: string;
+  city: string;
+}
 
 interface AvailableDelivery {
   id: string;
@@ -36,28 +52,24 @@ interface AvailableDelivery {
   bonus: number;
 }
 
-interface FinishedDelivery {
+interface RestaurantPaymentItem {
   id: string;
-  dateLabel: string;
   restaurantName: string;
+  orderNumber: string;
   value: number;
+  status: PaymentStatus;
+  dateLabel: string;
+  baseEarnings: number;
   bonus: number;
+  isToday: boolean;
 }
 
-interface DailyBarPoint {
-  id: string;
-  dayLabel: string;
-  amount: number;
-  isToday?: boolean;
-}
-
-const COURIER_PROFILE = {
+const DEFAULT_COURIER_PROFILE: CourierProfile = {
   name: 'Rafael Silva',
   photoUrl: '/src/assets/images/motoboy_avatar_1796909681238.jpg',
   plate: 'QWE-4B89',
   phone: '(94) 99142-3810',
-  pixKey: 'rafael.motoboy@pix.com.br',
-  vehicle: 'Honda CG 160 Fan Vermelha',
+  pixKey: '94991423810',
   city: 'Redenção - PA',
 };
 
@@ -110,70 +122,53 @@ const INITIAL_AVAILABLE_DELIVERIES: AvailableDelivery[] = [
     isFome20: true,
     bonus: 2.0,
   },
-  {
-    id: 'del-4',
-    orderNumber: '#SB-1051',
-    restaurantName: 'Espetinho Central',
-    restaurantAddress: 'Rua Santa Tereza, 330 - Centro',
-    restaurantPhone: '(94) 99133-4820',
-    pickupNeighborhood: 'Centro',
-    deliveryNeighborhood: 'Vila Paulista',
-    customerName: 'Thiago Almeida',
-    customerAddress: 'Rua São Paulo, 720 - Vila Paulista',
-    customerPhone: '(94) 99291-1144',
-    distanceKm: 2.9,
-    baseEarnings: 7.0,
-    isFome20: false,
-    bonus: 0,
-  },
 ];
 
-const INITIAL_HISTORY: FinishedDelivery[] = [
+const INITIAL_PAYMENTS: RestaurantPaymentItem[] = [
   {
-    id: 'hist-1',
-    dateLabel: 'Hoje, 12:48',
+    id: 'pay-1',
     restaurantName: 'Brasil Burger',
-    value: 6.0,
+    orderNumber: '#SB-1045',
+    value: 8.0,
+    baseEarnings: 6.0,
     bonus: 2.0,
+    status: 'aguardando_pix',
+    dateLabel: 'Hoje, 12:48',
+    isToday: true,
   },
   {
-    id: 'hist-2',
-    dateLabel: 'Hoje, 11:55',
+    id: 'pay-2',
     restaurantName: 'Restaurante Bom Sabor',
+    orderNumber: '#SB-1042',
     value: 7.5,
+    baseEarnings: 7.5,
     bonus: 0,
+    status: 'recebido',
+    dateLabel: 'Hoje, 11:55',
+    isToday: true,
   },
   {
-    id: 'hist-3',
-    dateLabel: 'Hoje, 11:12',
+    id: 'pay-3',
     restaurantName: 'Açaí do Vale',
-    value: 6.0,
+    orderNumber: '#SB-1039',
+    value: 8.0,
+    baseEarnings: 6.0,
     bonus: 2.0,
+    status: 'recebido',
+    dateLabel: 'Hoje, 11:12',
+    isToday: true,
   },
   {
-    id: 'hist-4',
-    dateLabel: 'Ontem, 20:35',
+    id: 'pay-4',
     restaurantName: 'Pizzaria Bella Massa',
-    value: 8.5,
+    orderNumber: '#SB-1028',
+    value: 10.5,
+    baseEarnings: 8.5,
     bonus: 2.0,
+    status: 'recebido',
+    dateLabel: 'Ontem, 20:35',
+    isToday: false,
   },
-  {
-    id: 'hist-5',
-    dateLabel: 'Ontem, 19:40',
-    restaurantName: 'Espetinho Central',
-    value: 7.0,
-    bonus: 0,
-  },
-];
-
-const INITIAL_WEEK_BARS: DailyBarPoint[] = [
-  { id: 'd1', dayLabel: 'Seg', amount: 32.0 },
-  { id: 'd2', dayLabel: 'Ter', amount: 44.5 },
-  { id: 'd3', dayLabel: 'Qua', amount: 28.0 },
-  { id: 'd4', dayLabel: 'Qui', amount: 38.0 },
-  { id: 'd5', dayLabel: 'Sex', amount: 42.0 },
-  { id: 'd6', dayLabel: 'Sáb', amount: 40.0 },
-  { id: 'd7', dayLabel: 'Hoje', amount: 24.0, isToday: true },
 ];
 
 const STEP_LABELS = [
@@ -203,14 +198,6 @@ function formatKm(km: number): string {
   return `${km.toFixed(1).replace('.', ',')} km`;
 }
 
-function parsePositiveAmount(raw: string): number | null {
-  const clean = raw.trim().replace(/\s+/g, '').replace(',', '.');
-  if (!clean || !/^\d+(\.\d+)?$/.test(clean)) return null;
-  const parsed = Number(clean);
-  if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return Math.round(parsed * 100) / 100;
-}
-
 interface SaboroMotoboyAppProps {
   onExitToApp?: () => void;
 }
@@ -218,9 +205,14 @@ interface SaboroMotoboyAppProps {
 export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   onExitToApp,
 }) => {
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string>('');
+
+  // Authenticated courier state
+  const [profile, setProfile] = useState<CourierProfile>(DEFAULT_COURIER_PROFILE);
   const [activeTab, setActiveTab] = useState<MotoboyTabKey>('entregas');
   const [isOnline, setIsOnline] = useState<boolean>(true);
-  const [signedOut, setSignedOut] = useState<boolean>(false);
 
   const [availableDeliveries, setAvailableDeliveries] = useState<AvailableDelivery[]>(
     INITIAL_AVAILABLE_DELIVERIES
@@ -228,17 +220,13 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   const [activeDelivery, setActiveDelivery] = useState<AvailableDelivery | null>(null);
   const [activeStep, setActiveStep] = useState<ActiveStepIndex>(0);
 
-  const [historyList, setHistoryList] = useState<FinishedDelivery[]>(INITIAL_HISTORY);
-  const [todayEarnings, setTodayEarnings] = useState<number>(24.0);
-  const [weekEarnings, setWeekEarnings] = useState<number>(248.5);
-  const [availableBalance, setAvailableBalance] = useState<number>(164.5);
-  const [weekBars, setWeekBars] = useState<DailyBarPoint[]>(INITIAL_WEEK_BARS);
+  const [paymentsList, setPaymentsList] =
+    useState<RestaurantPaymentItem[]>(INITIAL_PAYMENTS);
 
-  // PIX withdrawal inline state
-  const [isWithdrawOpen, setIsWithdrawOpen] = useState<boolean>(false);
-  const [withdrawPixKey, setWithdrawPixKey] = useState<string>(COURIER_PROFILE.pixKey);
-  const [withdrawAmountInput, setWithdrawAmountInput] = useState<string>('');
-  const [withdrawError, setWithdrawError] = useState<string>('');
+  // PIX key edit inline
+  const [isEditingPixKey, setIsEditingPixKey] = useState<boolean>(false);
+  const [pixKeyInput, setPixKeyInput] = useState<string>(DEFAULT_COURIER_PROFILE.pixKey);
+  const [pixKeyError, setPixKeyError] = useState<string>('');
 
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
@@ -272,10 +260,48 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
     return () => window.clearTimeout(timer);
   }, [feedbackMessage]);
 
-  const maxWeekBar = useMemo(
-    () => Math.max(10, ...weekBars.map((b) => b.amount)),
-    [weekBars]
-  );
+  const pendingPixTotal = useMemo(() => {
+    return paymentsList
+      .filter((item) => item.status === 'aguardando_pix')
+      .reduce((sum, item) => sum + item.value, 0);
+  }, [paymentsList]);
+
+  const receivedTodayTotal = useMemo(() => {
+    return paymentsList
+      .filter((item) => item.status === 'recebido' && item.isToday)
+      .reduce((sum, item) => sum + item.value, 0);
+  }, [paymentsList]);
+
+  const handleGoogleSignIn = async () => {
+    if (isSigningIn) return;
+    setAuthError('');
+    setIsSigningIn(true);
+    try {
+      const user = await signInWithGoogle();
+      setProfile((prev) => ({
+        ...prev,
+        name: user.displayName?.trim() || prev.name,
+        photoUrl: user.photoURL || prev.photoUrl,
+      }));
+      setIsAuthenticated(true);
+      setActiveTab('entregas');
+    } catch (error: unknown) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code || '')
+          : '';
+      if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        setAuthError('Login com Google cancelado. Tente novamente.');
+      } else {
+        setAuthError('Não foi possível entrar com o Google. Tente novamente.');
+      }
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
 
   const handleToggleOnline = () => {
     if (activeDelivery && isOnline) {
@@ -311,114 +337,77 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
       return;
     }
 
-    // Step 4 ("Entreguei") completed: credit earnings and log into Histórico
     const totalEarned =
       Math.round((activeDelivery.baseEarnings + activeDelivery.bonus) * 100) / 100;
-
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
 
-    const completedEntry: FinishedDelivery = {
-      id: `hist-done-${Date.now()}`,
-      dateLabel: `Hoje, ${hh}:${mm}`,
+    const newPaymentEntry: RestaurantPaymentItem = {
+      id: `pay-done-${Date.now()}`,
       restaurantName: activeDelivery.restaurantName,
-      value: activeDelivery.baseEarnings,
+      orderNumber: activeDelivery.orderNumber,
+      value: totalEarned,
+      baseEarnings: activeDelivery.baseEarnings,
       bonus: activeDelivery.bonus,
+      status: 'aguardando_pix',
+      dateLabel: `Hoje, ${hh}:${mm}`,
+      isToday: true,
     };
 
-    setHistoryList((prev) => [completedEntry, ...prev]);
-    setTodayEarnings((prev) => Math.round((prev + totalEarned) * 100) / 100);
-    setWeekEarnings((prev) => Math.round((prev + totalEarned) * 100) / 100);
-    setAvailableBalance((prev) => Math.round((prev + totalEarned) * 100) / 100);
-    setWeekBars((prev) =>
-      prev.map((bar) =>
-        bar.isToday
-          ? { ...bar, amount: Math.round((bar.amount + totalEarned) * 100) / 100 }
-          : bar
-      )
-    );
-
+    setPaymentsList((prev) => [newPaymentEntry, ...prev]);
     setFeedbackMessage(
-      `Entrega finalizada! +${formatBRL(totalEarned)} adicionado ao seu saldo.`
+      `Entrega concluída! ${formatBRL(totalEarned)} adicionado em Aguardando PIX.`
     );
     setActiveDelivery(null);
     setActiveStep(0);
+    setActiveTab('ganhos');
   };
 
-  const handleWithdrawSubmit = (e: React.FormEvent) => {
+  const handleSavePixKey = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmedKey = withdrawPixKey.trim();
-    if (!trimmedKey) {
-      setWithdrawError('Informe a chave PIX para receber o saque.');
+    const trimmed = pixKeyInput.trim();
+    if (!trimmed) {
+      setPixKeyError('Informe uma chave PIX válida.');
       return;
     }
-    const parsedAmount = parsePositiveAmount(withdrawAmountInput);
-    if (parsedAmount === null) {
-      setWithdrawError('Informe um valor válido acima de R$ 0,00.');
-      return;
-    }
-    if (parsedAmount > availableBalance) {
-      setWithdrawError(
-        `Valor acima do saldo disponível (${formatBRL(availableBalance)}).`
-      );
-      return;
-    }
+    setProfile((prev) => ({ ...prev, pixKey: trimmed }));
+    setIsEditingPixKey(false);
+    setPixKeyError('');
+    setFeedbackMessage('Chave PIX atualizada com sucesso.');
+  };
 
-    setAvailableBalance((prev) => Math.round((prev - parsedAmount) * 100) / 100);
-    setIsWithdrawOpen(false);
-    setWithdrawAmountInput('');
-    setWithdrawError('');
-    setFeedbackMessage(`Saque PIX de ${formatBRL(parsedAmount)} enviado para ${trimmedKey}.`);
+  const handleCopyPixKey = async () => {
+    try {
+      await navigator.clipboard.writeText(profile.pixKey);
+      setFeedbackMessage('Chave PIX copiada.');
+    } catch {
+      setFeedbackMessage(`Chave PIX: ${profile.pixKey}`);
+    }
+  };
+
+  const handleMarkPaymentReceived = (paymentId: string) => {
+    setPaymentsList((prev) =>
+      prev.map((item) =>
+        item.id === paymentId ? { ...item, status: 'recebido' } : item
+      )
+    );
+    setFeedbackMessage('Recebimento PIX confirmado.');
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setAuthError('');
   };
 
   return (
     <div className="min-h-dvh w-full bg-[#FDF6EC] text-[#1F1A17] font-['Inter',sans-serif] flex justify-center">
       <div className="w-full max-w-[430px] min-h-dvh flex flex-col relative">
-        {/* Barra Superior */}
-        <header className="sticky top-0 z-30 bg-[#FDF6EC]/95 backdrop-blur-md border-b border-[#E9DCC8] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))]">
-          <div className="px-4 h-[68px] flex items-center justify-between gap-2.5">
-            {/* Marca Saborô */}
-            <button
-              type="button"
-              onClick={onExitToApp}
-              disabled={!onExitToApp}
-              aria-label={onExitToApp ? 'Voltar ao Saborô inicial' : 'Saborô Motoboy'}
-              className={`text-xl font-extrabold tracking-tight text-[#C62F2B] whitespace-nowrap shrink-0 min-h-[44px] flex items-center ${
-                onExitToApp ? 'cursor-pointer hover:opacity-85' : 'cursor-default'
-              }`}
-            >
-              Saborô<span className="text-[#D97706]">.</span>
-            </button>
-
-            {/* Interruptor Grande Online / Offline */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isOnline}
-              onClick={handleToggleOnline}
-              className={`min-h-[46px] px-4 py-2 rounded-full font-bold text-xs inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
-                isOnline
-                  ? 'bg-[#15803D] text-white'
-                  : 'bg-white border border-[#E9DCC8] text-[#1F1A17]'
-              }`}
-            >
-              <Power className="w-4 h-4 shrink-0" strokeWidth={2.4} />
-              <span>{isOnline ? 'Online' : 'Offline'}</span>
-            </button>
-
-            {/* Nome do Entregador */}
-            <span className="text-xs font-semibold text-[#1F1A17] truncate max-w-[115px] text-right">
-              {COURIER_PROFILE.name}
-            </span>
-          </div>
-        </header>
-
         {/* Feedback Inline Discreto */}
         {feedbackMessage && (
           <div
             role="status"
-            className="fixed top-[calc(env(safe-area-inset-top,0px)+76px)] left-1/2 -translate-x-1/2 z-50 w-[calc(100%-32px)] max-w-[398px] bg-[#1F1A17] text-[#FDF6EC] pl-4 pr-1.5 py-1 rounded-full shadow-lg flex items-center justify-between gap-2 text-xs font-medium"
+            className="fixed top-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+12px)] left-1/2 -translate-x-1/2 z-50 w-[calc(100%-32px)] max-w-[398px] bg-[#1F1A17] text-[#FDF6EC] pl-4 pr-1.5 py-1 rounded-full shadow-lg flex items-center justify-between gap-2 text-xs font-medium"
           >
             <span className="truncate">{feedbackMessage}</span>
             <button
@@ -432,34 +421,95 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
           </div>
         )}
 
-        {signedOut ? (
-          <main className="flex-1 px-4 py-8 flex flex-col justify-center">
-            <section className="bg-white rounded-[24px] border border-[#E9DCC8] p-6 text-center space-y-5">
-              <div className="space-y-1.5">
-                <p className="text-xs font-semibold text-[#6B5F57]">
-                  Saborô Motoboy
+        {!isAuthenticated ? (
+          /* ======================== TELA DE LOGIN / CADASTRO ======================== */
+          <main className="flex-1 px-4 py-8 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+24px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)] flex flex-col justify-center">
+            {onExitToApp && (
+              <div className="mb-4">
+                <button
+                  type="button"
+                  onClick={onExitToApp}
+                  className="min-h-[44px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={2} />
+                  <span>Voltar ao Saborô</span>
+                </button>
+              </div>
+            )}
+
+            <section className="bg-white rounded-[24px] border border-[#E9DCC8] p-6 space-y-6">
+              <div className="space-y-1.5 text-center">
+                <p className="text-2xl font-extrabold tracking-tight text-[#C62F2B]">
+                  Saborô<span className="text-[#D97706]">.</span>
                 </p>
-                <h1 className="text-xl font-bold text-[#1F1A17]">
-                  Sessão encerrada
+                <h1 className="text-xl font-bold text-[#1F1A17] tracking-tight">
+                  Entrar como motoboy
                 </h1>
-                <p className="text-sm text-[#6B5F57] leading-relaxed">
-                  Você saiu do aplicativo de entregas. Entre novamente quando for iniciar o expediente.
+                <p className="text-sm text-[#5A5048]">
+                  Receba entregas e acompanhe seus ganhos.
                 </p>
               </div>
+
+              {authError && (
+                <p role="alert" className="text-xs font-semibold text-[#C62F2B] text-center">
+                  {authError}
+                </p>
+              )}
+
               <button
                 type="button"
-                onClick={() => {
-                  setSignedOut(false);
-                  setActiveTab('entregas');
-                }}
-                className="w-full min-h-[52px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-white text-sm font-bold transition cursor-pointer"
+                disabled={isSigningIn}
+                onClick={() => void handleGoogleSignIn()}
+                className="w-full min-h-[56px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] disabled:opacity-60 text-base font-bold text-white inline-flex items-center justify-center gap-2.5 transition cursor-pointer"
               >
-                Entrar novamente
+                <svg
+                  className="w-5 h-5 shrink-0"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  fill="currentColor"
+                >
+                  <path d="M21.8 12.23c0-.68-.06-1.36-.18-2.02H12v3.83h5.5a4.7 4.7 0 0 1-2.04 3.09v2.57h3.3c1.93-1.78 3.04-4.4 3.04-7.47Z" />
+                  <path d="M12 22c2.76 0 5.08-.91 6.77-2.47l-3.3-2.57c-.92.62-2.09.98-3.47.98-2.67 0-4.93-1.8-5.74-4.22H2.85v2.65A10 10 0 0 0 12 22Z" />
+                  <path d="M6.26 13.72a5.98 5.98 0 0 1 0-3.44V7.63H2.85a10 10 0 0 0 0 8.74l3.41-2.65Z" />
+                  <path d="M12 6.06c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.07 3 14.76 2 12 2A10 10 0 0 0 2.85 7.63l3.41 2.65C7.07 7.86 9.33 6.06 12 6.06Z" />
+                </svg>
+                <span>{isSigningIn ? 'Entrando...' : 'Entrar com Google'}</span>
               </button>
             </section>
           </main>
         ) : (
+          /* ======================== ÁREA LOGADA DO MOTOBOY ======================== */
           <>
+            {/* Barra Superior */}
+            <header className="sticky top-0 z-30 bg-[#FDF6EC]/95 backdrop-blur-md border-b border-[#E9DCC8] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))]">
+              <div className="px-4 h-[68px] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold tracking-tight text-[#C62F2B] leading-tight truncate">
+                    Saborô Motoboy
+                  </p>
+                  <p className="text-xs font-semibold text-[#5A5048] truncate">
+                    {profile.name}
+                  </p>
+                </div>
+
+                {/* Interruptor Grande Online / Offline */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isOnline}
+                  onClick={handleToggleOnline}
+                  className={`min-h-[48px] px-5 py-2.5 rounded-full font-bold text-xs inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                    isOnline
+                      ? 'bg-[#1E7A3E] text-white'
+                      : 'bg-white border border-[#E9DCC8] text-[#1F1A17]'
+                  }`}
+                >
+                  <Power className="w-4 h-4 shrink-0" strokeWidth={2.4} />
+                  <span>{isOnline ? 'Online' : 'Offline'}</span>
+                </button>
+              </div>
+            </header>
+
             {/* Área Principal */}
             <main className="flex-1 px-4 pt-5 pb-[calc(94px+env(safe-area-inset-bottom,0px))] space-y-4">
               {/* ABA 1: ENTREGAS */}
@@ -474,8 +524,8 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                         <h1 className="text-lg font-bold text-[#1F1A17]">
                           Fique online para receber entregas
                         </h1>
-                        <p className="text-xs text-[#6B5F57] leading-relaxed">
-                          Ative o modo Online no topo ou abaixo para visualizar as corridas disponíveis na cidade.
+                        <p className="text-xs text-[#5A5048] leading-relaxed">
+                          Somente pedidos com PIX já confirmado pelo restaurante aparecem para você.
                         </p>
                       </div>
                       <button
@@ -484,16 +534,16 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                           setIsOnline(true);
                           setFeedbackMessage('Você está online para novas entregas.');
                         }}
-                        className="w-full min-h-[54px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-sm font-bold text-white inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                        className="w-full min-h-[56px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-base font-bold text-white inline-flex items-center justify-center gap-2 transition cursor-pointer"
                       >
-                        <Power className="w-4 h-4 shrink-0" strokeWidth={2.4} />
+                        <Power className="w-5 h-5 shrink-0" strokeWidth={2.3} />
                         <span>Ficar online agora</span>
                       </button>
                     </div>
                   ) : activeDelivery ? (
-                    /* TELA DE ENTREGA ATIVA (4 ETAPAS) */
+                    /* ENTREGA ATIVA (4 ETAPAS) */
                     <div className="space-y-4">
-                      {/* Cabeçalho da Corrida Ativa */}
+                      {/* Progresso e Pedido */}
                       <article className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-4">
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -504,45 +554,78 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                               {STEP_LABELS[activeStep]}
                             </h1>
                           </div>
-                          <div className="text-right shrink-0">
-                            <p className="text-base font-bold text-[#1F1A17] tabular-nums">
-                              {formatBRL(activeDelivery.baseEarnings + activeDelivery.bonus)}
-                            </p>
-                            {activeDelivery.isFome20 && (
-                              <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-[#C62F2B] text-white text-[10px] font-bold">
-                                FOME 20 min
-                              </span>
-                            )}
-                          </div>
+                          {activeDelivery.isFome20 && (
+                            <span className="px-3 py-1 rounded-full bg-[#C62F2B] text-white text-[11px] font-bold whitespace-nowrap shrink-0">
+                              FOME 20 min
+                            </span>
+                          )}
                         </div>
 
-                        {/* Barra Visual de 4 Etapas */}
-                        <div className="grid grid-cols-4 gap-1.5 pt-1" aria-label="Progresso da entrega">
+                        {/* Barra de Progresso 4 Etapas */}
+                        <div
+                          className="grid grid-cols-4 gap-1.5"
+                          aria-label="Progresso da entrega"
+                        >
                           {[0, 1, 2, 3].map((stepIdx) => (
                             <div
                               key={stepIdx}
-                              className={`h-2 rounded-full transition-colors ${
+                              className={`h-2.5 rounded-full transition-colors ${
                                 stepIdx <= activeStep ? 'bg-[#C62F2B]' : 'bg-[#E9DCC8]'
                               }`}
                             />
                           ))}
                         </div>
-                        <p className="text-xs font-medium text-[#6B5F57] tabular-nums">
-                          Etapa {activeStep + 1} de 4 · Distância {formatKm(activeDelivery.distanceKm)}
+
+                        <p className="text-xs font-medium text-[#5A5048] tabular-nums">
+                          Etapa {activeStep + 1} de 4 · {formatKm(activeDelivery.distanceKm)}
                         </p>
                       </article>
 
-                      {/* Card do Restaurante (Coleta) */}
+                      {/* Card de Ganhos da Corrida & Modelo PIX */}
+                      <article className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-2.5">
+                        <p className="text-sm font-bold text-[#1F1A17] tabular-nums leading-snug">
+                          {activeDelivery.bonus > 0
+                            ? `Você recebe ${formatBRL(
+                                activeDelivery.baseEarnings + activeDelivery.bonus
+                              )} = ${formatBRL(activeDelivery.baseEarnings)} da entrega + ${formatBRL(
+                                activeDelivery.bonus
+                              )} do bônus FOME 20 min`
+                            : `Você recebe ${formatBRL(activeDelivery.baseEarnings)} da entrega`}
+                        </p>
+
+                        <p className="text-xs font-semibold text-[#1E7A3E] flex items-start gap-1.5">
+                          <CheckCircle2
+                            className="w-4 h-4 text-[#1E7A3E] shrink-0 mt-0.5"
+                            strokeWidth={2}
+                          />
+                          <span>
+                            PIX do cliente já confirmado pelo restaurante · não cobrar do cliente
+                          </span>
+                        </p>
+
+                        <p className="text-xs font-medium text-[#5A5048] flex items-start gap-1.5">
+                          <Wallet
+                            className="w-4 h-4 text-[#5A5048] shrink-0 mt-0.5"
+                            strokeWidth={2}
+                          />
+                          <span>O restaurante paga você por PIX manual após a entrega</span>
+                        </p>
+                      </article>
+
+                      {/* Card do Restaurante (Retirada) */}
                       <article className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-3.5">
                         <div className="space-y-1">
-                          <span className="text-[11px] font-semibold text-[#6B5F57]">
+                          <span className="text-[11px] font-semibold text-[#5A5048]">
                             Retirada no restaurante
                           </span>
                           <h2 className="text-base font-bold text-[#1F1A17]">
                             {activeDelivery.restaurantName}
                           </h2>
-                          <p className="text-xs text-[#6B5F57] flex items-start gap-1.5">
-                            <MapPin className="w-3.5 h-3.5 text-[#C62F2B] shrink-0 mt-0.5" strokeWidth={2} />
+                          <p className="text-xs text-[#5A5048] flex items-start gap-1.5">
+                            <MapPin
+                              className="w-3.5 h-3.5 text-[#C62F2B] shrink-0 mt-0.5"
+                              strokeWidth={2}
+                            />
                             <span>{activeDelivery.restaurantAddress}</span>
                           </p>
                         </div>
@@ -567,9 +650,12 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                                 `WhatsApp de ${activeDelivery.restaurantName}: ${activeDelivery.restaurantPhone}`
                               )
                             }
-                            className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#15803D]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                            className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#1E7A3E]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
                           >
-                            <MessageCircle className="w-4 h-4 text-[#15803D] shrink-0" strokeWidth={2.2} />
+                            <MessageCircle
+                              className="w-4 h-4 text-[#1E7A3E] shrink-0"
+                              strokeWidth={2.2}
+                            />
                             <span>WhatsApp</span>
                           </button>
                         </div>
@@ -578,14 +664,17 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                       {/* Card do Cliente (Entrega) */}
                       <article className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-3.5">
                         <div className="space-y-1">
-                          <span className="text-[11px] font-semibold text-[#6B5F57]">
-                            Entrega para o cliente
+                          <span className="text-[11px] font-semibold text-[#5A5048]">
+                            Entregar para
                           </span>
                           <h2 className="text-base font-bold text-[#1F1A17]">
                             {activeDelivery.customerName}
                           </h2>
-                          <p className="text-xs text-[#6B5F57] flex items-start gap-1.5">
-                            <Navigation className="w-3.5 h-3.5 text-[#C62F2B] shrink-0 mt-0.5" strokeWidth={2} />
+                          <p className="text-xs text-[#5A5048] flex items-start gap-1.5">
+                            <Navigation
+                              className="w-3.5 h-3.5 text-[#C62F2B] shrink-0 mt-0.5"
+                              strokeWidth={2}
+                            />
                             <span>{activeDelivery.customerAddress}</span>
                           </p>
                         </div>
@@ -610,19 +699,22 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                                 `WhatsApp de ${activeDelivery.customerName}: ${activeDelivery.customerPhone}`
                               )
                             }
-                            className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#15803D]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                            className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#1E7A3E]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
                           >
-                            <MessageCircle className="w-4 h-4 text-[#15803D] shrink-0" strokeWidth={2.2} />
+                            <MessageCircle
+                              className="w-4 h-4 text-[#1E7A3E] shrink-0"
+                              strokeWidth={2.2}
+                            />
                             <span>WhatsApp</span>
                           </button>
                         </div>
                       </article>
 
-                      {/* Botão Único Grande de Ação na Moto */}
+                      {/* Único Botão Grande Vermelho da Etapa */}
                       <button
                         type="button"
                         onClick={handleAdvanceActiveStep}
-                        className="w-full min-h-[58px] px-6 py-4 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-base font-bold text-white shadow-md inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                        className="w-full min-h-[56px] px-6 py-4 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-base font-bold text-white shadow-md inline-flex items-center justify-center gap-2 transition cursor-pointer"
                       >
                         <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2.3} />
                         <span>{STEP_BUTTON_LABELS[activeStep]}</span>
@@ -635,7 +727,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                         <h1 className="text-lg font-bold text-[#1F1A17]">
                           Entregas disponíveis
                         </h1>
-                        <span className="text-xs font-medium text-[#6B5F57] tabular-nums">
+                        <span className="text-xs font-medium text-[#5A5048] tabular-nums">
                           {availableDeliveries.length} corrida(s)
                         </span>
                       </div>
@@ -644,18 +736,18 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                         <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-7 text-center space-y-4">
                           <div className="space-y-1">
                             <p className="text-base font-bold text-[#1F1A17]">
-                              Sem corridas na fila agora
+                              Sem corridas disponíveis agora
                             </p>
-                            <p className="text-xs text-[#6B5F57]">
-                              Aguarde novos pedidos da cidade ou recarregue as ofertas de teste.
+                            <p className="text-xs text-[#5A5048]">
+                              Novos pedidos aparecem assim que o restaurante confirma o PIX.
                             </p>
                           </div>
                           <button
                             type="button"
                             onClick={() => setAvailableDeliveries(INITIAL_AVAILABLE_DELIVERIES)}
-                            className="min-h-[48px] px-6 py-2.5 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-xs font-bold text-white transition cursor-pointer"
+                            className="min-h-[56px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-sm font-bold text-white transition cursor-pointer"
                           >
-                            Buscar novas corridas
+                            Atualizar corridas
                           </button>
                         </div>
                       ) : (
@@ -664,7 +756,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                           return (
                             <article
                               key={delivery.id}
-                              className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-4"
+                              className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-3.5"
                             >
                               <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0 space-y-1">
@@ -681,7 +773,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                                   <h2 className="text-base font-bold text-[#1F1A17] truncate">
                                     {delivery.restaurantName}
                                   </h2>
-                                  <p className="text-xs text-[#6B5F57] tabular-nums">
+                                  <p className="text-xs text-[#5A5048] tabular-nums">
                                     {formatKm(delivery.distanceKm)} · Pedido {delivery.orderNumber}
                                   </p>
                                 </div>
@@ -691,40 +783,45 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                                     {formatBRL(totalPay)}
                                   </p>
                                   {delivery.bonus > 0 && (
-                                    <p className="text-[11px] font-medium text-[#6B5F57] tabular-nums">
-                                      Base {formatBRL(delivery.baseEarnings)}
+                                    <p className="text-[11px] font-medium text-[#5A5048] tabular-nums">
+                                      {formatBRL(delivery.baseEarnings)} + {formatBRL(delivery.bonus)}
                                     </p>
                                   )}
                                 </div>
                               </div>
 
+                              <p className="text-xs font-semibold text-[#1E7A3E] flex items-center gap-1.5">
+                                <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={2.1} />
+                                <span>PIX confirmado pelo restaurante</span>
+                              </p>
+
                               <div className="rounded-[18px] bg-[#FDF6EC] border border-[#E9DCC8] p-3.5 space-y-2 text-xs">
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-[#6B5F57]">Retirada</span>
+                                  <span className="text-[#5A5048]">Retirada</span>
                                   <span className="font-bold text-[#1F1A17]">
                                     {delivery.pickupNeighborhood}
                                   </span>
                                 </div>
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-[#6B5F57]">Entrega</span>
+                                  <span className="text-[#5A5048]">Entrega</span>
                                   <span className="font-bold text-[#1F1A17]">
                                     {delivery.deliveryNeighborhood}
                                   </span>
                                 </div>
                               </div>
 
-                              <div className="grid grid-cols-2 gap-3">
+                              <div className="grid grid-cols-2 gap-3 pt-0.5">
                                 <button
                                   type="button"
                                   onClick={() => handleRejectDelivery(delivery)}
-                                  className="min-h-[50px] px-4 py-3 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/40 active:scale-[0.98] text-sm font-bold text-[#1F1A17] transition cursor-pointer"
+                                  className="min-h-[56px] px-4 py-3 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/40 active:scale-[0.98] text-sm font-bold text-[#1F1A17] transition cursor-pointer"
                                 >
                                   Recusar
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleAcceptDelivery(delivery)}
-                                  className="min-h-[50px] px-4 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-sm font-bold text-white transition cursor-pointer"
+                                  className="min-h-[56px] px-4 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-sm font-bold text-white transition cursor-pointer"
                                 >
                                   Aceitar
                                 </button>
@@ -742,203 +839,166 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
               {activeTab === 'ganhos' && (
                 <section aria-label="Ganhos do entregador" className="space-y-4">
                   <h1 className="text-lg font-bold text-[#1F1A17]">
-                    Meus ganhos
+                    Ganhos e PIX
                   </h1>
 
-                  {/* 3 Cards de Ganhos */}
+                  {/* 2 Cards: A receber e Recebido hoje */}
                   <div className="grid grid-cols-2 gap-3">
                     <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-4 space-y-1">
-                      <p className="text-xs font-medium text-[#6B5F57]">Hoje</p>
-                      <p className="text-xl font-bold text-[#1F1A17] tabular-nums">
-                        {formatBRL(todayEarnings)}
+                      <p className="text-xs font-medium text-[#5A5048]">A receber</p>
+                      <p className="text-2xl font-extrabold text-[#C62F2B] tabular-nums">
+                        {formatBRL(pendingPixTotal)}
                       </p>
                     </div>
 
                     <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-4 space-y-1">
-                      <p className="text-xs font-medium text-[#6B5F57]">Semana</p>
-                      <p className="text-xl font-bold text-[#1F1A17] tabular-nums">
-                        {formatBRL(weekEarnings)}
+                      <p className="text-xs font-medium text-[#5A5048]">Recebido hoje</p>
+                      <p className="text-2xl font-extrabold text-[#1E7A3E] tabular-nums">
+                        {formatBRL(receivedTodayTotal)}
                       </p>
                     </div>
                   </div>
 
-                  <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 flex items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <p className="text-xs font-medium text-[#6B5F57]">
-                        Saldo disponível
-                      </p>
-                      <p className="text-3xl font-extrabold text-[#1F1A17] tabular-nums tracking-tight">
-                        {formatBRL(availableBalance)}
-                      </p>
-                    </div>
-                    <div className="w-12 h-12 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] flex items-center justify-center text-[#C62F2B] shrink-0">
-                      <Wallet className="w-6 h-6" strokeWidth={2} />
-                    </div>
-                  </div>
+                  {/* Card Chave PIX do Motoboy */}
+                  <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-xs font-semibold text-[#5A5048] flex items-center gap-1.5">
+                          <KeyRound className="w-3.5 h-3.5 text-[#C62F2B]" strokeWidth={2} />
+                          <span>Sua chave PIX</span>
+                        </p>
+                        <p className="text-xs text-[#5A5048]">
+                          Os restaurantes pagam para esta chave após a entrega.
+                        </p>
+                      </div>
 
-                  {/* Gráfico de Barras dos Últimos 7 Dias */}
-                  <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-bold text-[#1F1A17]">
-                        Últimos 7 dias
-                      </h2>
-                      <span className="text-xs font-medium text-[#6B5F57] tabular-nums">
-                        Total {formatBRL(weekEarnings)}
-                      </span>
+                      {!isEditingPixKey && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPixKeyInput(profile.pixKey);
+                            setPixKeyError('');
+                            setIsEditingPixKey(true);
+                          }}
+                          className="min-h-[44px] px-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" strokeWidth={2} />
+                          <span>Editar</span>
+                        </button>
+                      )}
                     </div>
 
-                    <div className="grid grid-cols-7 gap-2 items-end h-[156px] pt-4">
-                      {weekBars.map((bar) => {
-                        const heightPct = Math.max(
-                          14,
-                          Math.round((bar.amount / maxWeekBar) * 100)
-                        );
-                        return (
-                          <div
-                            key={bar.id}
-                            className="flex flex-col items-center justify-end h-full gap-1.5"
+                    {isEditingPixKey ? (
+                      <form onSubmit={handleSavePixKey} className="space-y-2.5">
+                        <input
+                          type="text"
+                          aria-label="Nova chave PIX"
+                          value={pixKeyInput}
+                          onChange={(e) => {
+                            setPixKeyInput(e.target.value);
+                            if (pixKeyError) setPixKeyError('');
+                          }}
+                          placeholder="CPF, celular ou e-mail"
+                          className="w-full h-[48px] px-4 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-sm font-medium text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
+                        />
+                        {pixKeyError && (
+                          <p className="text-xs font-semibold text-[#C62F2B]">{pixKeyError}</p>
+                        )}
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsEditingPixKey(false);
+                              setPixKeyError('');
+                            }}
+                            className="min-h-[48px] px-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#1F1A17] transition cursor-pointer"
                           >
-                            <span className="text-[10px] font-semibold text-[#6B5F57] tabular-nums">
-                              {Math.round(bar.amount)}
-                            </span>
-                            <div className="w-full flex-1 flex items-end justify-center">
-                              <div
-                                className={`w-full max-w-[26px] rounded-t-xl transition-all ${
-                                  bar.isToday ? 'bg-[#C62F2B]' : 'bg-[#E9DCC8]'
+                            Cancelar
+                          </button>
+                          <button
+                            type="submit"
+                            className="min-h-[48px] px-4 py-2 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-xs font-bold text-white transition cursor-pointer"
+                          >
+                            Salvar
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 rounded-[18px] bg-[#FDF6EC] border border-[#E9DCC8] px-4 py-3">
+                        <span className="text-sm font-bold text-[#1F1A17] truncate">
+                          {profile.pixKey}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPixKey()}
+                          aria-label="Copiar chave PIX"
+                          className="min-h-[44px] min-w-[44px] rounded-full bg-white border border-[#E9DCC8] flex items-center justify-center text-[#1F1A17] shrink-0 cursor-pointer"
+                        >
+                          <Copy className="w-4 h-4" strokeWidth={2} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Lista: Pagamentos dos restaurantes */}
+                  <div className="space-y-3">
+                    <h2 className="text-base font-bold text-[#1F1A17]">
+                      Pagamentos dos restaurantes
+                    </h2>
+
+                    <div className="space-y-3">
+                      {paymentsList.map((item) => {
+                        const isPending = item.status === 'aguardando_pix';
+                        return (
+                          <article
+                            key={item.id}
+                            className="bg-white rounded-[24px] border border-[#E9DCC8] p-4 space-y-3"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h3 className="text-sm font-bold text-[#1F1A17] truncate">
+                                    {item.restaurantName}
+                                  </h3>
+                                  <span
+                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                                      isPending
+                                        ? 'bg-[#C62F2B]/12 text-[#C62F2B]'
+                                        : 'bg-[#1E7A3E]/12 text-[#1E7A3E]'
+                                    }`}
+                                  >
+                                    {isPending ? 'Aguardando PIX' : 'Recebido'}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-[#5A5048] tabular-nums">
+                                  Pedido {item.orderNumber} · {item.dateLabel}
+                                </p>
+                              </div>
+
+                              <p
+                                className={`text-base font-extrabold tabular-nums shrink-0 ${
+                                  isPending ? 'text-[#C62F2B]' : 'text-[#1E7A3E]'
                                 }`}
-                                style={{ height: `${heightPct}%` }}
-                              />
+                              >
+                                {formatBRL(item.value)}
+                              </p>
                             </div>
-                            <span
-                              className={`text-[11px] ${
-                                bar.isToday
-                                  ? 'font-bold text-[#C62F2B]'
-                                  : 'font-medium text-[#6B5F57]'
-                              }`}
-                            >
-                              {bar.dayLabel}
-                            </span>
-                          </div>
+
+                            {isPending && (
+                              <button
+                                type="button"
+                                onClick={() => handleMarkPaymentReceived(item.id)}
+                                className="w-full min-h-[48px] px-4 py-2.5 rounded-full bg-[#1E7A3E] hover:bg-[#176131] active:scale-[0.98] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                              >
+                                <Check className="w-4 h-4 shrink-0" strokeWidth={2.3} />
+                                <span>Confirmar PIX recebido</span>
+                              </button>
+                            )}
+                          </article>
                         );
                       })}
                     </div>
                   </div>
-
-                  {/* Sacar via PIX */}
-                  {!isWithdrawOpen ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWithdrawPixKey(COURIER_PROFILE.pixKey);
-                        setWithdrawAmountInput('');
-                        setWithdrawError('');
-                        setIsWithdrawOpen(true);
-                      }}
-                      className="w-full min-h-[54px] px-6 py-3.5 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-sm font-bold text-white inline-flex items-center justify-center gap-2 transition cursor-pointer"
-                    >
-                      <DollarSign className="w-5 h-5 shrink-0" strokeWidth={2.3} />
-                      <span>Sacar via PIX</span>
-                    </button>
-                  ) : (
-                    <form
-                      onSubmit={handleWithdrawSubmit}
-                      className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-4"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <h2 className="text-base font-bold text-[#1F1A17]">
-                          Sacar via PIX
-                        </h2>
-                        <span className="text-xs font-semibold text-[#6B5F57] tabular-nums">
-                          Disponível: {formatBRL(availableBalance)}
-                        </span>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="pix-withdraw-key"
-                          className="text-xs font-semibold text-[#1F1A17] block"
-                        >
-                          Chave PIX
-                        </label>
-                        <input
-                          id="pix-withdraw-key"
-                          type="text"
-                          value={withdrawPixKey}
-                          onChange={(e) => {
-                            setWithdrawPixKey(e.target.value);
-                            if (withdrawError) setWithdrawError('');
-                          }}
-                          placeholder="CPF, celular ou e-mail"
-                          className="w-full min-h-[48px] px-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-sm font-medium text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <label
-                            htmlFor="pix-withdraw-amount"
-                            className="text-xs font-semibold text-[#1F1A17]"
-                          >
-                            Valor do saque
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setWithdrawAmountInput(
-                                availableBalance.toFixed(2).replace('.', ',')
-                              );
-                              setWithdrawError('');
-                            }}
-                            className="min-h-[36px] px-2 text-xs font-bold text-[#C62F2B] cursor-pointer"
-                          >
-                            Usar máximo
-                          </button>
-                        </div>
-                        <div className="relative">
-                          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-[#6B5F57]">
-                            R$
-                          </span>
-                          <input
-                            id="pix-withdraw-amount"
-                            type="text"
-                            inputMode="decimal"
-                            value={withdrawAmountInput}
-                            onChange={(e) => {
-                              setWithdrawAmountInput(e.target.value);
-                              if (withdrawError) setWithdrawError('');
-                            }}
-                            placeholder="0,00"
-                            className="w-full min-h-[48px] pl-10 pr-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-sm font-bold text-[#1F1A17] tabular-nums focus:outline-none focus:border-[#C62F2B]"
-                          />
-                        </div>
-                      </div>
-
-                      {withdrawError && (
-                        <p className="text-xs font-semibold text-[#C62F2B]">
-                          {withdrawError}
-                        </p>
-                      )}
-
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsWithdrawOpen(false);
-                            setWithdrawError('');
-                          }}
-                          className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#1F1A17] transition cursor-pointer"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="submit"
-                          className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-xs font-bold text-white transition cursor-pointer"
-                        >
-                          Confirmar saque
-                        </button>
-                      </div>
-                    </form>
-                  )}
                 </section>
               )}
 
@@ -949,41 +1009,53 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                     <h1 className="text-lg font-bold text-[#1F1A17]">
                       Histórico
                     </h1>
-                    <span className="text-xs font-medium text-[#6B5F57] tabular-nums">
-                      {historyList.length} concluída(s)
+                    <span className="text-xs font-medium text-[#5A5048] tabular-nums">
+                      {paymentsList.length} concluída(s)
                     </span>
                   </div>
 
                   <div className="space-y-3">
-                    {historyList.map((entry) => {
-                      const entryTotal = entry.value + entry.bonus;
+                    {paymentsList.map((entry) => {
+                      const isPending = entry.status === 'aguardando_pix';
                       return (
                         <article
                           key={entry.id}
                           className="bg-white rounded-[24px] border border-[#E9DCC8] p-4 flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0 space-y-1">
-                            <p className="text-xs font-medium text-[#6B5F57] tabular-nums">
-                              {entry.dateLabel}
+                            <p className="text-xs font-medium text-[#5A5048] tabular-nums">
+                              {entry.dateLabel} · {entry.orderNumber}
                             </p>
                             <h2 className="text-sm font-bold text-[#1F1A17] truncate">
                               {entry.restaurantName}
                             </h2>
-                            <p className="text-xs text-[#6B5F57] tabular-nums">
-                              Taxa {formatBRL(entry.value)}
+                            <p className="text-xs text-[#5A5048] tabular-nums">
+                              Entrega {formatBRL(entry.baseEarnings)}
                               {entry.bonus > 0
                                 ? ` · Bônus FOME ${formatBRL(entry.bonus)}`
-                                : ' · Sem bônus'}
+                                : ''}
                             </p>
                           </div>
 
-                          <div className="text-right shrink-0 space-y-0.5">
-                            <p className="text-base font-bold text-[#15803D] tabular-nums">
-                              {formatBRL(entryTotal)}
+                          <div className="text-right shrink-0 space-y-1">
+                            <p
+                              className={`text-base font-bold tabular-nums ${
+                                isPending ? 'text-[#C62F2B]' : 'text-[#1E7A3E]'
+                              }`}
+                            >
+                              {formatBRL(entry.value)}
                             </p>
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D]">
-                              <Check className="w-3.5 h-3.5" strokeWidth={2.3} />
-                              <span>Concluída</span>
+                            <span
+                              className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                                isPending ? 'text-[#C62F2B]' : 'text-[#1E7A3E]'
+                              }`}
+                            >
+                              {isPending ? (
+                                <Clock className="w-3.5 h-3.5" strokeWidth={2.1} />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" strokeWidth={2.3} />
+                              )}
+                              <span>{isPending ? 'Aguardando PIX' : 'Recebido'}</span>
                             </span>
                           </div>
                         </article>
@@ -1003,69 +1075,65 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 flex items-center gap-4">
                     <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#E9DCC8] bg-[#FDF6EC] shrink-0">
                       <img
-                        src={COURIER_PROFILE.photoUrl}
-                        alt={COURIER_PROFILE.name}
+                        src={profile.photoUrl}
+                        alt={profile.name}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
                     </div>
                     <div className="min-w-0 space-y-1">
                       <h2 className="text-lg font-bold text-[#1F1A17] truncate">
-                        {COURIER_PROFILE.name}
+                        {profile.name}
                       </h2>
-                      <p className="text-xs text-[#6B5F57] flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-[#15803D] shrink-0" strokeWidth={2.2} />
-                        <span>Entregador verificado · {COURIER_PROFILE.city}</span>
+                      <p className="text-xs text-[#5A5048] flex items-center gap-1.5">
+                        <ShieldCheck
+                          className="w-3.5 h-3.5 text-[#1E7A3E] shrink-0"
+                          strokeWidth={2.2}
+                        />
+                        <span>Motoboy parceiro · {profile.city}</span>
                       </p>
                     </div>
                   </div>
 
                   <div className="bg-white rounded-[24px] border border-[#E9DCC8] divide-y divide-[#E9DCC8] overflow-hidden">
                     <div className="px-5 py-4 flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium text-[#6B5F57]">
+                      <span className="text-xs font-medium text-[#5A5048]">
                         Placa da moto
                       </span>
                       <span className="text-sm font-bold text-[#1F1A17] tabular-nums">
-                        {COURIER_PROFILE.plate}
+                        {profile.plate}
                       </span>
                     </div>
 
                     <div className="px-5 py-4 flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium text-[#6B5F57]">
-                        Moto cadastrada
-                      </span>
-                      <span className="text-xs font-semibold text-[#1F1A17] text-right">
-                        {COURIER_PROFILE.vehicle}
-                      </span>
-                    </div>
-
-                    <div className="px-5 py-4 flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium text-[#6B5F57]">
-                        Telefone
+                      <span className="text-xs font-medium text-[#5A5048]">
+                        WhatsApp
                       </span>
                       <span className="text-sm font-semibold text-[#1F1A17] tabular-nums">
-                        {COURIER_PROFILE.phone}
+                        {profile.phone}
                       </span>
                     </div>
 
                     <div className="px-5 py-4 flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium text-[#6B5F57]">
+                      <span className="text-xs font-medium text-[#5A5048]">
                         Chave PIX
                       </span>
                       <span className="text-xs font-semibold text-[#1F1A17] truncate max-w-[210px]">
-                        {COURIER_PROFILE.pixKey}
+                        {profile.pixKey}
                       </span>
                     </div>
                   </div>
 
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     <button
                       type="button"
-                      onClick={() => setSignedOut(true)}
-                      className="w-full min-h-[52px] px-6 py-3 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-sm font-bold text-[#C62F2B] transition cursor-pointer"
+                      onClick={handleLogout}
+                      className="w-full min-h-[56px] px-6 py-3 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-sm font-bold text-[#C62F2B] inline-flex items-center justify-center gap-2 transition cursor-pointer"
                     >
-                      Sair
+                      <LogOut className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                      <span>Sair</span>
                     </button>
+
                     {onExitToApp && (
                       <button
                         type="button"
@@ -1101,7 +1169,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                       className={`min-h-[44px] flex flex-col items-center justify-center gap-1 rounded-full transition cursor-pointer ${
                         isActive
                           ? 'text-[#C62F2B]'
-                          : 'text-[#6B5F57] hover:text-[#1F1A17]'
+                          : 'text-[#5A5048] hover:text-[#1F1A17]'
                       }`}
                     >
                       <Icon className="w-5 h-5 shrink-0" strokeWidth={isActive ? 2.4 : 1.9} />

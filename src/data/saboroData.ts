@@ -13,6 +13,7 @@ import {
   PromoCarouselCard,
   PromoStory,
   Restaurant,
+  TurbinarMasterPricing,
 } from '../types/saboro';
 import foodAcaiNinhoCopoImg from '../assets/images/food_acai_ninho_copo_1796094725686.jpg';
 import foodBatataCheddarImg from '../assets/images/food_batata_cheddar_1796094333243.jpg';
@@ -23,7 +24,7 @@ import foodPicanhaPratoImg from '../assets/images/food_picanha_prato_17960943347
 import foodPizzaPortuguesaImg from '../assets/images/food_pizza_portuguesa_1796094334087.jpg';
 
 const SEVEN_DAYS_MS = 7 * 86400000;
-const TWENTY_FOUR_HOURS_MS = 24 * 3600000;
+const FORTY_EIGHT_HOURS_MS = 48 * 3600000;
 const nowIso = () => new Date().toISOString();
 const plusMsIso = (ms: number) => new Date(Date.now() + ms).toISOString();
 
@@ -37,6 +38,49 @@ export const DEFAULT_PROMO_BOOST_CONFIG: PromoBoostConfig = {
   durationDays: 7,
   approvalMode: 'manual',
 };
+
+export const DEFAULT_TURBINAR_MASTER_PRICING: TurbinarMasterPricing = {
+  story48hPrice: 14.9,
+  packageDiscountPct: 25,
+};
+
+export function computePacoteCompletoPrices(
+  cardPrice: number,
+  packages: BoostPackageConfig[],
+  discountPct: number
+): { singleSum: number; packagePrice: number; savings: number; discountPct: number } {
+  const banner = packages.find((p) => p.id === 'banner_topo')?.weeklyPrice ?? 49.9;
+  const fome = packages.find((p) => p.id === 'fome_20m')?.weeklyPrice ?? 39.9;
+  const vitrine = packages.find((p) => p.id === 'vitrine_gratis')?.weeklyPrice ?? 29.9;
+  const safeCard = Number.isFinite(cardPrice) && cardPrice > 0 ? cardPrice : 24.9;
+  const safeDiscount =
+    Number.isFinite(discountPct) && discountPct > 0 && discountPct < 100 ? discountPct : 25;
+  const singleSum = Math.round((safeCard + banner + fome + vitrine) * 100) / 100;
+  const packagePrice =
+    Math.round(singleSum * ((100 - safeDiscount) / 100) * 100) / 100;
+  const savings = Math.max(0, Math.round((singleSum - packagePrice) * 100) / 100);
+  return { singleSum, packagePrice, savings, discountPct: safeDiscount };
+}
+
+export const STORE_COUPON_PERCENT_OPTIONS = [5, 10, 15, 20] as const;
+
+export function generateStoreCouponCode(storeName: string, percent: number): string {
+  const ascii = (storeName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+  const words = ascii.split(/[^A-Z0-9]+/).filter(Boolean);
+  let prefix = 'LOJA';
+  if (words.length > 0) {
+    prefix =
+      words[0].length < 3 && words.length > 1
+        ? `${words[0]}${words[1]}`
+        : words[0];
+  }
+  const cleanPrefix = prefix.slice(0, 12) || 'LOJA';
+  const safePercent = Math.max(1, Math.min(95, Math.round(percent)));
+  return `${cleanPrefix}${safePercent}`;
+}
 
 export const INITIAL_PROMO_CARDS: PromoCarouselCard[] = [
   {
@@ -659,7 +703,7 @@ export const INITIAL_STORIES: PromoStory[] = [
     imageUrl: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
     isOfficial: true,
     createdAt: nowIso(),
-    expiresAt: plusMsIso(TWENTY_FOUR_HOURS_MS),
+    expiresAt: plusMsIso(FORTY_EIGHT_HOURS_MS),
     active: true,
   },
   {
@@ -675,7 +719,7 @@ export const INITIAL_STORIES: PromoStory[] = [
     priceLabel: 'R$ 29,90',
     imageUrl: foodPicanhaPratoImg,
     createdAt: nowIso(),
-    expiresAt: plusMsIso(TWENTY_FOUR_HOURS_MS),
+    expiresAt: plusMsIso(FORTY_EIGHT_HOURS_MS),
     active: true,
   },
   {
@@ -692,7 +736,7 @@ export const INITIAL_STORIES: PromoStory[] = [
     couponCode: 'BRASA60',
     imageUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=900&q=80',
     createdAt: nowIso(),
-    expiresAt: plusMsIso(TWENTY_FOUR_HOURS_MS),
+    expiresAt: plusMsIso(FORTY_EIGHT_HOURS_MS),
     active: true,
   },
   {
@@ -709,7 +753,7 @@ export const INITIAL_STORIES: PromoStory[] = [
     couponCode: 'TOPSABOR30',
     imageUrl: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=900&q=80',
     createdAt: nowIso(),
-    expiresAt: plusMsIso(TWENTY_FOUR_HOURS_MS),
+    expiresAt: plusMsIso(FORTY_EIGHT_HOURS_MS),
     active: true,
   },
   {
@@ -725,7 +769,7 @@ export const INITIAL_STORIES: PromoStory[] = [
     priceLabel: 'R$ 22,90',
     imageUrl: 'https://images.unsplash.com/photo-1590301157890-4810ed352733?auto=format&fit=crop&w=900&q=80',
     createdAt: nowIso(),
-    expiresAt: plusMsIso(TWENTY_FOUR_HOURS_MS),
+    expiresAt: plusMsIso(FORTY_EIGHT_HOURS_MS),
     active: true,
   },
 ];

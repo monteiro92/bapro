@@ -15,6 +15,72 @@ const CATEGORIES: Exclude<CategoryKey, 'Todos'>[] = [
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
+function readAndCompressLogoFile(file: File, maxSizePx = 320): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Falha ao ler a imagem.'));
+    reader.onload = () => {
+      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawDataUrl) {
+        reject(new Error('Arquivo de imagem inválido.'));
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxSizePx / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        try {
+          const outType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+          resolve(canvas.toDataURL(outType, 0.85));
+        } catch {
+          resolve(rawDataUrl);
+        }
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function uploadStoreLogoPhoto(
+  file: File
+): Promise<{ url: string; storedRemotely: boolean }> {
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    throw new Error('Envie uma imagem JPG, PNG, WebP ou GIF.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('A foto da logo deve ter no máximo 5 MB.');
+  }
+
+  const localPreview = await readAndCompressLogoFile(file);
+  const currentUid = auth.currentUser?.uid;
+  if (!currentUid) {
+    return { url: localPreview, storedRemotely: false };
+  }
+
+  try {
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storageRef = ref(storage, `destaques/${currentUid}/logo_${Date.now()}_${safeName}`);
+    await uploadBytes(storageRef, file, { contentType: file.type });
+    const remoteUrl = await getDownloadURL(storageRef);
+    return { url: remoteUrl, storedRemotely: true };
+  } catch (error) {
+    console.warn('Upload remoto indisponível, mantendo prévia local da logo:', error);
+    return { url: localPreview, storedRemotely: false };
+  }
+}
+
 interface OwnerStoreIdentityEditorProps {
   storeId: string;
   storeName: string;
@@ -65,35 +131,15 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      onToast('Envie uma imagem JPG, PNG, WebP ou GIF.');
-      e.target.value = '';
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      onToast('O logótipo deve ter no máximo 5 MB.');
-      e.target.value = '';
-      return;
-    }
-
-    const currentUid = auth.currentUser?.uid;
-    if (!currentUid) {
-      onToast('Conecte sua conta para enviar arquivo ou cole a URL do logótipo.');
-      e.target.value = '';
-      return;
-    }
-
     setUploading(true);
     try {
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const storageRef = ref(storage, `destaques/${currentUid}/logo_${Date.now()}_${safeName}`);
-      await uploadBytes(storageRef, file, { contentType: file.type });
-      const url = await getDownloadURL(storageRef);
+      const { url } = await uploadStoreLogoPhoto(file);
       setDraftLogoUrl(url);
-      onToast('Logótipo enviado com sucesso!');
+      onToast('Foto da logo carregada!');
     } catch (error) {
-      console.error('Erro ao enviar logótipo:', error);
-      onToast('Falha no upload. Cole a URL da imagem diretamente.');
+      const message =
+        error instanceof Error ? error.message : 'Não foi possível carregar a imagem.';
+      onToast(message);
     } finally {
       setUploading(false);
       e.target.value = '';

@@ -303,7 +303,7 @@ const StoryViewerContent: React.FC<StoryViewerContentProps> = ({
                   )}
                 </div>
                 <p className="text-[11px] font-semibold text-white/75">
-                  {currentStory.isOfficial ? 'Destaque Oficial Saborô.' : 'Oferta válida por 24h'}
+                  {currentStory.isOfficial ? 'Destaque Oficial Saborô.' : 'Oferta válida por 48h'}
                 </p>
               </div>
             </div>

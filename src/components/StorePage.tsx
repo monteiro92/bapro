@@ -631,23 +631,23 @@ export const StorePage: React.FC<StorePageProps> = ({
                 return (
                   <div
                     key={coupon.id}
-                    className="rounded-2xl p-3.5 bg-[#FFF7EC] dark:bg-[var(--saboro-surface)] border border-[#EADFCF] dark:border-[var(--saboro-border)] flex items-center justify-between gap-3"
+                    className="rounded-2xl p-3.5 bg-white dark:bg-[var(--saboro-surface)] border-[1.5px] border-dashed border-[#C62F2B] flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-[#D71920] text-white flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-[#C62F2B] text-white flex items-center justify-center shrink-0">
                         <Ticket className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-extrabold text-[#D71920]">
-                            {coupon.code}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-extrabold text-[#C62F2B] tabular-nums">
+                            {coupon.discountLabel} {coupon.discountSuffix}
                           </span>
-                          <span className="text-xs font-extrabold text-[var(--saboro-text)]">
-                            · {coupon.discountLabel} {coupon.discountSuffix}
+                          <span className="text-xs font-bold text-[var(--saboro-text)] truncate">
+                            · Código {coupon.code}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[var(--saboro-muted)] truncate">
-                          {coupon.conditionLabel} · Exclusivo desta loja
+                        <p className="text-[11px] font-semibold text-[var(--saboro-muted)] truncate">
+                          Cupom exclusivo {restaurant.name} · aplicado no carrinho
                         </p>
                       </div>
                     </div>
@@ -655,13 +655,13 @@ export const StorePage: React.FC<StorePageProps> = ({
                       <button
                         type="button"
                         onClick={(e) => onActivateCoupon(coupon.id, e.clientX, e.clientY)}
-                        className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-extrabold shrink-0 whitespace-nowrap transition ${
+                        className={`min-h-[44px] px-4 py-2 rounded-full text-xs font-bold shrink-0 whitespace-nowrap transition cursor-pointer ${
                           isSelected
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-[#D71920] hover:bg-[#B8141A] text-white'
+                            ? 'bg-[#1E7A3E] text-white'
+                            : 'bg-[#C62F2B] hover:bg-[#AE2724] text-white'
                         }`}
                       >
-                        {isSelected ? 'Ativo ✓' : 'Usar cupom'}
+                        {isSelected ? 'Aplicado' : 'Usar cupom'}
                       </button>
                     )}
                   </div>

@@ -121,9 +121,27 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
   const estimatedTimeLabel =
     deliveryMode === 'retirada' ? 'Retirada 15-20 min' : restaurant.eta || '25-35 min';
 
+  const restaurantStoreCoupon = useMemo(
+    () =>
+      coupons.find(
+        (c) =>
+          c.active !== false &&
+          c.isPopup !== true &&
+          c.restaurantId === restaurant.id
+      ) || null,
+    [coupons, restaurant.id]
+  );
+
   const couponEligibility = useMemo(() => {
     if (!effectiveCoupon || cart.items.length === 0) {
       return { applied: false, discount: 0, reason: '' };
+    }
+    if (effectiveCoupon.active === false) {
+      return {
+        applied: false,
+        discount: 0,
+        reason: `O cupom ${effectiveCoupon.code} está pausado no momento.`,
+      };
     }
     if (
       effectiveCoupon.restaurantId !== 'all' &&
@@ -142,14 +160,18 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
         reason: `Mínimo de ${formatBRL(effectiveCoupon.minOrder)} para usar ${effectiveCoupon.code}.`,
       };
     }
-    const discount =
+    const rawDiscount =
       effectiveCoupon.type === 'percent'
         ? (subtotal * effectiveCoupon.value) / 100
         : Math.min(effectiveCoupon.value, subtotal);
+    const discount = Math.min(subtotal, Math.round(rawDiscount * 100) / 100);
     return { applied: true, discount, reason: '' };
   }, [effectiveCoupon, cart.items.length, restaurant.id, subtotal]);
 
-  const total = Math.max(0, subtotal - couponEligibility.discount + deliveryFee);
+  const total = Math.max(
+    0,
+    Math.round((subtotal - couponEligibility.discount + deliveryFee) * 100) / 100
+  );
 
   const changeForValue = parseCurrencyBRL(changeForInput);
   const changeReturn = needChange ? Math.max(0, changeForValue - total) : 0;
@@ -661,6 +683,33 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
                       <p className="text-[11px] font-bold text-[#D71920] pl-1">
                         {couponFeedback}
                       </p>
+                    )}
+                    {restaurantStoreCoupon && (
+                      <div className="rounded-2xl px-3 py-2 bg-[#FFF7EC] dark:bg-[var(--saboro-surface-alt)] border-[1.5px] border-dashed border-[#C62F2B]/70 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-[#C62F2B] truncate">
+                            {restaurantStoreCoupon.discountLabel} {restaurantStoreCoupon.discountSuffix} · {restaurantStoreCoupon.code}
+                          </p>
+                          <p className="text-[11px] text-[#6F6259] dark:text-[var(--saboro-muted)] truncate">
+                            Cupom exclusivo {restaurant.name}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCouponFeedback(null);
+                            if (onSelectCouponId) {
+                              onSelectCouponId(restaurantStoreCoupon.id);
+                            } else {
+                              setLocalCouponOverride(restaurantStoreCoupon);
+                            }
+                            onToast(`Cupom ${restaurantStoreCoupon.code} aplicado!`);
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-white text-[11px] font-bold whitespace-nowrap shrink-0 transition"
+                        >
+                          Aplicar
+                        </button>
+                      </div>
                     )}
                     <div className="flex justify-end">
                       <button

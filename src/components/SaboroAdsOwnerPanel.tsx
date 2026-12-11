@@ -21,7 +21,7 @@ import {
 type AdsTabKey = 'painel' | 'fila' | 'valores' | 'no_ar';
 
 type AdSpaceId =
-  | 'story_24h'
+  | 'story_48h'
   | 'card_142x188'
   | 'banner_topo'
   | 'selo_fome_20m'
@@ -59,14 +59,27 @@ interface RunningAdItem {
 
 interface SaboroAdsOwnerPanelProps {
   onGoToClientApp: () => void;
+  embedded?: boolean;
+  initialTab?: AdsTabKey;
+  onOpenFullScreen?: () => void;
+  sharedPricing?: {
+    story48hPrice: number | null;
+    cardPrice: number;
+    bannerPrice: number;
+    fomePrice: number;
+    vitrinePrice: number;
+    discountPct: number;
+  };
+  onSyncSpacePrice?: (spaceId: AdSpaceId, price: number) => void;
+  onSyncDiscountPct?: (discountPct: number) => void;
 }
 
 const INITIAL_SPACES: AdSpacePriceItem[] = [
   {
-    id: 'story_24h',
-    name: 'Story Ads (24h)',
-    historyLabel: 'Story Ads (24h)',
-    price: null,
+    id: 'story_48h',
+    name: 'Story Ads (48h)',
+    historyLabel: 'Story Ads (48h)',
+    price: 14.9,
     active: true,
     isPackageMember: false,
   },
@@ -212,30 +225,50 @@ const PixReceiptThumb: React.FC<{
 
 export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
   onGoToClientApp,
+  embedded = false,
+  initialTab = 'painel',
+  onOpenFullScreen,
+  sharedPricing,
+  onSyncSpacePrice,
+  onSyncDiscountPct,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdsTabKey>('painel');
+  const [activeTab, setActiveTab] = useState<AdsTabKey>(initialTab);
   const [signedOut, setSignedOut] = useState(false);
 
   const [weeklyRevenue, setWeeklyRevenue] = useState<number>(79.8);
   const [pendingRequests, setPendingRequests] =
     useState<PendingPixRequest[]>(INITIAL_PENDING_REQUESTS);
   const [runningAds, setRunningAds] = useState<RunningAdItem[]>(INITIAL_RUNNING_ADS);
-  const [spaces, setSpaces] = useState<AdSpacePriceItem[]>(INITIAL_SPACES);
+  const [spaces, setSpaces] = useState<AdSpacePriceItem[]>(() => {
+    if (!sharedPricing) return INITIAL_SPACES;
+    return INITIAL_SPACES.map((sp) => {
+      if (sp.id === 'story_48h') return { ...sp, price: sharedPricing.story48hPrice };
+      if (sp.id === 'card_142x188') return { ...sp, price: sharedPricing.cardPrice };
+      if (sp.id === 'banner_topo') return { ...sp, price: sharedPricing.bannerPrice };
+      if (sp.id === 'selo_fome_20m') return { ...sp, price: sharedPricing.fomePrice };
+      if (sp.id === 'vitrine_entrega_gratis') return { ...sp, price: sharedPricing.vitrinePrice };
+      return sp;
+    });
+  });
   const [priceHistory, setPriceHistory] = useState<string[]>(INITIAL_PRICE_HISTORY);
 
   const [editingSpaceId, setEditingSpaceId] = useState<AdSpaceId | null>(null);
   const [editingPriceInput, setEditingPriceInput] = useState('');
   const [priceValidationError, setPriceValidationError] = useState('');
 
-  const [discountPct, setDiscountPct] = useState<number>(25);
+  const [discountPct, setDiscountPct] = useState<number>(sharedPricing?.discountPct ?? 25);
+  const [previousDiscountPct, setPreviousDiscountPct] = useState<number>(
+    sharedPricing?.discountPct ?? 25
+  );
   const [editingDiscount, setEditingDiscount] = useState(false);
-  const [discountInput, setDiscountInput] = useState('25');
+  const [discountInput, setDiscountInput] = useState(String(sharedPricing?.discountPct ?? 25));
   const [discountError, setDiscountError] = useState('');
 
   const [inspectedReceipt, setInspectedReceipt] = useState<PendingPixRequest | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    if (embedded) return;
     const prevTitle = document.title;
     const prevHtmlBg = document.documentElement.style.backgroundColor;
     const prevBodyBg = document.body.style.backgroundColor;
@@ -257,7 +290,7 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
         metaTheme.setAttribute('content', prevMeta);
       }
     };
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     if (!feedbackMessage) return;
@@ -276,20 +309,30 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
       .reduce((sum, space) => sum + (space.price ?? 0), 0);
   }, [spaces]);
 
+  const effectiveDiscountPct = useMemo(() => {
+    if (!editingDiscount) return discountPct;
+    const normalized = discountInput.trim().replace(',', '.');
+    const parsed = Number(normalized);
+    if (normalized && Number.isFinite(parsed) && parsed > 0 && parsed < 100) {
+      return Math.round(parsed * 100) / 100;
+    }
+    return discountPct;
+  }, [editingDiscount, discountInput, discountPct]);
+
   const packageFinalPrice = useMemo(() => {
-    const multiplier = Math.max(0, 100 - discountPct) / 100;
+    const multiplier = Math.max(0, 100 - effectiveDiscountPct) / 100;
     return Math.round(packageSingleSum * multiplier * 100) / 100;
-  }, [packageSingleSum, discountPct]);
+  }, [packageSingleSum, effectiveDiscountPct]);
 
   const handleApproveRequest = (req: PendingPixRequest) => {
-    const isStory = req.spaceId === 'story_24h';
+    const isStory = req.spaceId === 'story_48h';
     const newRunningAd: RunningAdItem = {
       id: `ad-live-${Date.now()}-${req.id}`,
       restaurant: req.restaurant,
       spaceId: req.spaceId,
       spaceName: req.spaceName,
       value: req.value,
-      timeRemainingLabel: isStory ? '24h restantes' : '7 dias restantes',
+      timeRemainingLabel: isStory ? '48h restantes' : '7 dias restantes',
       paused: false,
     };
 
@@ -340,6 +383,7 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
         item.id === space.id ? { ...item, price: parsed } : item
       )
     );
+    onSyncSpacePrice?.(space.id, parsed);
 
     if (space.price !== parsed) {
       setPriceHistory((prev) => [
@@ -371,6 +415,8 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
     }
     const cleanDiscount = Math.round(parsed * 100) / 100;
     setDiscountPct(cleanDiscount);
+    setPreviousDiscountPct(cleanDiscount);
+    onSyncDiscountPct?.(cleanDiscount);
     setDiscountInput(String(cleanDiscount).replace('.', ','));
     setEditingDiscount(false);
     setDiscountError('');
@@ -383,35 +429,56 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
     );
   };
 
+  const navItems = [
+    { id: 'painel' as const, label: 'Painel', Icon: LayoutGrid },
+    { id: 'fila' as const, label: 'Fila', Icon: Clock },
+    { id: 'valores' as const, label: 'Valores', Icon: Tag },
+    { id: 'no_ar' as const, label: 'No ar', Icon: Radio },
+  ];
+
   return (
-    <div className="min-h-dvh w-full bg-[#FDF6EC] text-[#1F1A17] font-['Inter',sans-serif] flex justify-center">
-      <div className="w-full max-w-[430px] min-h-dvh flex flex-col relative">
+    <div
+      className={
+        embedded
+          ? "w-full flex justify-center font-['Inter',sans-serif] text-[#1F1A17]"
+          : "min-h-dvh w-full bg-[#FDF6EC] text-[#1F1A17] font-['Inter',sans-serif] flex justify-center"
+      }
+    >
+      <div
+        className={
+          embedded
+            ? 'w-full max-w-[430px] bg-[#FDF6EC] rounded-[24px] border border-[#E9DCC8] p-4 sm:p-5 flex flex-col relative space-y-4'
+            : 'w-full max-w-[430px] min-h-dvh flex flex-col relative'
+        }
+      >
         {/* Barra Superior */}
-        <header className="sticky top-0 z-30 bg-[#FDF6EC]/95 backdrop-blur-md border-b border-[#E9DCC8] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))]">
-          <div className="px-4 h-16 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={onGoToClientApp}
-              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/40 active:scale-[0.98] text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4 text-[#1F1A17] shrink-0" strokeWidth={2} />
-              <span>App Cliente</span>
-            </button>
+        {!embedded && (
+          <header className="sticky top-0 z-30 bg-[#FDF6EC]/95 backdrop-blur-md border-b border-[#E9DCC8] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))]">
+            <div className="px-4 h-16 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={onGoToClientApp}
+                className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/40 active:scale-[0.98] text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 text-[#1F1A17] shrink-0" strokeWidth={2} />
+                <span>App Cliente</span>
+              </button>
 
-            <span className="px-3.5 py-1.5 rounded-full bg-[#1F1A17] text-[#FDF6EC] text-xs font-semibold tracking-tight whitespace-nowrap shrink-0">
-              Dono
-            </span>
+              <span className="px-3.5 py-1.5 rounded-full bg-[#1F1A17] text-[#FDF6EC] text-xs font-semibold tracking-tight whitespace-nowrap shrink-0">
+                Dono
+              </span>
 
-            <button
-              type="button"
-              onClick={() => setSignedOut(true)}
-              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/40 active:scale-[0.98] text-xs font-semibold text-[#C62F2B] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
-            >
-              <LogOut className="w-4 h-4 shrink-0" strokeWidth={2} />
-              <span>Sair</span>
-            </button>
-          </div>
-        </header>
+              <button
+                type="button"
+                onClick={() => setSignedOut(true)}
+                className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/40 active:scale-[0.98] text-xs font-semibold text-[#C62F2B] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" strokeWidth={2} />
+                <span>Sair</span>
+              </button>
+            </div>
+          </header>
+        )}
 
         {/* Feedback Inline Discreto */}
         {feedbackMessage && (
@@ -431,7 +498,7 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
           </div>
         )}
 
-        {signedOut ? (
+        {!embedded && signedOut ? (
           <main className="flex-1 px-4 py-8 flex flex-col justify-center">
             <section className="bg-white rounded-[24px] border border-[#E9DCC8] p-6 text-center space-y-5">
               <div className="space-y-1.5">
@@ -466,15 +533,61 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
         ) : (
           <>
             {/* Área Principal */}
-            <main className="flex-1 px-4 pt-5 pb-[calc(92px+env(safe-area-inset-bottom,0px))] space-y-5">
-              <div className="space-y-1">
-                <h1 className="text-xl font-bold tracking-tight text-[#1F1A17]">
-                  Saborô Ads - Painel do Dono
-                </h1>
-                <p className="text-xs text-[#6B5F57]">
-                  Gestão comercial de espaços patrocinados para restaurantes
-                </p>
+            <div
+              className={
+                embedded
+                  ? 'space-y-4'
+                  : 'flex-1 px-4 pt-5 pb-[calc(92px+env(safe-area-inset-bottom,0px))] space-y-5'
+              }
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-1 min-w-0">
+                  <h2 className="text-xl font-bold tracking-tight text-[#1F1A17]">
+                    Saborô Ads - Painel do Dono
+                  </h2>
+                  <p className="text-xs text-[#6B5F57]">
+                    Gestão comercial de espaços patrocinados para restaurantes
+                  </p>
+                </div>
+                {embedded && onOpenFullScreen && (
+                  <button
+                    type="button"
+                    onClick={onOpenFullScreen}
+                    className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-semibold text-[#1F1A17] whitespace-nowrap shrink-0 transition cursor-pointer"
+                  >
+                    Tela cheia
+                  </button>
+                )}
               </div>
+
+              {embedded && (
+                <div
+                  role="tablist"
+                  aria-label="Navegação do Saborô Ads"
+                  className="grid grid-cols-4 gap-1.5 bg-white rounded-full border border-[#E9DCC8] p-1"
+                >
+                  {navItems.map(({ id, label, Icon }) => {
+                    const isActive = activeTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setActiveTab(id)}
+                        className={`min-h-[44px] px-2 py-2 rounded-full text-[11px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
+                          isActive
+                            ? 'bg-[#C62F2B] text-white'
+                            : 'text-[#7A6F67] hover:text-[#1F1A17]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* ABA 1: PAINEL */}
               {activeTab === 'painel' && (
@@ -800,9 +913,11 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
                         type="button"
                         onClick={() => {
                           if (editingDiscount) {
+                            setDiscountPct(previousDiscountPct);
                             setEditingDiscount(false);
                             setDiscountError('');
                           } else {
+                            setPreviousDiscountPct(discountPct);
                             setDiscountInput(String(discountPct).replace('.', ','));
                             setDiscountError('');
                             setEditingDiscount(true);
@@ -812,7 +927,7 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
                         className="min-h-[44px] px-3.5 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer tabular-nums"
                       >
                         <Percent className="w-3.5 h-3.5 text-[#C62F2B]" strokeWidth={2} />
-                        <span>{discountPct}% OFF</span>
+                        <span>{effectiveDiscountPct}% OFF</span>
                         <Pencil className="w-3.5 h-3.5 text-[#6B5F57]" strokeWidth={2} />
                       </button>
                     </div>
@@ -826,8 +941,18 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
                             aria-label="Percentual de desconto"
                             value={discountInput}
                             onChange={(e) => {
-                              setDiscountInput(e.target.value);
-                              if (discountError) setDiscountError('');
+                              const nextVal = e.target.value;
+                              setDiscountInput(nextVal);
+                              const parsed = Number(nextVal.trim().replace(',', '.'));
+                              if (
+                                nextVal.trim() &&
+                                Number.isFinite(parsed) &&
+                                parsed > 0 &&
+                                parsed < 100
+                              ) {
+                                setDiscountPct(Math.round(parsed * 100) / 100);
+                                if (discountError) setDiscountError('');
+                              }
                             }}
                             placeholder="25"
                             className="flex-1 min-h-[44px] px-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-sm font-semibold text-[#1F1A17] tabular-nums focus:outline-none focus:border-[#C62F2B]"
@@ -842,6 +967,7 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
                           <button
                             type="button"
                             onClick={() => {
+                              setDiscountPct(previousDiscountPct);
                               setEditingDiscount(false);
                               setDiscountError('');
                             }}
@@ -870,7 +996,7 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
 
                       <div className="text-right">
                         <p className="text-xs font-medium text-[#6B5F57]">
-                          Valor do pacote ({discountPct}% desconto)
+                          Valor do pacote ({effectiveDiscountPct}% desconto)
                         </p>
                         <p className="text-2xl font-bold text-[#C62F2B] tabular-nums mt-0.5">
                           {formatCurrencyBRL(packageFinalPrice)}
@@ -982,45 +1108,42 @@ export const SaboroAdsOwnerPanel: React.FC<SaboroAdsOwnerPanelProps> = ({
                   )}
                 </section>
               )}
-            </main>
+            </div>
 
             {/* Barra Inferior Fixa (4 Abas) */}
-            <nav
-              aria-label="Navegação do Painel do Dono"
-              className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 bg-white/95 backdrop-blur-md border-t border-[#E9DCC8] pb-[env(safe-area-inset-bottom,0px)]"
-            >
-              <div className="grid grid-cols-4 h-16 px-2">
-                {[
-                  { id: 'painel' as const, label: 'Painel', Icon: LayoutGrid },
-                  { id: 'fila' as const, label: 'Fila', Icon: Clock },
-                  { id: 'valores' as const, label: 'Valores', Icon: Tag },
-                  { id: 'no_ar' as const, label: 'No ar', Icon: Radio },
-                ].map(({ id, label, Icon }) => {
-                  const isActive = activeTab === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setActiveTab(id)}
-                      className={`min-h-[44px] flex flex-col items-center justify-center gap-1 rounded-full transition cursor-pointer ${
-                        isActive
-                          ? 'text-[#C62F2B]'
-                          : 'text-[#7A6F67] hover:text-[#1F1A17]'
-                      }`}
-                    >
-                      <Icon className="w-5 h-5 shrink-0" strokeWidth={isActive ? 2.4 : 1.9} />
-                      <span
-                        className={`text-[11px] leading-none whitespace-nowrap ${
-                          isActive ? 'font-bold' : 'font-medium'
+            {!embedded && (
+              <nav
+                aria-label="Navegação do Painel do Dono"
+                className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 bg-white/95 backdrop-blur-md border-t border-[#E9DCC8] pb-[env(safe-area-inset-bottom,0px)]"
+              >
+                <div className="grid grid-cols-4 h-16 px-2">
+                  {navItems.map(({ id, label, Icon }) => {
+                    const isActive = activeTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setActiveTab(id)}
+                        className={`min-h-[44px] flex flex-col items-center justify-center gap-1 rounded-full transition cursor-pointer ${
+                          isActive
+                            ? 'text-[#C62F2B]'
+                            : 'text-[#7A6F67] hover:text-[#1F1A17]'
                         }`}
                       >
-                        {label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </nav>
+                        <Icon className="w-5 h-5 shrink-0" strokeWidth={isActive ? 2.4 : 1.9} />
+                        <span
+                          className={`text-[11px] leading-none whitespace-nowrap ${
+                            isActive ? 'font-bold' : 'font-medium'
+                          }`}
+                        >
+                          {label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </nav>
+            )}
           </>
         )}
 

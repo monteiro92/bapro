@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -11,31 +11,27 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { ArrowLeft, LogOut, ShieldAlert, Store } from 'lucide-react';
+import { ArrowLeft, Camera, Check, LogOut, ShieldAlert, Store } from 'lucide-react';
 import {
-  OwnerCouponInput,
   OwnerCouponsSection,
   OwnerMenuSection,
+  OwnerSaveStoreCouponInput,
 } from './OwnerMenuAndCoupons';
-import { OwnerStoreIdentityEditor } from './OwnerStoreIdentityEditor';
-import {
-  OwnerBoostSection,
-  OwnerStoriesSection,
-  OwnerStoryInput,
-} from './OwnerStoriesAndBoost';
+import { OwnerStoreIdentityEditor, uploadStoreLogoPhoto } from './OwnerStoreIdentityEditor';
+import { OwnerStoryInput } from './OwnerStoriesAndBoost';
+import { OwnerTurbinarSection, OwnerTurbinarSectionProps } from './OwnerTurbinarSection';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 import {
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
-  DEFAULT_MASTER_WHATSAPP,
   DEFAULT_PROMO_BOOST_CONFIG,
+  DEFAULT_TURBINAR_MASTER_PRICING,
   formatBRL,
   getStoreAvatarTheme,
 } from '../data/saboroData';
 import {
   db,
-  deleteOwnStoreCouponFirestore,
   FirestoreOrderDoc,
   handleFirestoreError,
   OperationType,
@@ -48,6 +44,7 @@ import {
 import {
   AdminOrderLifecycleStatus,
   BoostPackageConfig,
+  BoostRequest,
   BoostSpaceId,
   BranchOrder,
   CategoryKey,
@@ -58,6 +55,7 @@ import {
   PromoCarouselCard,
   PromoStory,
   Restaurant,
+  TurbinarMasterPricing,
 } from '../types/saboro';
 import { AdminOrderCard } from './AdminOrderCard';
 
@@ -67,6 +65,7 @@ export interface PainelRestauranteProps {
   ownStore?: Restaurant | null;
   onUpdateOwnStore?: (patch: Partial<Restaurant>) => void;
   ownCoupons?: Coupon[];
+  onSaveOwnCoupon?: (store: Restaurant, input: OwnerSaveStoreCouponInput) => void;
   onAddOwnCoupon?: (
     store: Restaurant,
     code: string,
@@ -77,6 +76,7 @@ export interface PainelRestauranteProps {
       minOrder?: number;
       conditionLabel?: string;
       description?: string;
+      active?: boolean;
     }
   ) => void;
   onUpdateOwnCoupon?: (couponId: string, patch: Partial<Coupon>) => void;
@@ -87,9 +87,12 @@ export interface PainelRestauranteProps {
   onSavePromoCard?: (card: PromoCarouselCard) => void;
   onDeletePromoCard?: (cardId: string) => void;
   boostPackages?: BoostPackageConfig[];
+  boostRequests?: BoostRequest[];
+  turbinarMasterPricing?: TurbinarMasterPricing;
   masterPixKey?: string;
   masterWhatsapp?: string;
   onRequestStoreBoost?: (storeId: string, spaceId: BoostSpaceId, fallbackStore?: Restaurant) => void;
+  onSubmitTurbinarRequest?: OwnerTurbinarSectionProps['onSubmitTurbinarRequest'];
   storeAdsEnabled?: boolean;
   stories?: PromoStory[];
   onPublishStoreStory?: (store: Restaurant, input: OwnerStoryInput) => void;
@@ -99,7 +102,7 @@ export interface PainelRestauranteProps {
   onToast?: (msg: string) => void;
 }
 
-type StoreSubTab = 'orders' | 'menu' | 'coupons' | 'admin' | 'stories';
+type StoreSubTab = 'orders' | 'menu' | 'coupons' | 'turbinar';
 
 function formatWhatsappDisplay(raw: string): string {
   const nums = raw.replace(/\D/g, '');
@@ -119,22 +122,26 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   ownStore = null,
   onUpdateOwnStore,
   ownCoupons,
+  onSaveOwnCoupon,
   onAddOwnCoupon,
   onUpdateOwnCoupon,
-  onDeleteOwnCoupon,
-  onToggleOwnCouponActive,
+  onDeleteOwnCoupon: _onDeleteOwnCoupon,
+  onToggleOwnCouponActive: _onToggleOwnCouponActive,
   promoCards = [],
   promoBoostConfig = DEFAULT_PROMO_BOOST_CONFIG,
   onSavePromoCard,
-  onDeletePromoCard,
+  onDeletePromoCard: _onDeletePromoCard,
   boostPackages = DEFAULT_BOOST_PACKAGES,
+  boostRequests = [],
+  turbinarMasterPricing = DEFAULT_TURBINAR_MASTER_PRICING,
   masterPixKey = DEFAULT_MASTER_PIX_KEY,
-  masterWhatsapp = DEFAULT_MASTER_WHATSAPP,
-  onRequestStoreBoost,
-  storeAdsEnabled = true,
+  masterWhatsapp: _masterWhatsapp,
+  onRequestStoreBoost: _onRequestStoreBoost,
+  onSubmitTurbinarRequest,
+  storeAdsEnabled: _storeAdsEnabled = true,
   stories = [],
-  onPublishStoreStory,
-  onDeleteStory,
+  onPublishStoreStory: _onPublishStoreStory,
+  onDeleteStory: _onDeleteStory,
   onSyncCustomerOrderStatus,
   onExitToClient,
   onToast,
@@ -158,6 +165,24 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   const [savingSetup, setSavingSetup] = useState(false);
 
   const [togglingOpen, setTogglingOpen] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const logoPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const localLogoStorageKey = `saboro_store_logo_${user.uid}`;
+  const [localLogoUrl, setLocalLogoUrl] = useState<string>(() => {
+    try {
+      return localStorage.getItem(`saboro_store_logo_${user.uid}`) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      setLocalLogoUrl(localStorage.getItem(localLogoStorageKey) || '');
+    } catch {
+      setLocalLogoUrl('');
+    }
+  }, [localLogoStorageKey]);
 
   const notify = (msg: string) => {
     if (onToast) {
@@ -174,8 +199,8 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     const metaTheme = document.getElementById('saboro-theme-color');
     const prevMeta = metaTheme?.getAttribute('content') || '#FFFFFF';
 
-    document.documentElement.style.backgroundColor = '#FFF7EC';
-    document.body.style.backgroundColor = '#FFF7EC';
+    document.documentElement.style.backgroundColor = '#FDF6EC';
+    document.body.style.backgroundColor = '#FDF6EC';
     if (metaTheme) {
       metaTheme.setAttribute('content', '#FFFFFF');
     }
@@ -318,18 +343,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   }, [ownStore, remoteOrders, localOrderStatusMap]);
 
   const MAX_STORE_COUPONS = 1;
-  const isAdsTabVisible =
-    !isBlocked &&
-    storeAdsEnabled &&
-    ownStore?.adsTabEnabled !== false &&
-    remoteStore?.adsTabEnabled !== false &&
-    storeStatusDoc?.adsTabEnabled !== false;
-
-  useEffect(() => {
-    if (!isAdsTabVisible && storeSubTab === 'admin') {
-      setStoreSubTab('orders');
-    }
-  }, [isAdsTabVisible, storeSubTab]);
 
   const menuItems = ownStore?.menu || localMenu;
   const storeCoupons = useMemo(() => {
@@ -363,8 +376,10 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
   const currentRestaurantObj = useMemo<Restaurant>(() => {
     if (ownStore) {
+      const resolvedLogo = ownStore.logoUrl || localLogoUrl || undefined;
       return {
         ...ownStore,
+        ...(resolvedLogo ? { logoUrl: resolvedLogo } : {}),
         isOpen: storeIsOpen,
         bloqueada: isBlocked,
         liveOrders: mergedOrders,
@@ -374,6 +389,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     const cleanDigits = (remoteStore?.whatsapp || '').replace(/\D/g, '');
     const waDigits = cleanDigits.startsWith('55') ? cleanDigits : `55${cleanDigits}`;
     const cat = remoteStore?.categoria || 'Restaurantes';
+    const resolvedLogo = remoteStore?.logoUrl || localLogoUrl || undefined;
     return {
       id: user.uid,
       name: storeName,
@@ -383,7 +399,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       city: storeCity,
       category: cat,
       icon: remoteStore?.icone || getStoreAvatarTheme({ name: storeName, category: cat }).icon,
-      ...(remoteStore?.logoUrl ? { logoUrl: remoteStore.logoUrl } : {}),
+      ...(resolvedLogo ? { logoUrl: resolvedLogo } : {}),
       rating: 5.0,
       deliveryFee: 0,
       eta: '25-35 min',
@@ -400,6 +416,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     };
   }, [
     ownStore,
+    localLogoUrl,
     storeName,
     storeCity,
     remoteStore,
@@ -526,7 +543,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     } else {
       setLocalMenu((prev) => [newItem, ...prev]);
     }
-    notify('Produto adicionado ao cardápio!');
+    notify('Produto adicionado');
   };
 
   const handleUpdateMenuItem = (itemId: string, patch: Partial<MenuItem>) => {
@@ -574,138 +591,81 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     }
   };
 
-  const handleCreateStoreCoupon = async (input: OwnerCouponInput) => {
+  const handleSaveStoreCoupon = async (input: OwnerSaveStoreCouponInput) => {
     if (!ensureNotBlocked()) return;
-    if (storeCoupons.length >= MAX_STORE_COUPONS) {
-      notify('Limite de 1 cupom por loja atingido. Edite ou exclua o cupom existente.');
-      return;
-    }
 
-    const discountLabel =
-      input.type === 'percent' ? `${input.value}%` : `R$ ${input.value}`;
+    const percent = Math.max(1, Math.min(95, Math.round(input.percent)));
+    const code = input.code.trim().toUpperCase();
+    const active = Boolean(input.active);
     const deterministicId = `store-${user.uid}`;
-    const newCoupon: Coupon = {
+    const discountLabel = `${percent}%`;
+    const conditionLabel = `exclusivo ${storeName}`;
+    const description = `Cupom exclusivo ${code} válido apenas em ${storeName}.`;
+
+    const savedCoupon: Coupon = {
       id: deterministicId,
-      code: input.code,
+      code,
       restaurantId: user.uid,
       storeTitle: storeName,
       storeSub: 'Exclusivo nesta loja',
       discountLabel,
       discountSuffix: 'OFF',
-      conditionLabel: input.conditionLabel,
-      description: input.description,
-      type: input.type,
-      value: input.value,
-      minOrder: input.minOrder,
-      leftBg: '#1F1713',
-      accentText: 'text-amber-400',
-      emoji: '🎟️',
-      active: true,
+      conditionLabel,
+      description,
+      type: 'percent',
+      value: percent,
+      minOrder: 0,
+      leftBg: '#C62F2B',
+      accentText: 'text-[#C62F2B]',
+      emoji: '%',
+      active,
       isPopup: false,
     };
 
     try {
-      await saveOwnStoreCouponFirestore(user.uid, newCoupon);
+      await saveOwnStoreCouponFirestore(user.uid, savedCoupon);
     } catch {
-      notify('Não foi possível salvar o cupom na nuvem. Verifique o status da sua loja.');
+      if (remoteStore) {
+        notify('Não foi possível salvar o cupom na nuvem. Verifique o status da sua loja.');
+        return;
+      }
+    }
+
+    setLocalCoupons([savedCoupon]);
+
+    if (onSaveOwnCoupon) {
+      onSaveOwnCoupon(currentRestaurantObj, { percent, code, active });
+      return;
+    }
+
+    if (storeCoupons.length > 0 && onUpdateOwnCoupon) {
+      onUpdateOwnCoupon(storeCoupons[0].id, {
+        code,
+        type: 'percent',
+        value: percent,
+        discountLabel,
+        discountSuffix: 'OFF',
+        minOrder: 0,
+        conditionLabel,
+        description,
+        active,
+      });
       return;
     }
 
     if (onAddOwnCoupon) {
-      onAddOwnCoupon(currentRestaurantObj, input.code, input.offText, {
-        type: input.type,
-        value: input.value,
-        minOrder: input.minOrder,
-        conditionLabel: input.conditionLabel,
-        description: input.description,
+      onAddOwnCoupon(currentRestaurantObj, code, `${percent}% OFF`, {
+        type: 'percent',
+        value: percent,
+        minOrder: 0,
+        conditionLabel,
+        description,
+        active,
       });
       return;
     }
 
-    setLocalCoupons([newCoupon]);
-    notify(`Cupom ${input.code} criado para ${storeName}!`);
-  };
-
-  const handleEditStoreCoupon = async (couponId: string, patch: Partial<Coupon>) => {
-    if (!ensureNotBlocked()) return;
-    const target = storeCoupons.find((c) => c.id === couponId);
-    if (!target || target.restaurantId !== user.uid || target.isPopup) {
-      notify('Você só pode editar cupons da sua própria loja.');
-      return;
-    }
-    const { restaurantId: _ignoreOwner, isPopup: _ignorePopup, id: _ignoreId, ...safePatch } = patch;
-    const updatedCoupon: Coupon = {
-      ...target,
-      ...safePatch,
-      id: `store-${user.uid}`,
-      restaurantId: user.uid,
-      isPopup: false,
-    };
-
-    try {
-      await saveOwnStoreCouponFirestore(user.uid, updatedCoupon);
-    } catch {
-      notify('Não foi possível atualizar o cupom.');
-      return;
-    }
-
-    if (onUpdateOwnCoupon) {
-      onUpdateOwnCoupon(target.id, safePatch);
-      return;
-    }
-    setLocalCoupons([updatedCoupon]);
-    notify('Cupom atualizado!');
-  };
-
-  const handleRemoveStoreCoupon = async (couponId: string) => {
-    if (!ensureNotBlocked()) return;
-    const target = storeCoupons.find((c) => c.id === couponId);
-    if (!target || target.restaurantId !== user.uid || target.isPopup) {
-      notify('Você só pode excluir cupons da sua própria loja.');
-      return;
-    }
-
-    try {
-      await deleteOwnStoreCouponFirestore(user.uid);
-    } catch {
-      notify('Não foi possível excluir o cupom.');
-      return;
-    }
-
-    if (onDeleteOwnCoupon) {
-      onDeleteOwnCoupon(target.id);
-      return;
-    }
-    setLocalCoupons([]);
-    notify('Cupom excluído.');
-  };
-
-  const handleToggleCoupon = async (couponId: string) => {
-    if (!ensureNotBlocked()) return;
-    const target = storeCoupons.find((c) => c.id === couponId);
-    if (!target || target.restaurantId !== user.uid || target.isPopup) {
-      notify('Você só pode alterar cupons da sua própria loja.');
-      return;
-    }
-    const nextActive = target.active === false;
-    try {
-      await saveOwnStoreCouponFirestore(user.uid, {
-        ...target,
-        id: `store-${user.uid}`,
-        restaurantId: user.uid,
-        isPopup: false,
-        active: nextActive,
-      });
-    } catch {
-      notify('Não foi possível atualizar o status do cupom.');
-      return;
-    }
-
-    if (onToggleOwnCouponActive) {
-      onToggleOwnCouponActive(target.id);
-      return;
-    }
-    setLocalCoupons([{ ...target, active: nextActive }]);
+    notify(`Cupom ${code} salvo com sucesso!`);
   };
 
   const handleUpdateStoreIdentity = async (patch: {
@@ -715,18 +675,34 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   }) => {
     if (!ensureNotBlocked()) return;
 
+    const cleanLogo = patch.logoUrl?.trim() || '';
+    setLocalLogoUrl(cleanLogo);
+    try {
+      if (cleanLogo) {
+        localStorage.setItem(localLogoStorageKey, cleanLogo);
+      } else {
+        localStorage.removeItem(localLogoStorageKey);
+      }
+    } catch {
+      // ignore storage quota
+    }
+
     onUpdateOwnStore?.({
       category: patch.category,
       icon: patch.icon,
-      logoUrl: patch.logoUrl,
+      logoUrl: cleanLogo || undefined,
     });
+
+    const isFirestoreSafeLogoUrl =
+      cleanLogo === '' ||
+      (/^https?:\/\//.test(cleanLogo) || cleanLogo.startsWith('/')) && cleanLogo.length <= 500;
 
     if (remoteStore) {
       try {
         await updateDoc(doc(db, 'stores', user.uid), {
           categoria: patch.category,
           icone: patch.icon,
-          logoUrl: patch.logoUrl || '',
+          ...(isFirestoreSafeLogoUrl ? { logoUrl: cleanLogo } : {}),
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
@@ -737,29 +713,54 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     notify(`Aparência de ${storeName} atualizada no App Cliente!`);
   };
 
+  const handleQuickLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !ensureNotBlocked()) {
+      e.target.value = '';
+      return;
+    }
+
+    setUploadingLogo(true);
+    try {
+      const { url } = await uploadStoreLogoPhoto(file);
+      await handleUpdateStoreIdentity({
+        category: currentRestaurantObj.category,
+        icon: getStoreAvatarTheme(currentRestaurantObj).icon,
+        logoUrl: url,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Não foi possível carregar a foto da logo.';
+      notify(message);
+    } finally {
+      setUploadingLogo(false);
+      e.target.value = '';
+    }
+  };
+
   return (
-    <div className="h-dvh w-full bg-[#FFF7EC] text-[#1F1713] flex flex-col overflow-hidden">
+    <div className="h-dvh w-full bg-[#FDF6EC] text-[#1F1A17] font-['Inter',sans-serif] flex flex-col overflow-hidden">
       {localNotice && (
         <div
           role="status"
-          className="fixed top-[calc(env(safe-area-inset-top,0px)+12px)] left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-[420px] bg-[#1F1713]/95 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-md"
+          className="fixed top-[calc(env(safe-area-inset-top,0px)+12px)] left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-[420px] bg-[#1F1A17]/95 text-white px-4 py-3 rounded-full shadow-xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-md"
         >
-          <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-extrabold shrink-0">
-            ✓
+          <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+            <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
           </span>
           <span className="truncate">{localNotice}</span>
         </div>
       )}
 
       {/* Top Bar Exclusiva do Dono da Loja */}
-      <header className="shrink-0 bg-white border-b border-[#EADFCF] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-top-pad,0px))] z-40">
-        <div className="max-w-3xl mx-auto px-3 sm:px-4 h-[62px] flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-white border-b border-[#E9DCC8] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-top-pad,0px))] z-40">
+        <div className="max-w-3xl mx-auto px-3 sm:px-4 h-[64px] flex items-center justify-between gap-2">
           <div className="shrink-0">
             {onExitToClient && (
               <button
                 type="button"
                 onClick={onExitToClient}
-                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FFF7EC] border border-[#EADFCF] hover:bg-[#F7EBDC] active:scale-95 text-xs font-extrabold text-[#1F1713] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition"
+                className="min-h-[44px] px-3 sm:px-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:bg-[#F7EBDC] active:scale-95 text-xs font-bold text-[#1F1A17] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
               >
                 <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                 <span>App Cliente</span>
@@ -769,7 +770,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
           <div className="flex items-center justify-center gap-1.5 min-w-0">
             <SaboroBrandLogo size="sm" />
-            <span className="px-2 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[10px] font-extrabold whitespace-nowrap">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#1F1A17] text-white text-[10px] font-bold whitespace-nowrap">
               Dono
             </span>
           </div>
@@ -778,7 +779,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             <button
               type="button"
               onClick={() => void onLogout()}
-              className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FFF0F0] border border-[#F3C8CA] hover:bg-[#FFE3E3] active:scale-95 text-[#D71920] text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition"
+              className="min-h-[44px] px-3 sm:px-4 py-2 rounded-full bg-[#FFF0F0] border border-[#E9DCC8] hover:bg-[#FFE3E3] active:scale-95 text-[#C62F2B] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span>Sair</span>
@@ -792,11 +793,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         {isBlocked && (
           <div
             role="alert"
-            className="rounded-3xl p-4 sm:p-5 bg-[#FFF0F0] border-2 border-[#D71920] text-[#7F1D1D] flex items-start gap-3 shadow-xs"
+            className="rounded-[24px] p-4 sm:p-5 bg-[#FFF0F0] border-2 border-[#C62F2B] text-[#7F1D1D] flex items-start gap-3 shadow-xs"
           >
-            <ShieldAlert className="w-5 h-5 text-[#D71920] shrink-0 mt-0.5" />
+            <ShieldAlert className="w-5 h-5 text-[#C62F2B] shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <h2 className="text-sm font-extrabold text-[#D71920]">
+              <h2 className="text-sm font-extrabold text-[#C62F2B]">
                 Loja bloqueada pelo Admin Master
               </h2>
               <p className="text-xs leading-relaxed">
@@ -810,17 +811,17 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         {!loadingStore && !remoteStore && !ownStore && (
           <form
             onSubmit={handleCreateQuickStore}
-            className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3.5"
+            className="bg-white rounded-[24px] p-4 sm:p-5 border border-[#E9DCC8] shadow-xs space-y-3.5"
           >
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-[#D71920]/10 text-[#D71920] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-2xl bg-[#C62F2B]/10 text-[#C62F2B] flex items-center justify-center shrink-0">
                 <Store className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-sm sm:text-base font-extrabold text-[#1F1713]">
+                <h2 className="text-sm sm:text-base font-extrabold text-[#1F1A17]">
                   Finalize o cadastro da sua loja
                 </h2>
-                <p className="text-xs text-[#6E5C52] truncate">
+                <p className="text-xs text-[#5A5048] truncate">
                   Vincule o restaurante e WhatsApp à conta ({user.email}).
                 </p>
               </div>
@@ -834,7 +835,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                 value={setupNome}
                 onChange={(e) => setSetupNome(e.target.value)}
                 placeholder="Nome do Restaurante"
-                className="px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#FDF6EC]/40 border border-[#E9DCC8] text-base sm:text-sm font-semibold text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
               />
               <input
                 type="tel"
@@ -845,12 +846,12 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                 value={setupWhatsapp}
                 onChange={(e) => setSetupWhatsapp(e.target.value)}
                 placeholder="WhatsApp com DDD"
-                className="px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] text-base sm:text-sm font-semibold text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#FDF6EC]/40 border border-[#E9DCC8] text-base sm:text-sm font-semibold text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
               />
               <button
                 type="submit"
                 disabled={savingSetup}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] active:scale-[0.98] text-white text-xs sm:text-sm font-extrabold transition disabled:opacity-60"
+                className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-white text-xs sm:text-sm font-bold transition disabled:opacity-60"
               >
                 {savingSetup ? 'Ativando...' : 'Ativar Minha Loja'}
               </button>
@@ -859,25 +860,63 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         )}
 
         {/* Card Resumo da Loja Ativa */}
-        <section className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-4">
+        <section className="bg-white rounded-[24px] p-4 sm:p-5 border border-[#E9DCC8] shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
-              <StoreAvatarBadge store={currentRestaurantObj} size="lg" animated />
+              <div className="relative shrink-0">
+                <input
+                  ref={logoPhotoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={(e) => void handleQuickLogoUpload(e)}
+                  disabled={uploadingLogo || isBlocked}
+                  className="sr-only"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingLogo || isBlocked}
+                  onClick={() => logoPhotoInputRef.current?.click()}
+                  aria-label={
+                    currentRestaurantObj.logoUrl
+                      ? `Alterar foto da logo de ${storeName}`
+                      : `Adicionar foto da logo de ${storeName}`
+                  }
+                  title={
+                    currentRestaurantObj.logoUrl
+                      ? 'Alterar foto da logo'
+                      : 'Adicionar foto da logo'
+                  }
+                  className="group relative min-w-[56px] min-h-[56px] rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C62F2B] cursor-pointer disabled:cursor-not-allowed block"
+                >
+                  <StoreAvatarBadge store={currentRestaurantObj} size="lg" animated />
+                  {!isBlocked && (
+                    <span
+                      className={`absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full border-2 border-white flex items-center justify-center shadow-xs transition ${
+                        uploadingLogo
+                          ? 'bg-[#1F1A17] text-white'
+                          : 'bg-[#C62F2B] group-hover:bg-[#AE2724] text-white'
+                      }`}
+                    >
+                      <Camera className="w-3.5 h-3.5" strokeWidth={2.2} />
+                    </span>
+                  )}
+                </button>
+              </div>
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-base sm:text-lg font-extrabold text-[#1F1713] truncate">
+                  <h1 className="text-base sm:text-lg font-extrabold text-[#1F1A17] truncate">
                     {storeName}
                   </h1>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-[#5C493F] text-[11px] font-bold whitespace-nowrap">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-[#5A5048] text-[11px] font-bold whitespace-nowrap">
                     {storeCity}
                   </span>
                 </div>
-                <p className="text-xs text-[#6E5C52] tabular-nums">
+                <p className="text-xs text-[#5A5048] tabular-nums">
                   WhatsApp: {storeWhatsapp}
                 </p>
-                <p className="text-xs text-[#6E5C52] tabular-nums">
+                <p className="text-xs text-[#5A5048] tabular-nums">
                   Faturamento:{' '}
-                  <strong className="text-[#1F1713] font-extrabold">
+                  <strong className="text-[#1F1A17] font-extrabold">
                     {formatBRL(totalRevenue)}
                   </strong>
                 </p>
@@ -888,21 +927,21 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
               type="button"
               disabled={togglingOpen || isBlocked}
               onClick={() => void handleToggleStoreOpen()}
-              className={`w-full sm:w-auto min-h-[46px] px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold tracking-wide transition active:scale-[0.98] shrink-0 disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
+              className={`w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold tracking-wide transition active:scale-[0.98] shrink-0 disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
                 isBlocked
-                  ? 'bg-red-100 text-[#D71920] border-2 border-[#D71920]'
+                  ? 'bg-red-100 text-[#C62F2B] border-2 border-[#C62F2B]'
                   : storeIsOpen
-                    ? 'bg-[#D71920] hover:bg-[#B8141A] text-white shadow-xs'
-                    : 'bg-[#FFF0F0] hover:bg-[#FFE3E3] text-[#D71920] border-2 border-[#D71920]'
+                    ? 'bg-[#C62F2B] hover:bg-[#AE2724] text-white shadow-xs'
+                    : 'bg-[#FFF0F0] hover:bg-[#FFE3E3] text-[#C62F2B] border-2 border-[#C62F2B]'
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
                   isBlocked
-                    ? 'bg-[#D71920]'
+                    ? 'bg-[#C62F2B]'
                     : storeIsOpen
                       ? 'bg-white animate-pulse'
-                      : 'bg-[#D71920]'
+                      : 'bg-[#C62F2B]'
                 }`}
               />
               <span>
@@ -932,24 +971,24 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         {/* Abas Exclusivas do Dono da Loja */}
         <nav
           aria-label="Navegação do Painel do Lojista"
-          className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5"
+          className="grid grid-cols-4 gap-1.5"
         >
           <button
             type="button"
             onClick={() => setStoreSubTab('orders')}
-            className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
+            className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap transition ${
               storeSubTab === 'orders'
-                ? 'bg-[#D71920] text-white shadow-xs'
-                : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
+                ? 'bg-[#C62F2B] text-white shadow-xs'
+                : 'bg-white border border-[#E9DCC8] text-[#5A5048] hover:text-[#1F1A17]'
             }`}
           >
             <span>Pedidos</span>
             {mergedOrders.length > 0 && (
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
                   storeSubTab === 'orders'
                     ? 'bg-white/20 text-white'
-                    : 'bg-[#FFF7EC] text-[#D71920]'
+                    : 'bg-[#FDF6EC] text-[#C62F2B]'
                 }`}
               >
                 {mergedOrders.length}
@@ -960,19 +999,19 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           <button
             type="button"
             onClick={() => setStoreSubTab('menu')}
-            className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
+            className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap transition ${
               storeSubTab === 'menu'
-                ? 'bg-[#D71920] text-white shadow-xs'
-                : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
+                ? 'bg-[#C62F2B] text-white shadow-xs'
+                : 'bg-white border border-[#E9DCC8] text-[#5A5048] hover:text-[#1F1A17]'
             }`}
           >
             <span>Cardápio</span>
             {menuItems.length > 0 && (
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                className={`hidden sm:inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
                   storeSubTab === 'menu'
                     ? 'bg-white/20 text-white'
-                    : 'bg-[#FFF7EC] text-[#D71920]'
+                    : 'bg-[#FDF6EC] text-[#C62F2B]'
                 }`}
               >
                 {menuItems.length}
@@ -983,19 +1022,19 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           <button
             type="button"
             onClick={() => setStoreSubTab('coupons')}
-            className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition ${
+            className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap transition ${
               storeSubTab === 'coupons'
-                ? 'bg-[#D71920] text-white shadow-xs'
-                : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
+                ? 'bg-[#C62F2B] text-white shadow-xs'
+                : 'bg-white border border-[#E9DCC8] text-[#5A5048] hover:text-[#1F1A17]'
             }`}
           >
             <span>Cupons</span>
             {storeCoupons.length > 0 && (
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                className={`hidden sm:inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
                   storeSubTab === 'coupons'
                     ? 'bg-white/20 text-white'
-                    : 'bg-[#FFF7EC] text-[#D71920]'
+                    : 'bg-[#FDF6EC] text-[#C62F2B]'
                 }`}
               >
                 {storeCoupons.length}/1
@@ -1003,69 +1042,16 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             )}
           </button>
 
-          {isAdsTabVisible && (
-            <button
-              type="button"
-              onClick={() => setStoreSubTab('admin')}
-              className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
-                storeSubTab === 'admin'
-                  ? 'bg-[#D71920] text-white shadow-xs'
-                  : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
-              }`}
-            >
-              <span
-                className={`inline-flex items-center justify-center shrink-0 ${
-                  storeSubTab === 'admin'
-                    ? 'w-4 h-4'
-                    : 'w-5 h-5 rounded-md bg-[#D71920]'
-                }`}
-              >
-                <img
-                  src="/assets/aistudio/lucros_4415bfec.png"
-                  alt=""
-                  aria-hidden="true"
-                  className="w-3.5 h-3.5 object-contain brightness-0 invert"
-                />
-              </span>
-              <span>Ads</span>
-            </button>
-          )}
-
           <button
             type="button"
-            onClick={() => setStoreSubTab('stories')}
-            className={`min-h-[44px] flex-1 min-w-fit px-2.5 sm:px-3 py-2.5 rounded-2xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
-              storeSubTab === 'stories'
-                ? 'bg-[#D71920] text-white shadow-xs'
-                : 'bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9]'
+            onClick={() => setStoreSubTab('turbinar')}
+            className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center whitespace-nowrap transition ${
+              storeSubTab === 'turbinar'
+                ? 'bg-[#C62F2B] text-white shadow-xs'
+                : 'bg-white border border-[#E9DCC8] text-[#5A5048] hover:text-[#1F1A17]'
             }`}
           >
-            <span
-              className={`inline-flex items-center justify-center shrink-0 ${
-                storeSubTab === 'stories'
-                  ? 'w-4 h-4'
-                  : 'w-5 h-5 rounded-md bg-[#D71920]'
-              }`}
-            >
-              <img
-                src="/assets/aistudio/lucros_4415bfec.png"
-                alt=""
-                aria-hidden="true"
-                className="w-3.5 h-3.5 object-contain brightness-0 invert"
-              />
-            </span>
-            <span>Stories</span>
-            {storeStories.length > 0 && (
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
-                  storeSubTab === 'stories'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[#FFF7EC] text-[#D71920]'
-                }`}
-              >
-                {storeStories.length}
-              </span>
-            )}
+            <span>Turbinar</span>
           </button>
         </nav>
 
@@ -1073,10 +1059,10 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         {storeSubTab === 'orders' && (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3 px-0.5">
-              <h2 className="text-base font-extrabold text-[#1F1713]">
+              <h2 className="text-base font-extrabold text-[#1F1A17]">
                 Pedidos da Loja
               </h2>
-              <span className="text-[11px] font-bold text-[#6E5C52] tabular-nums">
+              <span className="text-[11px] font-bold text-[#5A5048] tabular-nums">
                 {mergedOrders.length === 0
                   ? 'Tempo real'
                   : `${mergedOrders.length} ${mergedOrders.length === 1 ? 'pedido' : 'pedidos'}`}
@@ -1084,11 +1070,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             </div>
 
             {mergedOrders.length === 0 ? (
-              <div className="bg-white rounded-3xl p-8 text-center border border-[#EADFCF] shadow-xs space-y-1.5">
-                <p className="text-sm font-extrabold text-[#1F1713]">
+              <div className="bg-white rounded-[24px] p-8 text-center border border-[#E9DCC8] shadow-xs space-y-1.5">
+                <p className="text-sm font-extrabold text-[#1F1A17]">
                   Aguardando pedidos dos clientes
                 </p>
-                <p className="text-xs text-[#6E5C52] max-w-sm mx-auto leading-relaxed">
+                <p className="text-xs text-[#5A5048] max-w-sm mx-auto leading-relaxed">
                   Assim que um cliente finalizar um pedido real na sua loja pelo App Cliente, ele aparecerá aqui automaticamente.
                 </p>
               </div>
@@ -1142,49 +1128,27 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             storeId={user.uid}
             coupons={storeCoupons}
             maxCoupons={MAX_STORE_COUPONS}
-            onCreateCoupon={(input) => void handleCreateStoreCoupon(input)}
-            onUpdateCoupon={(couponId, patch) => void handleEditStoreCoupon(couponId, patch)}
-            onDeleteCoupon={(couponId) => void handleRemoveStoreCoupon(couponId)}
-            onToggleCoupon={(couponId) => void handleToggleCoupon(couponId)}
+            onSaveStoreCoupon={(input) => void handleSaveStoreCoupon(input)}
             onToast={notify}
             mode="full"
           />
         )}
 
-        {/* ABA 4: IMPULSIONAMENTO EXCLUSIVO DO LOJISTA */}
-        {isAdsTabVisible && storeSubTab === 'admin' && (
-          <section className="space-y-4">
-            <OwnerBoostSection
-              store={currentRestaurantObj}
-              storeCoupons={storeCoupons}
-              storePromoCards={storePromoCards}
-              promoBoostConfig={promoBoostConfig}
-              packages={boostPackages}
-              masterPixKey={masterPixKey}
-              masterWhatsapp={masterWhatsapp}
-              onRequestBoost={(spaceId) =>
-                onRequestStoreBoost?.(user.uid, spaceId, currentRestaurantObj)
-              }
-              onSavePromoCard={onSavePromoCard}
-              onDeletePromoCard={onDeletePromoCard}
-              onToast={notify}
-            />
-          </section>
-        )}
-
-        {/* ABA 5: STORIES DA LOJA */}
-        {storeSubTab === 'stories' && (
-          <OwnerStoriesSection
+        {/* ABA 4: TURBINAR */}
+        {storeSubTab === 'turbinar' && (
+          <OwnerTurbinarSection
             store={currentRestaurantObj}
-            stories={storeStories}
-            onPublishStory={(input) => {
-              if (!ensureNotBlocked()) return;
-              onPublishStoreStory?.(currentRestaurantObj, input);
-            }}
-            onDeleteStory={(storyId) => {
-              if (!ensureNotBlocked()) return;
-              onDeleteStory?.(storyId);
-            }}
+            storeCoupons={storeCoupons}
+            storePromoCards={storePromoCards}
+            storeStories={storeStories}
+            boostPackages={boostPackages}
+            boostRequests={boostRequests}
+            promoBoostConfig={promoBoostConfig}
+            turbinarMasterPricing={turbinarMasterPricing}
+            masterPixKey={masterPixKey}
+            onSavePromoCard={onSavePromoCard}
+            onSubmitTurbinarRequest={onSubmitTurbinarRequest}
+            onEnsureNotBlocked={ensureNotBlocked}
             onToast={notify}
           />
         )}

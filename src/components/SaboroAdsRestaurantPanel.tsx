@@ -22,7 +22,7 @@ type SheetStep = 'config' | 'payment' | 'confirmation';
 type MyAdStatus = 'pendente' | 'no_ar' | 'recusado';
 
 type AdSpaceKey =
-  | 'story_24h'
+  | 'story_48h'
   | 'card_142x188'
   | 'banner_topo'
   | 'selo_fome_20m'
@@ -165,11 +165,11 @@ const CLICK_ACTIONS = [
 
 const SINGLE_SPACES: AdSpaceCatalogItem[] = [
   {
-    id: 'story_24h',
-    name: 'Story Ads (24h)',
-    description: 'Destaque no topo dos Stories do App Cliente durante 24 horas.',
-    price: null,
-    priceLabel: 'a definir',
+    id: 'story_48h',
+    name: 'Story Ads (48h)',
+    description: 'Destaque no topo dos Stories do App Cliente durante 48 horas.',
+    price: 14.9,
+    priceLabel: 'R$ 14,90 / 48h',
   },
   {
     id: 'card_142x188',
@@ -381,7 +381,7 @@ export const SaboroAdsRestaurantPanel: React.FC = () => {
     setAdTitle(
       space.id === 'card_142x188'
         ? 'Combo Smash Brasil'
-        : space.id === 'story_24h'
+        : space.id === 'story_48h'
         ? 'Oferta Relâmpago Hoje'
         : space.id === 'pacote_completo'
         ? 'Semana Smash Brasil Burger'
@@ -1177,7 +1177,7 @@ export const SaboroAdsRestaurantPanel: React.FC = () => {
                             Prévia no App Cliente
                           </span>
 
-                          {activeSheetSpace.id === 'story_24h' ? (
+                          {activeSheetSpace.id === 'story_48h' ? (
                             <div className="w-[152px] h-[230px] mx-auto rounded-[24px] overflow-hidden relative border border-[#E9DCC8] bg-[#1F1A17]">
                               <img
                                 src={activeArtSrc}
@@ -1187,7 +1187,7 @@ export const SaboroAdsRestaurantPanel: React.FC = () => {
                               />
                               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/45 p-3 flex flex-col justify-between">
                                 <span className="text-[10px] font-semibold text-white">
-                                  Brasil Burger · Story 24h
+                                  Brasil Burger · Story 48h
                                 </span>
                                 <p className="text-xs font-bold text-white leading-snug">
                                   {previewDisplayTitle}
@@ -1301,7 +1301,7 @@ export const SaboroAdsRestaurantPanel: React.FC = () => {
                         </p>
                       </div>
                       <span className="text-xs font-semibold text-[#6B5F57]">
-                        7 dias ativos
+                        {activeSheetSpace.id === 'story_48h' ? '48h ativos' : '7 dias ativos'}
                       </span>
                     </div>
 

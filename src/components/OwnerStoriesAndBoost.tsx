@@ -97,7 +97,7 @@ export const OwnerStoriesSection: React.FC<OwnerStoriesSectionProps> = ({
       <div className="bg-white rounded-[22px] p-4 sm:p-5 border border-gray-200/80 shadow-xs space-y-4">
         <div>
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-50 text-[#D92027] text-[11px] font-extrabold">
-            📸 Stories Promocionais (24h)
+            Stories Promocionais (48h)
           </span>
           <h2 className="text-base font-extrabold text-gray-950 mt-1">
             Publicar Story para {store.name}
@@ -248,7 +248,7 @@ export const OwnerStoriesSection: React.FC<OwnerStoriesSectionProps> = ({
             type="submit"
             className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl bg-[#D92027] hover:bg-red-700 text-white text-xs font-extrabold shadow-xs transition active:scale-95"
           >
-            + Publicar Story (24h)
+            + Publicar Story (48h)
           </button>
         </form>
       </div>
@@ -268,7 +268,7 @@ export const OwnerStoriesSection: React.FC<OwnerStoriesSectionProps> = ({
               const expMs = Date.parse(story.expiresAt);
               const hoursLeft = Number.isFinite(expMs)
                 ? Math.max(0, Math.ceil((expMs - now) / 3600000))
-                : 24;
+                : 48;
               const isExpired = hoursLeft <= 0 || story.active === false;
 
               return (

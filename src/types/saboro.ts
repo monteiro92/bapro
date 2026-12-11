@@ -59,7 +59,19 @@ export interface StoreNeighborhoodFee {
 
 export type BoostSpaceId = 'banner_topo' | 'fome_20m' | 'vitrine_gratis';
 
+export type BoostRequestSpaceId =
+  | BoostSpaceId
+  | 'story_48h'
+  | 'card_142x188'
+  | 'pacote_completo';
+
 export type BoostStatus = 'inativo' | 'aguardando_aprovacao' | 'ativo';
+
+export interface TurbinarMasterPricing {
+  story48hPrice: number | null;
+  packageDiscountPct: number;
+  updatedAt?: string;
+}
 
 export type PromoCardStatus =
   | 'rascunho'
@@ -145,13 +157,26 @@ export interface BoostRequest {
   id: string;
   storeId: string;
   storeName: string;
-  spaceId: BoostSpaceId;
+  spaceId: BoostRequestSpaceId;
   packageTitle: string;
   weeklyPrice: number;
-  status: 'aguardando_aprovacao' | 'aprovado' | 'pausado' | 'teste_gratis';
+  status: 'aguardando_aprovacao' | 'aprovado' | 'pausado' | 'recusado' | 'teste_gratis';
   requestedAt: string;
   approvedAt?: string;
+  expiresAt?: string;
   isFreeTrial?: boolean;
+  receiptName?: string;
+  bannerHeadline?: string;
+  vitrineComboText?: string;
+  linkedPromoCardId?: string;
+  storyDraft?: {
+    title: string;
+    subtitle?: string;
+    badgeText: string;
+    priceLabel?: string;
+    couponCode?: string;
+    imageUrl: string;
+  };
 }
 
 export interface PromoStory {

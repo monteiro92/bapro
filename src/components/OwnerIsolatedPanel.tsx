@@ -52,6 +52,7 @@ interface OwnerIsolatedPanelProps {
   onToggleTurbo: () => void;
   onOrderStatusChange: (orderId: string, status: AdminOrderLifecycleStatus) => void;
   onAddMenuItem: (item: MenuItem) => void;
+  onAddMenuItems?: (items: MenuItem[]) => void;
   onUpdateMenuItem: (itemId: string, patch: Partial<MenuItem>) => void;
   onDeleteMenuItem: (itemId: string) => void;
   onToggleMenuItemAvailable: (itemId: string) => void;
@@ -91,6 +92,7 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
   onToggleTurbo,
   onOrderStatusChange,
   onAddMenuItem,
+  onAddMenuItems,
   onUpdateMenuItem,
   onDeleteMenuItem,
   onToggleMenuItemAvailable,
@@ -360,9 +362,11 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
         {/* ABA 2: MEU CARDÁPIO */}
         {activeTab === 'menu' && (
           <OwnerMenuSection
+            storeId={store.id}
             storeName={store.name}
             items={store.menu}
             onAddItem={onAddMenuItem}
+            onAddItems={onAddMenuItems}
             onUpdateItem={onUpdateMenuItem}
             onDeleteItem={onDeleteMenuItem}
             onToggleAvailable={onToggleMenuItemAvailable}

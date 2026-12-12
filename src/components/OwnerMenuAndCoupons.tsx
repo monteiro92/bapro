@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { Camera, X } from 'lucide-react';
+import { Camera, ScanLine, X } from 'lucide-react';
 import {
   formatBRL,
   generateStoreCouponCode,
@@ -9,11 +9,14 @@ import {
 } from '../data/saboroData';
 import { auth, storage } from '../firebase';
 import { Coupon, MenuItem } from '../types/saboro';
+import { MenuScanSheet } from './MenuScanSheet';
 
 export interface OwnerMenuSectionProps {
+  storeId?: string;
   storeName: string;
   items: MenuItem[];
   onAddItem: (item: MenuItem) => void;
+  onAddItems?: (items: MenuItem[]) => void;
   onUpdateItem: (itemId: string, patch: Partial<MenuItem>) => void;
   onDeleteItem: (itemId: string) => void;
   onToggleAvailable: (itemId: string) => void;
@@ -80,9 +83,11 @@ async function compressMenuImageFallback(file: File): Promise<string> {
 }
 
 export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
+  storeId,
   storeName,
   items,
   onAddItem,
+  onAddItems,
   onUpdateItem,
   onDeleteItem,
   onToggleAvailable,
@@ -91,6 +96,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const [isScanSheetOpen, setIsScanSheetOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
@@ -234,7 +240,8 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
       setPriceError('');
     }
 
-    if (!cleanImg) {
+    const requirePhoto = !editingItem || Boolean(editingItem.imageUrl);
+    if (requirePhoto && !cleanImg) {
       setPhotoError('Adicione uma foto');
       hasError = true;
     } else {
@@ -253,7 +260,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
         price: parsedPrice,
         description: cleanDesc,
         tag: cleanTag,
-        imageUrl: cleanImg,
+        ...(cleanImg ? { imageUrl: cleanImg } : {}),
       });
       setBrokenImgIds((prev) => {
         if (!prev[editingItem.id]) return prev;
@@ -284,24 +291,53 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     closeSheet();
   };
 
+  const handleImportScannedItems = (scannedItems: MenuItem[]) => {
+    if (scannedItems.length === 0) return;
+    if (onAddItems) {
+      onAddItems(scannedItems);
+      return;
+    }
+    for (let i = scannedItems.length - 1; i >= 0; i -= 1) {
+      onAddItem(scannedItems[i]);
+    }
+  };
+
   return (
     <section className="space-y-4 pb-24 font-['Inter',sans-serif]">
       {/* Cabeçalho da Lista */}
-      <div className="px-0.5 space-y-0.5">
-        <h2 className="text-lg font-extrabold text-[#1F1A17]">
-          Cardápio
-        </h2>
-        <p className="text-xs font-medium text-[#5A5048] tabular-nums">
-          {counts.total} itens · {counts.available} disponíveis · {counts.soldout} esgotados
-        </p>
+      <div className="px-0.5 flex items-center justify-between gap-3">
+        <div className="space-y-0.5 min-w-0">
+          <h2 className="text-lg font-extrabold text-[#1F1A17]">
+            Cardápio
+          </h2>
+          <p className="text-xs font-medium text-[#5A5048] tabular-nums">
+            {counts.total} itens · {counts.available} disponíveis · {counts.soldout} esgotados
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIsScanSheetOpen(true)}
+          className="min-h-[44px] px-3.5 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B] hover:bg-[#FFF5F5] text-xs font-bold text-[#1F1A17] inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+        >
+          <ScanLine className="w-4 h-4 text-[#C62F2B]" strokeWidth={2.2} />
+          <span>Escanear cardápio</span>
+        </button>
       </div>
 
       {/* Lista de Itens */}
       {items.length === 0 ? (
-        <div className="bg-white rounded-[24px] p-8 text-center border border-[#E9DCC8]">
+        <div className="bg-white rounded-[24px] p-8 text-center border border-[#E9DCC8] space-y-4">
           <p className="text-sm font-semibold text-[#5A5048]">
             Seu cardápio ainda está vazio. Toque em + Novo produto.
           </p>
+          <button
+            type="button"
+            onClick={() => setIsScanSheetOpen(true)}
+            className="min-h-[44px] px-5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B] text-xs font-bold text-[#1F1A17] inline-flex items-center gap-2 transition cursor-pointer"
+          >
+            <ScanLine className="w-4 h-4 text-[#C62F2B]" strokeWidth={2.2} />
+            <span>Escanear cardápio por foto</span>
+          </button>
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -709,6 +745,16 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
           </div>
         </div>
       )}
+
+      {/* Bottom Sheet: Escanear cardápio */}
+      <MenuScanSheet
+        isOpen={isScanSheetOpen}
+        storeId={storeId || auth.currentUser?.uid || ''}
+        storeName={storeName}
+        onClose={() => setIsScanSheetOpen(false)}
+        onImportItems={handleImportScannedItems}
+        onToast={onToast}
+      />
     </section>
   );
 };

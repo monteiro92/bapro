@@ -19,7 +19,7 @@ import {
 } from './OwnerMenuAndCoupons';
 import { OwnerStoreIdentityEditor, uploadStoreLogoPhoto } from './OwnerStoreIdentityEditor';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
-import { OwnerTurbinarSection, OwnerTurbinarSectionProps } from './OwnerTurbinarSection';
+import { OwnerTurbinarSection } from './OwnerTurbinarSection';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 import {
@@ -40,6 +40,7 @@ import {
   setStoreStatusFirestore,
   StoreStatusDoc,
   subscribeOwnStoreCoupons,
+  subscribeStoreTurbinarAds,
 } from '../firebase';
 import {
   AdminOrderLifecycleStatus,
@@ -55,6 +56,7 @@ import {
   PromoCarouselCard,
   PromoStory,
   Restaurant,
+  TurbinarAdDoc,
   TurbinarMasterPricing,
 } from '../types/saboro';
 import { AdminOrderCard } from './AdminOrderCard';
@@ -92,7 +94,6 @@ export interface PainelRestauranteProps {
   masterPixKey?: string;
   masterWhatsapp?: string;
   onRequestStoreBoost?: (storeId: string, spaceId: BoostSpaceId, fallbackStore?: Restaurant) => void;
-  onSubmitTurbinarRequest?: OwnerTurbinarSectionProps['onSubmitTurbinarRequest'];
   storeAdsEnabled?: boolean;
   stories?: PromoStory[];
   onPublishStoreStory?: (store: Restaurant, input: OwnerStoryInput) => void;
@@ -137,7 +138,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   masterPixKey = DEFAULT_MASTER_PIX_KEY,
   masterWhatsapp: _masterWhatsapp,
   onRequestStoreBoost: _onRequestStoreBoost,
-  onSubmitTurbinarRequest,
   storeAdsEnabled: _storeAdsEnabled = true,
   stories = [],
   onPublishStoreStory: _onPublishStoreStory,
@@ -157,6 +157,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   >({});
   const [localMenu, setLocalMenu] = useState<MenuItem[]>([]);
   const [localCoupons, setLocalCoupons] = useState<Coupon[]>([]);
+  const [turbinarAds, setTurbinarAds] = useState<TurbinarAdDoc[]>([]);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
 
   // Setup rápido se usuário autenticou sem documento de loja ainda
@@ -288,6 +289,14 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     return () => unsub();
   }, [user.uid]);
 
+  // Escuta anúncios pagos via PIX Asaas da loja em tempo real
+  useEffect(() => {
+    const unsub = subscribeStoreTurbinarAds(user.uid, (ads) => {
+      setTurbinarAds(ads);
+    });
+    return () => unsub();
+  }, [user.uid]);
+
   const remoteStoreExtended = remoteStore as (PartnerStoreDoc & { cidade?: string }) | null;
 
   const isBlocked = Boolean(
@@ -375,11 +384,15 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   }, [mergedOrders, ownStore]);
 
   const currentRestaurantObj = useMemo<Restaurant>(() => {
+    const resolvedCpfCnpj = remoteStore?.cpfCnpj || ownStore?.cpfCnpj;
+    const resolvedAsaasCustomerId = remoteStore?.asaasCustomerId || ownStore?.asaasCustomerId;
     if (ownStore) {
       const resolvedLogo = ownStore.logoUrl || localLogoUrl || undefined;
       return {
         ...ownStore,
         ...(resolvedLogo ? { logoUrl: resolvedLogo } : {}),
+        ...(resolvedCpfCnpj ? { cpfCnpj: resolvedCpfCnpj } : {}),
+        ...(resolvedAsaasCustomerId ? { asaasCustomerId: resolvedAsaasCustomerId } : {}),
         isOpen: storeIsOpen,
         bloqueada: isBlocked,
         liveOrders: mergedOrders,
@@ -400,6 +413,8 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       category: cat,
       icon: remoteStore?.icone || getStoreAvatarTheme({ name: storeName, category: cat }).icon,
       ...(resolvedLogo ? { logoUrl: resolvedLogo } : {}),
+      ...(resolvedCpfCnpj ? { cpfCnpj: resolvedCpfCnpj } : {}),
+      ...(resolvedAsaasCustomerId ? { asaasCustomerId: resolvedAsaasCustomerId } : {}),
       rating: 5.0,
       deliveryFee: 0,
       eta: '25-35 min',
@@ -544,6 +559,20 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       setLocalMenu((prev) => [newItem, ...prev]);
     }
     notify('Produto adicionado');
+  };
+
+  const handleAddMenuItems = (newItems: MenuItem[]) => {
+    if (!ensureNotBlocked() || newItems.length === 0) return;
+    if (ownStore && onUpdateOwnStore) {
+      onUpdateOwnStore({ menu: [...newItems, ...ownStore.menu] });
+    } else {
+      setLocalMenu((prev) => [...newItems, ...prev]);
+    }
+    notify(
+      newItems.length === 1
+        ? '1 item adicionado ao cardápio'
+        : `${newItems.length} itens adicionados ao cardápio`
+    );
   };
 
   const handleUpdateMenuItem = (itemId: string, patch: Partial<MenuItem>) => {
@@ -1111,9 +1140,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         {/* ABA 2: CARDÁPIO */}
         {storeSubTab === 'menu' && (
           <OwnerMenuSection
+            storeId={user.uid}
             storeName={storeName}
             items={menuItems}
             onAddItem={handleAddMenuItem}
+            onAddItems={handleAddMenuItems}
             onUpdateItem={handleUpdateMenuItem}
             onDeleteItem={handleDeleteMenuItem}
             onToggleAvailable={handleToggleItemAvailability}
@@ -1137,17 +1168,17 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         {/* ABA 4: TURBINAR */}
         {storeSubTab === 'turbinar' && (
           <OwnerTurbinarSection
+            user={user}
             store={currentRestaurantObj}
             storeCoupons={storeCoupons}
             storePromoCards={storePromoCards}
             storeStories={storeStories}
+            turbinarAds={turbinarAds}
             boostPackages={boostPackages}
             boostRequests={boostRequests}
             promoBoostConfig={promoBoostConfig}
             turbinarMasterPricing={turbinarMasterPricing}
-            masterPixKey={masterPixKey}
-            onSavePromoCard={onSavePromoCard}
-            onSubmitTurbinarRequest={onSubmitTurbinarRequest}
+            onCpfCnpjSaved={(cpfCnpj) => onUpdateOwnStore?.({ cpfCnpj })}
             onEnsureNotBlocked={ensureNotBlocked}
             onToast={notify}
           />

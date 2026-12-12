@@ -107,6 +107,8 @@
         },
         "icone": { "type": "string", "minLength": 1, "maxLength": 16 },
         "logoUrl": { "type": "string", "maxLength": 500 },
+        "cpfCnpj": { "type": "string", "pattern": "^[0-9]{11,14}$" },
+        "asaasCustomerId": { "type": "string", "maxLength": 128 },
         "turboDelivery": { "type": "boolean", "description": "Indica se a loja oferece Entrega Turbo em até 20 minutos." },
         "adsTabEnabled": { "type": "boolean", "description": "Controla visibilidade da aba Ads no painel da loja pelo Admin Master." },
         "bloqueada": { "type": "boolean", "description": "Indica se a loja foi bloqueada pelo Admin Master." },
@@ -264,6 +266,7 @@
         "pricePaid": { "type": "number" },
         "durationDays": { "type": "number" },
         "rejectionReason": { "type": "string", "maxLength": 240 },
+        "pausedRemainingMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
@@ -271,13 +274,20 @@
     },
     "PlatformConfig": {
       "title": "PlatformConfig",
-      "description": "Configurações globais controladas pelo Master Admin (impulsionamentos e ativação/desativação do app cliente).",
+      "description": "Configurações globais controladas pelo Master Admin (impulsionamentos, preços do Turbinar e ativação do app cliente).",
       "type": "object",
       "properties": {
         "pricePerPeriod": { "type": "number" },
         "durationDays": { "type": "number" },
         "approvalMode": { "type": "string", "enum": ["manual", "automatico"] },
         "customerVitrineEnabled": { "type": "boolean" },
+        "story48hPrice": { "type": ["number", "null"] },
+        "cardPrice": { "type": "number" },
+        "cardDurationDays": { "type": "number" },
+        "bannerPrice": { "type": "number" },
+        "fomePrice": { "type": "number" },
+        "vitrinePrice": { "type": "number" },
+        "packageDiscountPct": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["updatedAt"]
@@ -290,12 +300,89 @@
         "paymentId": { "type": "string", "minLength": 2, "maxLength": 128 },
         "lojaId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "planoId": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "status": { "type": "string", "enum": ["PENDING", "RECEIVED", "CONFIRMED"] },
+        "status": { "type": "string", "enum": ["PENDING", "RECEIVED", "CONFIRMED", "OVERDUE", "REFUNDED", "DELETED"] },
         "valor": { "type": "number" },
-        "tipo": { "type": "string", "enum": ["destaque", "cupom", "selo", "promo_card"] },
-        "promoCardId": { "type": "string", "maxLength": 128 }
+        "tipo": { "type": "string", "enum": ["destaque", "cupom", "selo", "promo_card", "turbinar"] },
+        "promoCardId": { "type": "string", "maxLength": 128 },
+        "turbinarAdId": { "type": "string", "maxLength": 128 }
       },
       "required": ["paymentId", "lojaId", "planoId", "status", "valor", "tipo"]
+    },
+    "TurbinarAd": {
+      "title": "TurbinarAd",
+      "description": "Pedido e status em tempo real de anúncios pagos via Asaas PIX automático (somente escrita via Admin SDK).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "storeName": { "type": "string", "maxLength": 120 },
+        "spaceId": { "type": "string", "enum": ["story_48h", "card_142x188", "banner_topo", "fome_20m", "vitrine_gratis", "pacote_completo"] },
+        "spaceTitle": { "type": "string", "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 160 },
+        "amount": { "type": "number" },
+        "durationHours": { "type": "number" },
+        "status": { "type": "string", "enum": ["aguardando_pagamento", "no_ar", "pausado", "expirado", "cancelado", "encerrado"] },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "paymentStatus": { "type": "string" },
+        "qrPayload": { "type": "string" },
+        "qrEncodedImage": { "type": "string" },
+        "qrExpiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "confirmedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "pausedRemainingMs": { "type": "number" }
+      },
+      "required": ["id", "storeId", "spaceId", "amount", "status", "paymentId", "createdAt"]
+    },
+    "PromoStory": {
+      "title": "PromoStory",
+      "description": "Stories promocionais ativos na barra do topo da Home (48h para lojas).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "storeId": { "type": "string", "maxLength": 140 },
+        "storeName": { "type": "string", "maxLength": 120 },
+        "shortLabel": { "type": "string", "maxLength": 40 },
+        "badgeText": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 120 },
+        "imageUrl": { "type": "string", "maxLength": 400000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "active": { "type": "boolean" },
+        "pausedRemainingMs": { "type": "number" }
+      },
+      "required": ["id", "storeId", "storeName", "title", "imageUrl", "createdAt", "expiresAt"]
+    },
+    "PublicStoreBoost": {
+      "title": "PublicStoreBoost",
+      "description": "Espelho público não sensível dos espaços pagos ativos por loja na Home.",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "storeName": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 100 },
+        "bannerActive": { "type": "boolean" },
+        "bannerExpiresAt": { "type": "string", "format": "date-time" },
+        "fomeActive": { "type": "boolean" },
+        "fomeExpiresAt": { "type": "string", "format": "date-time" },
+        "vitrineActive": { "type": "boolean" },
+        "vitrineExpiresAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId"]
+    },
+    "AiScan": {
+      "title": "AiScan",
+      "description": "Registro de leituras bem-sucedidas de cardápio com IA por loja para acompanhamento mensal no Master.",
+      "type": "object",
+      "properties": {
+        "store_id": { "type": "string", "minLength": 1, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "created_at": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "images": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "items": { "type": "integer", "minimum": 1, "maximum": 150 }
+      },
+      "required": ["store_id", "user_id", "created_at", "images", "items"]
     }
   },
   "firestore": {
@@ -350,6 +437,22 @@
     "/asaas_payments/{paymentId}": {
       "schema": { "$ref": "#/entities/AsaasPayment" },
       "description": "Pagamentos PIX Asaas gravados somente pelo servidor (Admin SDK)."
+    },
+    "/turbinar_ads/{adId}": {
+      "schema": { "$ref": "#/entities/TurbinarAd" },
+      "description": "Anúncios Turbinar pagos via Asaas PIX automático (somente leitura pelo dono ou admin; gravação exclusiva via servidor)."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/PromoStory" },
+      "description": "Stories promocionais exibidos no topo da Home."
+    },
+    "/public_store_boosts/{storeId}": {
+      "schema": { "$ref": "#/entities/PublicStoreBoost" },
+      "description": "Espelho público não sensível dos impulsionamentos ativos de lojas na Home."
+    },
+    "/ai_scans/{scanId}": {
+      "schema": { "$ref": "#/entities/AiScan" },
+      "description": "Registro mensal de usos bem-sucedidos de Melhorar com IA no escaneamento de cardápio."
     }
   }
 }

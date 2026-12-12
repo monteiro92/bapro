@@ -32,7 +32,10 @@ import {
   Coupon,
   PromoBoostConfig,
   PromoCarouselCard,
+  PromoStory,
+  PublicStoreBoostDoc,
   StoreNeighborhoodFee,
+  TurbinarAdDoc,
 } from './types/saboro';
 
 const app = initializeApp(firebaseConfig);
@@ -261,6 +264,8 @@ export interface PartnerStoreDoc {
   categoria?: Exclude<CategoryKey, 'Todos'>;
   icone?: string;
   logoUrl?: string;
+  cpfCnpj?: string;
+  asaasCustomerId?: string;
   turboDelivery?: boolean;
   neighborhoodFees?: StoreNeighborhoodFee[];
 }
@@ -874,5 +879,305 @@ export async function deleteAdminCouponFirestore(couponId: string): Promise<bool
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+export async function saveStoreCpfCnpjFirestore(
+  storeUid: string,
+  cpfCnpjDigits: string
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || isVerifiedAdminUser(user) || user.uid !== storeUid) return false;
+  const digits = cpfCnpjDigits.replace(/\D/g, '').slice(0, 14);
+  if (digits.length !== 11 && digits.length !== 14) return false;
+  try {
+    await setDoc(
+      doc(db, 'stores', storeUid),
+      {
+        cpfCnpj: digits,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar CPF/CNPJ no perfil da loja:', error);
+    return false;
+  }
+}
+
+export interface TurbinarPricingConfigDoc {
+  story48hPrice: number | null;
+  cardPrice: number;
+  cardDurationDays: number;
+  bannerPrice: number;
+  fomePrice: number;
+  vitrinePrice: number;
+  packageDiscountPct: number;
+  updatedAt?: string;
+}
+
+export function subscribeTurbinarPricing(
+  onData: (pricing: TurbinarPricingConfigDoc) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'platform_config', 'turbinar_pricing'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data() as Partial<TurbinarPricingConfigDoc>;
+      onData({
+        story48hPrice:
+          d.story48hPrice === null
+            ? null
+            : typeof d.story48hPrice === 'number' && Number.isFinite(d.story48hPrice) && d.story48hPrice > 0
+              ? d.story48hPrice
+              : 14.9,
+        cardPrice: typeof d.cardPrice === 'number' && d.cardPrice >= 1 ? d.cardPrice : 24.9,
+        cardDurationDays:
+          typeof d.cardDurationDays === 'number' && d.cardDurationDays >= 1
+            ? Math.round(d.cardDurationDays)
+            : 7,
+        bannerPrice: typeof d.bannerPrice === 'number' && d.bannerPrice >= 0 ? d.bannerPrice : 49.9,
+        fomePrice: typeof d.fomePrice === 'number' && d.fomePrice >= 0 ? d.fomePrice : 39.9,
+        vitrinePrice: typeof d.vitrinePrice === 'number' && d.vitrinePrice >= 0 ? d.vitrinePrice : 29.9,
+        packageDiscountPct:
+          typeof d.packageDiscountPct === 'number' &&
+          d.packageDiscountPct >= 1 &&
+          d.packageDiscountPct <= 99
+            ? d.packageDiscountPct
+            : 25,
+        updatedAt: d.updatedAt,
+      });
+    },
+    (error) => {
+      console.warn('Preços do Turbinar indisponíveis no Firestore:', error);
+    }
+  );
+}
+
+export async function saveTurbinarPricingFirestore(
+  pricing: TurbinarPricingConfigDoc
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  try {
+    await setDoc(doc(db, 'platform_config', 'turbinar_pricing'), {
+      story48hPrice:
+        pricing.story48hPrice !== null && Number.isFinite(pricing.story48hPrice) && pricing.story48hPrice >= 1
+          ? Math.round(pricing.story48hPrice * 100) / 100
+          : null,
+      cardPrice: Math.max(1, Math.round(Number(pricing.cardPrice) * 100) / 100),
+      cardDurationDays: Math.max(1, Math.min(365, Math.round(Number(pricing.cardDurationDays) || 7))),
+      bannerPrice: Math.max(0, Math.round(Number(pricing.bannerPrice) * 100) / 100),
+      fomePrice: Math.max(0, Math.round(Number(pricing.fomePrice) * 100) / 100),
+      vitrinePrice: Math.max(0, Math.round(Number(pricing.vitrinePrice) * 100) / 100),
+      packageDiscountPct: Math.max(
+        1,
+        Math.min(99, Math.round(Number(pricing.packageDiscountPct) || 25))
+      ),
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar preços do Turbinar no Firestore:', error);
+    return false;
+  }
+}
+
+export function subscribeStoreTurbinarAds(
+  storeId: string,
+  onData: (ads: TurbinarAdDoc[]) => void
+): Unsubscribe {
+  if (!storeId) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'turbinar_ads'),
+    where('storeId', '==', storeId),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs
+        .map((d) => d.data() as TurbinarAdDoc)
+        .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+      onData(rows);
+    },
+    (error) => {
+      console.warn('Anúncios Turbinar da loja indisponíveis no momento:', error);
+    }
+  );
+}
+
+export function subscribeAllTurbinarAdsForAdmin(
+  onData: (ads: TurbinarAdDoc[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'turbinar_ads'), limit(150));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs
+        .map((d) => d.data() as TurbinarAdDoc)
+        .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+      onData(rows);
+    },
+    (error) => {
+      console.warn('Anúncios Turbinar administrativos indisponíveis:', error);
+    }
+  );
+}
+
+export function subscribePublicStories(
+  onData: (stories: PromoStory[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'stories'), limit(80));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => d.data() as PromoStory));
+    },
+    (error) => {
+      console.warn('Stories remotos indisponíveis no momento:', error);
+    }
+  );
+}
+
+export async function saveStoryFirestore(story: PromoStory): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  const cleanId = sanitizeId(story.id, `story-${Date.now()}`);
+  try {
+    const cleanPayload: Record<string, unknown> = {
+      ...story,
+      id: cleanId,
+      updatedAt: new Date().toISOString(),
+    };
+    Object.keys(cleanPayload).forEach((k) => {
+      if (cleanPayload[k] === undefined) delete cleanPayload[k];
+    });
+    await setDoc(doc(db, 'stories', cleanId), cleanPayload, { merge: true });
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar Story no Firestore:', error);
+    return false;
+  }
+}
+
+export async function deleteStoryFirestore(storyId: string): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  const cleanId = sanitizeId(storyId, '');
+  if (!cleanId) return false;
+  try {
+    await deleteDoc(doc(db, 'stories', cleanId));
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível excluir Story no Firestore:', error);
+    return false;
+  }
+}
+
+export function subscribePublicStoreBoosts(
+  onData: (map: Record<string, PublicStoreBoostDoc>) => void
+): Unsubscribe {
+  const q = query(collection(db, 'public_store_boosts'), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Record<string, PublicStoreBoostDoc> = {};
+      snapshot.docs.forEach((documento) => {
+        const d = documento.data() as PublicStoreBoostDoc;
+        if (d.storeId) map[d.storeId] = d;
+      });
+      onData(map);
+    },
+    (error) => {
+      console.warn('Boosts públicos indisponíveis no momento:', error);
+    }
+  );
+}
+
+export async function savePublicStoreBoostFirestore(
+  storeId: string,
+  patch: Partial<PublicStoreBoostDoc>
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  const cleanId = sanitizeId(storeId, '');
+  if (!cleanId) return false;
+  try {
+    const payload: Record<string, unknown> = {
+      ...patch,
+      storeId: cleanId,
+      updatedAt: new Date().toISOString(),
+    };
+    Object.keys(payload).forEach((k) => {
+      if (payload[k] === undefined) delete payload[k];
+    });
+    await setDoc(doc(db, 'public_store_boosts', cleanId), payload, { merge: true });
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar public_store_boosts:', error);
+    return false;
+  }
+}
+
+export interface AiScanRecord {
+  id: string;
+  store_id: string;
+  user_id: string;
+  created_at: string;
+  images: number;
+  items: number;
+}
+
+export function getCurrentBrazilMonthStartIso(): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+    }).formatToParts(new Date());
+    const year = parts.find((p) => p.type === 'year')?.value || String(new Date().getUTCFullYear());
+    const month =
+      parts.find((p) => p.type === 'month')?.value ||
+      String(new Date().getUTCMonth() + 1).padStart(2, '0');
+    return `${year}-${month}-01T00:00:00.000Z`;
+  } catch {
+    const now = new Date();
+    return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01T00:00:00.000Z`;
+  }
+}
+
+export function subscribeMonthlyAiScans(
+  onData: (scans: AiScanRecord[]) => void
+): Unsubscribe {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    onData([]);
+    return () => {};
+  }
+
+  const monthStartIso = getCurrentBrazilMonthStartIso();
+  const q = query(
+    collection(db, 'ai_scans'),
+    where('created_at', '>=', monthStartIso),
+    limit(500)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs.map((documento) => ({
+        id: documento.id,
+        ...(documento.data() as Omit<AiScanRecord, 'id'>),
+      }));
+      onData(rows);
+    },
+    (error) => {
+      console.warn('Uso mensal de IA indisponível no momento:', error);
+    }
+  );
 }
 

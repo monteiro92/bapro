@@ -297,13 +297,36 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
 
   const handleTogglePauseCard = (card: PromoCarouselCard) => {
     const eff = resolveEffectivePromoCardStatus(card);
-    const nextStatus: PromoCardStatus = eff === 'ativo' ? 'pausado' : 'ativo';
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    if (eff === 'ativo') {
+      const endsMs = Date.parse(card.ends_at);
+      const remainingMs = Number.isFinite(endsMs) ? Math.max(0, endsMs - nowMs) : 0;
+      onSavePromoCard({
+        ...card,
+        status: 'pausado',
+        pausedRemainingMs: remainingMs,
+        updatedAt: nowIso,
+      });
+      onToast(`Card "${card.title}" pausado (tempo restante preservado).`);
+      return;
+    }
+
+    const fallbackMs = Number(card.durationDays || promoBoostConfig.durationDays || 7) * 86400000;
+    const restoredMs = Math.max(
+      60 * 1000,
+      typeof card.pausedRemainingMs === 'number' && card.pausedRemainingMs > 0
+        ? card.pausedRemainingMs
+        : fallbackMs
+    );
     onSavePromoCard({
       ...card,
-      status: nextStatus,
-      updatedAt: new Date().toISOString(),
+      status: 'ativo',
+      ends_at: new Date(nowMs + restoredMs).toISOString(),
+      pausedRemainingMs: undefined,
+      updatedAt: nowIso,
     });
-    onToast(nextStatus === 'ativo' ? `Card "${card.title}" reativado!` : `Card "${card.title}" pausado.`);
+    onToast(`Card "${card.title}" reativado com o tempo restante!`);
   };
 
   return (

@@ -84,6 +84,8 @@ service cloud.firestore {
             data.logoUrl.size() <= 500 &&
             (data.logoUrl == '' || data.logoUrl.matches('^https?://.*') || data.logoUrl.matches('^/.*'))
           )) &&
+          (!('cpfCnpj' in data) || (data.cpfCnpj is string && data.cpfCnpj.matches('^[0-9]{11,14}$'))) &&
+          (!('asaasCustomerId' in data) || (data.asaasCustomerId is string && data.asaasCustomerId.size() <= 128)) &&
           (!('turboDelivery' in data) || data.turboDelivery is bool) &&
           (!('adsTabEnabled' in data) || data.adsTabEnabled is bool) &&
           (!('bloqueada' in data) || data.bloqueada is bool) &&
@@ -123,7 +125,7 @@ service cloud.firestore {
         !isAdmin() &&
         storeId == request.auth.uid &&
         request.resource.data.keys().hasAll(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'createdAt']) &&
-        request.resource.data.keys().hasOnly(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'bloqueada', 'cidade', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'bloqueada', 'cidade', 'cpfCnpj', 'createdAt']) &&
         isValidStore(request.resource.data) &&
         request.resource.data.get('bloqueada', false) == false &&
         (
@@ -154,7 +156,7 @@ service cloud.firestore {
             resource.data.get('bloqueada', false) == false &&
             request.resource.data.get('bloqueada', false) == resource.data.get('bloqueada', false) &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl', 'cidade', 'neighborhoodFees', 'updatedAt'
+              'nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl', 'cidade', 'cpfCnpj', 'neighborhoodFees', 'updatedAt'
             ])
           )
         );
@@ -554,10 +556,11 @@ service cloud.firestore {
           (!('targetCouponCode' in data) || (data.targetCouponCode is string && data.targetCouponCode.size() <= 32)) &&
           (!('promoFilterKey' in data) || (data.promoFilterKey is string && data.promoFilterKey.size() <= 64)) &&
           (!('paymentId' in data) || (data.paymentId is string && data.paymentId.size() <= 128)) &&
-          (!('paymentStatus' in data) || data.paymentStatus in ['PENDING', 'RECEIVED', 'CONFIRMED']) &&
+          (!('paymentStatus' in data) || data.paymentStatus in ['PENDING', 'RECEIVED', 'CONFIRMED', 'OVERDUE', 'REFUNDED', 'DELETED']) &&
           (!('pricePaid' in data) || ((data.pricePaid is int || data.pricePaid is float) && data.pricePaid >= 0 && data.pricePaid <= 100000)) &&
           (!('durationDays' in data) || ((data.durationDays is int || data.durationDays is float) && data.durationDays >= 1 && data.durationDays <= 365)) &&
           (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 240)) &&
+          (!('pausedRemainingMs' in data) || ((data.pausedRemainingMs is int || data.pausedRemainingMs is float) && data.pausedRemainingMs >= 0 && data.pausedRemainingMs <= 31536000000)) &&
           isNonEmptyString(data.createdAt, 64) &&
           (!('updatedAt' in data) || isNonEmptyString(data.updatedAt, 64));
       }
@@ -583,7 +586,8 @@ service cloud.firestore {
           !('paymentId' in request.resource.data) &&
           !('paymentStatus' in request.resource.data) &&
           !('pricePaid' in request.resource.data) &&
-          !('rejectionReason' in request.resource.data)
+          !('rejectionReason' in request.resource.data) &&
+          !('pausedRemainingMs' in request.resource.data)
         )
       );
 
@@ -628,7 +632,43 @@ service cloud.firestore {
           isNonEmptyString(request.resource.data.updatedAt, 64)
         ) ||
         (
+          configId == 'turbinar_pricing' &&
+          request.resource.data.keys().hasAll([
+            'cardPrice', 'cardDurationDays', 'bannerPrice',
+            'fomePrice', 'vitrinePrice', 'packageDiscountPct', 'updatedAt'
+          ]) &&
+          request.resource.data.keys().hasOnly([
+            'story48hPrice', 'cardPrice', 'cardDurationDays', 'bannerPrice',
+            'fomePrice', 'vitrinePrice', 'packageDiscountPct', 'updatedAt'
+          ]) &&
+          (!('story48hPrice' in request.resource.data) || request.resource.data.story48hPrice == null || (
+            (request.resource.data.story48hPrice is int || request.resource.data.story48hPrice is float) &&
+            request.resource.data.story48hPrice >= 1 &&
+            request.resource.data.story48hPrice <= 10000
+          )) &&
+          (request.resource.data.cardPrice is int || request.resource.data.cardPrice is float) &&
+          request.resource.data.cardPrice >= 1 &&
+          request.resource.data.cardPrice <= 10000 &&
+          (request.resource.data.cardDurationDays is int || request.resource.data.cardDurationDays is float) &&
+          request.resource.data.cardDurationDays >= 1 &&
+          request.resource.data.cardDurationDays <= 365 &&
+          (request.resource.data.bannerPrice is int || request.resource.data.bannerPrice is float) &&
+          request.resource.data.bannerPrice >= 0 &&
+          request.resource.data.bannerPrice <= 10000 &&
+          (request.resource.data.fomePrice is int || request.resource.data.fomePrice is float) &&
+          request.resource.data.fomePrice >= 0 &&
+          request.resource.data.fomePrice <= 10000 &&
+          (request.resource.data.vitrinePrice is int || request.resource.data.vitrinePrice is float) &&
+          request.resource.data.vitrinePrice >= 0 &&
+          request.resource.data.vitrinePrice <= 10000 &&
+          (request.resource.data.packageDiscountPct is int || request.resource.data.packageDiscountPct is float) &&
+          request.resource.data.packageDiscountPct >= 1 &&
+          request.resource.data.packageDiscountPct <= 99 &&
+          isNonEmptyString(request.resource.data.updatedAt, 64)
+        ) ||
+        (
           configId != 'app_launch' &&
+          configId != 'turbinar_pricing' &&
           request.resource.data.keys().hasAll(['pricePerPeriod', 'durationDays', 'approvalMode']) &&
           request.resource.data.keys().hasOnly(['pricePerPeriod', 'durationDays', 'approvalMode', 'updatedAt']) &&
           (request.resource.data.pricePerPeriod is int || request.resource.data.pricePerPeriod is float) &&
@@ -653,6 +693,105 @@ service cloud.firestore {
         isAdmin() || resource.data.lojaId == request.auth.uid
       );
       allow create, update, delete: if false;
+    }
+
+    // Turbinar Ads (Server Admin SDK writes only; store owner and admin can read in real time)
+    match /turbinar_ads/{adId} {
+      allow get: if isSignedIn() && isValidId(adId) && (
+        isAdmin() || resource.data.storeId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.storeId == request.auth.uid
+      );
+      allow create, update, delete: if false;
+    }
+
+    // Stories (Public read for Home bar; only Admin Master or backend Admin SDK can write)
+    match /stories/{storyId} {
+      function isValidStory(data) {
+        return isValidId(storyId) &&
+          data.keys().hasAll(['id', 'storeId', 'storeName', 'title', 'imageUrl', 'createdAt', 'expiresAt']) &&
+          data.keys().hasOnly([
+            'id', 'storeId', 'storeName', 'shortLabel', 'avatarIcon', 'avatarUrl', 'avatarBgHex',
+            'badgeText', 'title', 'subtitle', 'priceLabel', 'couponCode', 'imageUrl', 'isOfficial',
+            'createdAt', 'expiresAt', 'active', 'pausedRemainingMs', 'turbinarAdId', 'updatedAt'
+          ]) &&
+          data.id == storyId &&
+          isNonEmptyString(data.storeId, 140) &&
+          isNonEmptyString(data.storeName, 120) &&
+          isNonEmptyString(data.title, 120) &&
+          isNonEmptyString(data.imageUrl, 400000) &&
+          isNonEmptyString(data.createdAt, 64) &&
+          isNonEmptyString(data.expiresAt, 64) &&
+          (!('active' in data) || data.active is bool) &&
+          (!('isOfficial' in data) || data.isOfficial is bool) &&
+          (!('pausedRemainingMs' in data) || ((data.pausedRemainingMs is int || data.pausedRemainingMs is float) && data.pausedRemainingMs >= 0 && data.pausedRemainingMs <= 31536000000));
+      }
+      allow get: if isValidId(storyId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidStory(request.resource.data);
+      allow delete: if isAdmin() && isValidId(storyId);
+    }
+
+    // Public Store Boosts mirror (non-PII active boost status for customer Home)
+    match /public_store_boosts/{storeId} {
+      function isValidPublicStoreBoost(data) {
+        return isValidId(storeId) &&
+          data.keys().hasAll(['storeId']) &&
+          data.keys().hasOnly([
+            'storeId', 'storeName', 'city',
+            'bannerActive', 'bannerExpiresAt', 'bannerHeadline', 'bannerUrl', 'bannerPausedRemainingMs',
+            'fomeActive', 'fomeExpiresAt', 'fomePausedRemainingMs',
+            'vitrineActive', 'vitrineExpiresAt', 'vitrineComboText', 'vitrinePausedRemainingMs',
+            'updatedAt'
+          ]) &&
+          data.storeId == storeId &&
+          (!('bannerActive' in data) || data.bannerActive is bool) &&
+          (!('fomeActive' in data) || data.fomeActive is bool) &&
+          (!('vitrineActive' in data) || data.vitrineActive is bool);
+      }
+      allow get: if isValidId(storeId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidPublicStoreBoost(request.resource.data);
+      allow delete: if isAdmin() && isValidId(storeId);
+    }
+
+    // AI Menu Scan usage logs (append-only for verified Master or owning store; readable by Master or store owner)
+    match /ai_scans/{scanId} {
+      function isValidAiScan(data) {
+        return isValidId(scanId) &&
+          data.keys().hasAll(['store_id', 'user_id', 'created_at', 'images', 'items']) &&
+          data.keys().hasOnly(['store_id', 'user_id', 'created_at', 'images', 'items']) &&
+          isNonEmptyString(data.store_id, 140) &&
+          data.store_id.matches('^[a-zA-Z0-9_\\-]+$') &&
+          isNonEmptyString(data.user_id, 128) &&
+          data.user_id.matches('^[a-zA-Z0-9_\\-]+$') &&
+          isNonEmptyString(data.created_at, 64) &&
+          data.images is int &&
+          data.images >= 1 &&
+          data.images <= 3 &&
+          data.items is int &&
+          data.items >= 1 &&
+          data.items <= 150;
+      }
+
+      allow get: if isSignedIn() && isValidId(scanId) && (
+        isAdmin() || resource.data.store_id == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.store_id == request.auth.uid
+      );
+      allow create: if isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        isValidAiScan(request.resource.data) &&
+        request.resource.data.user_id == request.auth.uid && (
+          isAdmin() ||
+          (
+            request.resource.data.store_id == request.auth.uid &&
+            exists(/databases/$(database)/documents/stores/$(request.auth.uid))
+          )
+        );
+      allow update, delete: if false;
     }
   }
 }

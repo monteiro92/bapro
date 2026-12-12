@@ -66,17 +66,22 @@ import {
   createFirestoreOrder,
   deleteAdminCouponFirestore,
   deletePromoCardFirestore,
+  deleteStoryFirestore,
   getPartnerStoreByUid,
   isVerifiedAdminUser,
   PartnerStoreDoc,
   saveAdminCouponFirestore,
   saveAppLaunchConfigFirestore,
   savePromoBoostConfigFirestore,
+  savePublicStoreBoostFirestore,
+  saveStoryFirestore,
+  saveTurbinarPricingFirestore,
   setStoreStatusFirestore,
   signInWithGoogle,
   signOutFirebase,
   subscribeAllCouponsForAdmin,
   subscribeAllPromoCardsForAdmin,
+  subscribeAllTurbinarAdsForAdmin,
   subscribeAppLaunchConfig,
   subscribeAuthState,
   subscribeEntregaTurbo,
@@ -84,8 +89,12 @@ import {
   subscribePromoBoostConfig,
   subscribePublicCoupons,
   subscribePublicPromoCards,
+  subscribePublicStories,
+  subscribePublicStoreBoosts,
   subscribeStoreStatus,
+  subscribeTurbinarPricing,
   syncStoreTurboDelivery,
+  TurbinarPricingConfigDoc,
   upsertPromoCardFirestore,
 } from './firebase';
 import {
@@ -106,9 +115,11 @@ import {
   PromoCardAction,
   PromoCarouselCard,
   PromoStory,
+  PublicStoreBoostDoc,
   Restaurant,
   RestaurantId,
   TabKey,
+  TurbinarAdDoc,
   TurbinarMasterPricing,
 } from './types/saboro';
 
@@ -608,6 +619,11 @@ export default function App() {
     return DEFAULT_TURBINAR_MASTER_PRICING;
   });
 
+  const [turbinarAds, setTurbinarAds] = useState<TurbinarAdDoc[]>([]);
+  const [publicStoreBoosts, setPublicStoreBoosts] = useState<Record<string, PublicStoreBoostDoc>>(
+    {}
+  );
+
   const [masterPixKey, setMasterPixKey] = useState<string>(() => {
     try {
       return localStorage.getItem(STORAGE_KEYS.MASTER_PIX) || DEFAULT_MASTER_PIX_KEY;
@@ -1013,6 +1029,153 @@ export default function App() {
 
     return () => {
       unsubCards();
+    };
+  }, [isRoleResolved, isAdminSessionActive]);
+
+  const syncedStoryIdsRef = useRef<Set<string>>(new Set());
+
+  const applyRemoteTurbinarPricing = (cfg: TurbinarPricingConfigDoc) => {
+    setTurbinarMasterPricing({
+      story48hPrice: cfg.story48hPrice,
+      packageDiscountPct: cfg.packageDiscountPct,
+      updatedAt: cfg.updatedAt,
+    });
+    setPromoBoostConfig((prev) => ({
+      ...prev,
+      pricePerPeriod: cfg.cardPrice,
+      durationDays: cfg.cardDurationDays,
+      updatedAt: cfg.updatedAt || prev.updatedAt,
+    }));
+    setBoostPackages((prev) =>
+      prev.map((pkg) => {
+        if (pkg.id === 'banner_topo') return { ...pkg, weeklyPrice: cfg.bannerPrice };
+        if (pkg.id === 'fome_20m') return { ...pkg, weeklyPrice: cfg.fomePrice };
+        if (pkg.id === 'vitrine_gratis') return { ...pkg, weeklyPrice: cfg.vitrinePrice };
+        return pkg;
+      })
+    );
+  };
+
+  useEffect(() => {
+    const unsubPricing = subscribeTurbinarPricing(applyRemoteTurbinarPricing);
+
+    fetch('/api/turbinar/pricing')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data === 'object' && Number(data.cardPrice) > 0) {
+          applyRemoteTurbinarPricing(data as TurbinarPricingConfigDoc);
+        }
+      })
+      .catch(() => {
+        // fallback local/Firestore
+      });
+
+    const unsubStories = subscribePublicStories((remoteStories) => {
+      const incomingIds = new Set(remoteStories.map((s) => s.id));
+      const previouslySynced = syncedStoryIdsRef.current;
+
+      setStories((prev) => {
+        const byId = new Map<string, PromoStory>();
+        prev.forEach((st) => {
+          if (previouslySynced.has(st.id) && !incomingIds.has(st.id)) {
+            return;
+          }
+          byId.set(st.id, st);
+        });
+        remoteStories.forEach((rs) => {
+          byId.set(rs.id, rs);
+        });
+        return Array.from(byId.values()).sort(
+          (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
+        );
+      });
+
+      syncedStoryIdsRef.current = incomingIds;
+    });
+
+    const unsubPublicBoosts = subscribePublicStoreBoosts((boostMap) => {
+      setPublicStoreBoosts(boostMap);
+    });
+
+    return () => {
+      unsubPricing();
+      unsubStories();
+      unsubPublicBoosts();
+    };
+  }, []);
+
+  useEffect(() => {
+    const boostStoreIds = Object.keys(publicStoreBoosts);
+    if (boostStoreIds.length === 0) return;
+
+    const nowMs = Date.now();
+    const resolveSlot = (
+      active?: boolean,
+      expiresAt?: string,
+      pausedRemainingMs?: number,
+      extra?: Record<string, unknown>
+    ) => {
+      const expMs = expiresAt ? Date.parse(expiresAt) : NaN;
+      if (active && (!Number.isFinite(expMs) || expMs > nowMs)) {
+        return { status: 'ativo' as const, ...(expiresAt ? { expiresAt } : {}), ...extra };
+      }
+      if (typeof pausedRemainingMs === 'number' && pausedRemainingMs > 0) {
+        return { status: 'pausado' as const, pausedRemainingMs, ...(expiresAt ? { expiresAt } : {}), ...extra };
+      }
+      return { status: 'inativo' as const, ...extra };
+    };
+
+    setStores((prev) => {
+      let changed = false;
+      const next = prev.map((store) => {
+        const remote = publicStoreBoosts[store.id];
+        if (!remote) return store;
+        changed = true;
+        const bannerSlot = resolveSlot(
+          remote.bannerActive,
+          remote.bannerExpiresAt,
+          remote.bannerPausedRemainingMs,
+          {
+            ...(remote.bannerHeadline ? { bannerHeadline: remote.bannerHeadline } : {}),
+            ...(remote.bannerUrl ? { bannerUrl: remote.bannerUrl } : {}),
+          }
+        );
+        const fomeSlot = resolveSlot(
+          remote.fomeActive,
+          remote.fomeExpiresAt,
+          remote.fomePausedRemainingMs
+        );
+        const vitrineSlot = resolveSlot(
+          remote.vitrineActive,
+          remote.vitrineExpiresAt,
+          remote.vitrinePausedRemainingMs,
+          {
+            ...(remote.vitrineComboText ? { vitrineComboText: remote.vitrineComboText } : {}),
+          }
+        );
+        return {
+          ...store,
+          turboDelivery: fomeSlot.status === 'ativo',
+          boosts: {
+            ...(store.boosts || {}),
+            banner_topo: { ...(store.boosts?.banner_topo || {}), ...bannerSlot },
+            fome_20m: { ...(store.boosts?.fome_20m || {}), ...fomeSlot },
+            vitrine_gratis: { ...(store.boosts?.vitrine_gratis || {}), ...vitrineSlot },
+          },
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, [publicStoreBoosts]);
+
+  useEffect(() => {
+    if (!isRoleResolved || !isAdminSessionActive) {
+      setTurbinarAds([]);
+      return;
+    }
+    const unsubAdminAds = subscribeAllTurbinarAdsForAdmin(setTurbinarAds);
+    return () => {
+      unsubAdminAds();
     };
   }, [isRoleResolved, isAdminSessionActive]);
 
@@ -2393,6 +2556,9 @@ export default function App() {
       active: true,
     };
     setStories((prev) => [newStory, ...prev]);
+    if (isVerifiedAdminUser(authUser)) {
+      void saveStoryFirestore(newStory);
+    }
     showToast(`Story publicado! Já está no ar em ${store.name}.`);
   };
 
@@ -2422,13 +2588,43 @@ export default function App() {
       active: true,
     };
     setStories((prev) => [newStory, ...prev]);
+    if (isVerifiedAdminUser(authUser)) {
+      void saveStoryFirestore(newStory);
+    }
     showToast('Story Oficial Saborô. publicado no topo do App!');
   };
 
   const handleToggleStoryActive = (storyId: string) => {
-    setStories((prev) =>
-      prev.map((st) => (st.id === storyId ? { ...st, active: st.active === false } : st))
-    );
+    const target = stories.find((st) => st.id === storyId);
+    if (!target) return;
+    const nowMs = Date.now();
+    const isPausing = target.active !== false;
+    let updatedStory: PromoStory;
+    if (isPausing) {
+      const expMs = Date.parse(target.expiresAt);
+      const remainingMs = Number.isFinite(expMs) ? Math.max(0, expMs - nowMs) : 0;
+      updatedStory = {
+        ...target,
+        active: false,
+        pausedRemainingMs: remainingMs,
+      };
+    } else {
+      const restoreMs =
+        typeof target.pausedRemainingMs === 'number' && target.pausedRemainingMs > 0
+          ? target.pausedRemainingMs
+          : 48 * 3600000;
+      updatedStory = {
+        ...target,
+        active: true,
+        expiresAt: new Date(nowMs + restoreMs).toISOString(),
+        pausedRemainingMs: undefined,
+      };
+    }
+    setStories((prev) => prev.map((st) => (st.id === storyId ? updatedStory : st)));
+    if (isVerifiedAdminUser(authUser)) {
+      void saveStoryFirestore(updatedStory);
+    }
+    showToast(isPausing ? 'Story pausado (tempo restante preservado).' : 'Story retomado!');
   };
 
   const handleDeleteStory = (storyId: string, ownerStoreId?: string) => {
@@ -2439,6 +2635,9 @@ export default function App() {
         return false;
       })
     );
+    if (!ownerStoreId && isVerifiedAdminUser(authUser)) {
+      void deleteStoryFirestore(storyId);
+    }
     showToast('Story removido.');
   };
 
@@ -2777,6 +2976,72 @@ export default function App() {
     showToast(`Solicitação de ${targetReq.storeName} recusada.`);
   };
 
+  const buildCurrentTurbinarPricingDoc = (overrides?: Partial<TurbinarPricingConfigDoc>): TurbinarPricingConfigDoc => {
+    const bannerPrice =
+      boostPackages.find((p) => p.id === 'banner_topo')?.weeklyPrice ?? 49.9;
+    const fomePrice =
+      boostPackages.find((p) => p.id === 'fome_20m')?.weeklyPrice ?? 39.9;
+    const vitrinePrice =
+      boostPackages.find((p) => p.id === 'vitrine_gratis')?.weeklyPrice ?? 29.9;
+    return {
+      story48hPrice: turbinarMasterPricing.story48hPrice,
+      cardPrice: promoBoostConfig.pricePerPeriod,
+      cardDurationDays: promoBoostConfig.durationDays,
+      bannerPrice,
+      fomePrice,
+      vitrinePrice,
+      packageDiscountPct: turbinarMasterPricing.packageDiscountPct,
+      updatedAt: new Date().toISOString(),
+      ...overrides,
+    };
+  };
+
+  const persistTurbinarPricingToCloud = async (docPayload: TurbinarPricingConfigDoc) => {
+    if (!isVerifiedAdminUser(authUser) || !authUser) return;
+    void saveTurbinarPricingFirestore(docPayload);
+    try {
+      const token = await authUser.getIdToken();
+      await fetch('/api/admin/turbinar-pricing', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Firebase-Auth': token,
+        },
+        body: JSON.stringify(docPayload),
+      });
+    } catch {
+      // fallback Firestore + localStorage
+    }
+  };
+
+  const handleTogglePauseTurbinarAd = async (adId: string) => {
+    if (!isVerifiedAdminUser(authUser) || !authUser) {
+      showToast('Apenas o Admin Master pode pausar ou retomar anúncios.');
+      return;
+    }
+    try {
+      const token = await authUser.getIdToken();
+      const res = await fetch(`/api/admin/turbinar-ads/${encodeURIComponent(adId)}/toggle-pause`, {
+        method: 'POST',
+        headers: {
+          'X-Firebase-Auth': token,
+        },
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        showToast(data?.error || 'Não foi possível alterar o status do anúncio.');
+        return;
+      }
+      showToast(
+        data?.status === 'pausado'
+          ? 'Anúncio pausado (tempo restante preservado).'
+          : 'Anúncio retomado com tempo restante restaurado!'
+      );
+    } catch {
+      showToast('Erro de conexão ao atualizar anúncio.');
+    }
+  };
+
   const handleMasterSetStoreBoost = (
     storeId: string,
     spaceId: BoostSpaceId,
@@ -2786,10 +3051,17 @@ export default function App() {
     const pkg = boostPackages.find((p) => p.id === spaceId);
     if (!store || !pkg) return;
 
-    const nowIso = new Date().toISOString();
-    const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const currentSlot = store.boosts?.[spaceId];
 
     if (mode === 'pause') {
+      const expMs = currentSlot?.expiresAt ? Date.parse(currentSlot.expiresAt) : NaN;
+      const remainingMs = Number.isFinite(expMs)
+        ? Math.max(0, expMs - nowMs)
+        : typeof currentSlot?.pausedRemainingMs === 'number'
+          ? Math.max(0, currentSlot.pausedRemainingMs)
+          : 0;
       setStores((prev) =>
         prev.map((s) =>
           s.id === storeId
@@ -2800,7 +3072,8 @@ export default function App() {
                   ...(s.boosts || {}),
                   [spaceId]: {
                     ...(s.boosts?.[spaceId] || {}),
-                    status: 'inativo',
+                    status: 'pausado',
+                    pausedRemainingMs: remainingMs,
                   },
                 },
               }
@@ -2810,11 +3083,32 @@ export default function App() {
       if (spaceId === 'fome_20m') {
         void syncStoreTurboDelivery(storeId, false);
       }
-      showToast(`${pkg.title} pausado em ${store.name}.`);
+      if (isVerifiedAdminUser(authUser)) {
+        const boostPatch: Partial<PublicStoreBoostDoc> =
+          spaceId === 'banner_topo'
+            ? { bannerActive: false, bannerPausedRemainingMs: remainingMs }
+            : spaceId === 'fome_20m'
+              ? { fomeActive: false, fomePausedRemainingMs: remainingMs }
+              : { vitrineActive: false, vitrinePausedRemainingMs: remainingMs };
+        void savePublicStoreBoostFirestore(storeId, {
+          storeName: store.name,
+          city: store.city,
+          ...boostPatch,
+        });
+      }
+      showToast(`${pkg.title} pausado em ${store.name} (tempo restante preservado).`);
       return;
     }
 
     const isFreeTrial = mode === 'activate_free_trial';
+    const restoreMs =
+      currentSlot?.status === 'pausado' &&
+      typeof currentSlot?.pausedRemainingMs === 'number' &&
+      currentSlot.pausedRemainingMs > 0
+        ? currentSlot.pausedRemainingMs
+        : 7 * 86400000;
+    const expiresAt = new Date(nowMs + restoreMs).toISOString();
+
     setStores((prev) =>
       prev.map((s) =>
         s.id === storeId
@@ -2827,6 +3121,7 @@ export default function App() {
                   ...(s.boosts?.[spaceId] || {}),
                   status: 'ativo',
                   expiresAt,
+                  pausedRemainingMs: undefined,
                   pricePaid: isFreeTrial ? 0 : pkg.weeklyPrice,
                   isFreeTrial,
                 },
@@ -2837,6 +3132,19 @@ export default function App() {
     );
     if (spaceId === 'fome_20m') {
       void syncStoreTurboDelivery(storeId, true);
+    }
+    if (isVerifiedAdminUser(authUser)) {
+      const boostPatch: Partial<PublicStoreBoostDoc> =
+        spaceId === 'banner_topo'
+          ? { bannerActive: true, bannerExpiresAt: expiresAt, bannerPausedRemainingMs: 0 }
+          : spaceId === 'fome_20m'
+            ? { fomeActive: true, fomeExpiresAt: expiresAt, fomePausedRemainingMs: 0 }
+            : { vitrineActive: true, vitrineExpiresAt: expiresAt, vitrinePausedRemainingMs: 0 };
+      void savePublicStoreBoostFirestore(storeId, {
+        storeName: store.name,
+        city: store.city,
+        ...boostPatch,
+      });
     }
 
     setBoostRequests((prev) => {
@@ -2881,7 +3189,7 @@ export default function App() {
     showToast(
       isFreeTrial
         ? `Cortesia de 7 dias grátis ativada em ${store.name}!`
-        : `${pkg.title} ativado por 7 dias em ${store.name}!`
+        : `${pkg.title} ativado em ${store.name}!`
     );
   };
 
@@ -2889,14 +3197,28 @@ export default function App() {
     setBoostPackages((prev) =>
       prev.map((p) => (p.id === spaceId ? { ...p, weeklyPrice: price } : p))
     );
+    const overrideKey =
+      spaceId === 'banner_topo'
+        ? { bannerPrice: price }
+        : spaceId === 'fome_20m'
+          ? { fomePrice: price }
+          : { vitrinePrice: price };
+    void persistTurbinarPricingToCloud(buildCurrentTurbinarPricingDoc(overrideKey));
   };
 
   const handleUpdateTurbinarMasterPricing = (patch: Partial<TurbinarMasterPricing>) => {
-    setTurbinarMasterPricing((prev) => ({
-      ...prev,
+    const nextPricing: TurbinarMasterPricing = {
+      ...turbinarMasterPricing,
       ...patch,
       updatedAt: new Date().toISOString(),
-    }));
+    };
+    setTurbinarMasterPricing(nextPricing);
+    void persistTurbinarPricingToCloud(
+      buildCurrentTurbinarPricingDoc({
+        story48hPrice: nextPricing.story48hPrice,
+        packageDiscountPct: nextPricing.packageDiscountPct,
+      })
+    );
   };
 
   const handleSavePromoCard = (card: PromoCarouselCard) => {
@@ -3001,7 +3323,7 @@ export default function App() {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
+            'X-Firebase-Auth': token,
           },
           body: JSON.stringify(normalized),
         });
@@ -3011,6 +3333,12 @@ export default function App() {
           return;
         }
         await savePromoBoostConfigFirestore(normalized);
+        await persistTurbinarPricingToCloud(
+          buildCurrentTurbinarPricingDoc({
+            cardPrice: normalized.pricePerPeriod,
+            cardDurationDays: normalized.durationDays,
+          })
+        );
       } catch {
         // segue com fallback local caso servidor não esteja ativo no ambiente
       }
@@ -3242,7 +3570,6 @@ export default function App() {
               masterPixKey={masterPixKey}
               masterWhatsapp={masterWhatsapp}
               onRequestStoreBoost={handleRequestStoreBoost}
-              onSubmitTurbinarRequest={handleSubmitTurbinarRequest}
               storeAdsEnabled={storeAdsEnabled}
               stories={stories.filter((st) => st.storeId === usuario.uid)}
               onPublishStoreStory={handlePublishStoreStory}
@@ -3294,6 +3621,8 @@ export default function App() {
           onDeletePromoCard={handleDeletePromoCard}
           onMovePromoCardPriority={handleMovePromoCardPriority}
           onSavePromoBoostConfig={handleSavePromoBoostConfig}
+          turbinarAds={turbinarAds}
+          onTogglePauseTurbinarAd={(adId) => void handleTogglePauseTurbinarAd(adId)}
           turbinarMasterPricing={turbinarMasterPricing}
           onUpdateTurbinarMasterPricing={handleUpdateTurbinarMasterPricing}
           storeAdsEnabled={storeAdsEnabled}
@@ -3437,11 +3766,15 @@ export default function App() {
             if (spaceId === 'story_48h') {
               handleUpdateTurbinarMasterPricing({ story48hPrice: price });
             } else if (spaceId === 'card_142x188') {
+              const updatedAt = new Date().toISOString();
               setPromoBoostConfig((prev) => ({
                 ...prev,
                 pricePerPeriod: price,
-                updatedAt: new Date().toISOString(),
+                updatedAt,
               }));
+              void persistTurbinarPricingToCloud(
+                buildCurrentTurbinarPricingDoc({ cardPrice: price, updatedAt })
+              );
             } else if (spaceId === 'banner_topo') {
               handleUpdateBoostPackagePrice('banner_topo', price);
             } else if (spaceId === 'selo_fome_20m') {

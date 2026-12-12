@@ -65,7 +65,78 @@ export type BoostRequestSpaceId =
   | 'card_142x188'
   | 'pacote_completo';
 
-export type BoostStatus = 'inativo' | 'aguardando_aprovacao' | 'ativo';
+export type BoostStatus = 'inativo' | 'aguardando_aprovacao' | 'ativo' | 'pausado';
+
+export type TurbinarAdStatus =
+  | 'aguardando_pagamento'
+  | 'no_ar'
+  | 'pausado'
+  | 'expirado'
+  | 'cancelado'
+  | 'encerrado';
+
+export interface TurbinarAdDoc {
+  id: string;
+  storeId: string;
+  storeName: string;
+  spaceId: BoostRequestSpaceId;
+  spaceTitle: string;
+  subtitle?: string;
+  amount: number;
+  durationHours: number;
+  status: TurbinarAdStatus;
+  paymentId: string;
+  paymentStatus:
+    | 'PENDING'
+    | 'RECEIVED'
+    | 'CONFIRMED'
+    | 'OVERDUE'
+    | 'REFUNDED'
+    | 'DELETED';
+  pixPayload: string;
+  pixQrEncodedImage?: string | null;
+  qrPayload?: string;
+  qrEncodedImage?: string | null;
+  qrExpiresAt: string;
+  createdAt: string;
+  confirmedAt?: string;
+  expiresAt?: string;
+  pausedRemainingMs?: number;
+  linkedPromoCardId?: string;
+  linkedStoryId?: string;
+  bannerHeadline?: string;
+  fomeDeliveryNote?: string;
+  vitrineComboText?: string;
+  storyDraft?: {
+    title: string;
+    subtitle?: string;
+    badgeText: string;
+    priceLabel?: string;
+    couponCode?: string;
+    imageUrl: string;
+  };
+  cardDraft?: Partial<PromoCarouselCard>;
+  updatedAt?: string;
+}
+
+export interface PublicStoreBoostDoc {
+  storeId: string;
+  storeName: string;
+  city: string;
+  bannerActive?: boolean;
+  bannerExpiresAt?: string;
+  bannerHeadline?: string;
+  bannerUrl?: string;
+  bannerPausedRemainingMs?: number;
+  fomeActive?: boolean;
+  fomeExpiresAt?: string;
+  fomePausedRemainingMs?: number;
+  vitrineActive?: boolean;
+  vitrineExpiresAt?: string;
+  vitrineComboText?: string;
+  vitrinePausedRemainingMs?: number;
+  updatedAt?: string;
+}
 
 export interface TurbinarMasterPricing {
   story48hPrice: number | null;
@@ -124,6 +195,7 @@ export interface PromoCarouselCard {
   pricePaid?: number;
   durationDays?: number;
   rejectionReason?: string;
+  pausedRemainingMs?: number;
   createdAt: string;
   updatedAt?: string;
 }
@@ -138,6 +210,7 @@ export interface PromoBoostConfig {
 export interface StoreBoostState {
   status: BoostStatus;
   expiresAt?: string;
+  pausedRemainingMs?: number;
   requestedAt?: string;
   pricePaid?: number;
   isFreeTrial?: boolean;
@@ -197,6 +270,8 @@ export interface PromoStory {
   createdAt: string;
   expiresAt: string;
   active?: boolean;
+  pausedRemainingMs?: number;
+  turbinarAdId?: string;
 }
 
 export interface Restaurant {
@@ -210,6 +285,8 @@ export interface Restaurant {
   icon: string;
   rating: number;
   logoUrl?: string;
+  cpfCnpj?: string;
+  asaasCustomerId?: string;
   seloVerificado?: boolean;
   seloAte?: string;
   seloQualidade?: string;

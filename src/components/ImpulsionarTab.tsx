@@ -64,7 +64,7 @@ export function ImpulsionarTab({
       try {
         const token = await auth.currentUser?.getIdToken();
         if (!token) return;
-        const response = await fetch(`/api/asaas-payment/${encodeURIComponent(pix.paymentId)}`, { headers: { Authorization: `Bearer ${token}` } });
+        const response = await fetch(`/api/asaas-payment/${encodeURIComponent(pix.paymentId)}`, { headers: { 'X-Firebase-Auth': token } });
         if (!response.ok) return;
         const data = await response.json();
         if (active && (data.status === 'RECEIVED' || data.status === 'CONFIRMED')) setPaid(true);
@@ -115,7 +115,7 @@ export function ImpulsionarTab({
       if (!token) throw new Error('Sua sessão expirou. Entre novamente.');
       const response = await fetch('/api/asaas-pix', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json', 'X-Firebase-Auth': token },
         body: JSON.stringify({ planoId: selected.id, bannerUrl: selected.tipo === 'destaque' ? bannerCheckoutUrl : undefined, descontoDestaque: desconto }),
       });
       const data = await response.json();
@@ -136,7 +136,7 @@ export function ImpulsionarTab({
       if (!token) throw new Error('Sessão demo expirada. Entre novamente no modo demo.');
       const response = await fetch('/api/asaas-simulate-paid', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        headers: { 'Content-Type': 'application/json', 'X-Firebase-Auth': token },
         body: JSON.stringify({ planoId: plano.id, bannerUrl: plano.tipo === 'destaque' ? bannerCheckoutUrl : undefined, descontoDestaque: desconto }),
       });
       const data = await response.json();

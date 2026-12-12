@@ -19,6 +19,7 @@ import {
   PromoCarouselCard,
   PromoStory,
   Restaurant,
+  TurbinarAdDoc,
   TurbinarMasterPricing,
 } from '../types/saboro';
 import { AdminMasterPromoCardsSection } from './AdminMasterPromoCardsSection';
@@ -57,6 +58,8 @@ interface AdminMasterBoostsSectionProps {
   onDeletePromoCard?: (cardId: string) => void;
   onMovePromoCardPriority?: (cardId: string, direction: 'up' | 'down', groupOfficial: boolean) => void;
   onSavePromoBoostConfig?: (config: PromoBoostConfig) => Promise<void> | void;
+  turbinarAds?: TurbinarAdDoc[];
+  onTogglePauseTurbinarAd?: (adId: string) => void;
   turbinarMasterPricing?: TurbinarMasterPricing;
   onUpdateTurbinarMasterPricing?: (patch: Partial<TurbinarMasterPricing>) => void;
   showRequestsAndStoreControls?: boolean;
@@ -92,6 +95,8 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
   onDeletePromoCard,
   onMovePromoCardPriority,
   onSavePromoBoostConfig,
+  turbinarAds = [],
+  onTogglePauseTurbinarAd,
   turbinarMasterPricing = DEFAULT_TURBINAR_MASTER_PRICING,
   onUpdateTurbinarMasterPricing,
   showRequestsAndStoreControls = true,
@@ -130,29 +135,115 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
 
       {showRequestsAndStoreControls && (
       <>
-      {/* 1. Fila de Aprovação de Solicitações */}
+      {/* 1. Anúncios Turbinar via PIX Automático (Asaas) */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-extrabold text-[#1F1713]">
-              Solicitações de Impulsionamento ({pendingRequests.length})
+              Anúncios Turbinar · PIX Automático ({turbinarAds.length})
             </h2>
             <p className="text-xs text-[#6E5C52]">
-              Aprove após conferir o comprovante PIX enviado pelo lojista no WhatsApp.
+              Anúncios são ativados automaticamente pelo webhook Asaas. Pause ou retome preservando o tempo restante.
             </p>
           </div>
-          {pendingRequests.length > 0 && (
+        </div>
+
+        {turbinarAds.length === 0 ? (
+          <div className="rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] p-4 text-center text-xs font-semibold text-[#6E5C52]">
+            Nenhum anúncio gerado via PIX Asaas até o momento.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {turbinarAds.map((ad) => {
+              const canTogglePause = ad.status === 'no_ar' || ad.status === 'pausado';
+              const statusBadgeCls =
+                ad.status === 'no_ar'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : ad.status === 'pausado'
+                    ? 'bg-slate-200 text-slate-700'
+                    : ad.status === 'aguardando_pagamento'
+                      ? 'bg-amber-100 text-amber-900'
+                      : ad.status === 'cancelado' || ad.status === 'expirado'
+                        ? 'bg-red-100 text-red-700'
+                        : 'bg-gray-100 text-gray-600';
+              const statusText =
+                ad.status === 'no_ar'
+                  ? 'No ar'
+                  : ad.status === 'pausado'
+                    ? 'Pausado'
+                    : ad.status === 'aguardando_pagamento'
+                      ? 'Aguardando pagamento'
+                      : ad.status === 'expirado'
+                        ? 'Expirado'
+                        : ad.status === 'cancelado'
+                          ? 'Cancelado'
+                          : 'Encerrado';
+
+              return (
+                <div
+                  key={ad.id}
+                  className="rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-extrabold text-gray-950 truncate">
+                        {ad.storeName}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-[#EADFCF] text-[10px] font-extrabold text-[#1F1713]">
+                        {SPACE_SHORT_LABELS[ad.spaceId] || ad.spaceTitle}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${statusBadgeCls}`}>
+                        {statusText}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-600 tabular-nums truncate">
+                      {ad.subtitle || ad.spaceTitle} · Valor:{' '}
+                      <strong className="text-[#D92027]">{formatBRL(ad.amount)}</strong>
+                      {ad.expiresAt && ad.status === 'no_ar'
+                        ? ` · Expira em ${new Date(ad.expiresAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`
+                        : ''}
+                    </p>
+                  </div>
+
+                  {canTogglePause && onTogglePauseTurbinarAd && (
+                    <button
+                      type="button"
+                      onClick={() => onTogglePauseTurbinarAd(ad.id)}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-gray-200 hover:bg-gray-100 text-gray-800 text-xs font-extrabold inline-flex items-center gap-1.5 transition shrink-0"
+                    >
+                      {ad.status === 'no_ar' ? (
+                        <>
+                          <Pause className="w-3.5 h-3.5" />
+                          <span>Pausar</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3.5 h-3.5" />
+                          <span>Retomar</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Legacy pending requests (if any) */}
+      {pendingRequests.length > 0 && (
+        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold text-[#1F1713]">
+                Solicitações Anteriores ({pendingRequests.length})
+              </h2>
+            </div>
             <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold whitespace-nowrap">
               {pendingRequests.length} pendente{pendingRequests.length > 1 ? 's' : ''}
             </span>
-          )}
-        </div>
-
-        {pendingRequests.length === 0 ? (
-          <div className="rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] p-4 text-center text-xs font-semibold text-[#6E5C52]">
-            Nenhuma solicitação pendente de pagamento no momento.
           </div>
-        ) : (
           <div className="space-y-2.5">
             {pendingRequests.map((req) => (
               <div
@@ -173,18 +264,7 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
                     <strong className="text-[#D92027]">
                       {req.weeklyPrice > 0 ? formatBRL(req.weeklyPrice) : 'A definir'}
                     </strong>
-                    {req.receiptName ? ` · Comprovante: ${req.receiptName}` : ''}
                   </p>
-                  {req.storyDraft?.title && (
-                    <p className="text-[11px] text-gray-500 truncate">
-                      Story: {req.storyDraft.title}
-                    </p>
-                  )}
-                  {(req.bannerHeadline || req.vitrineComboText) && (
-                    <p className="text-[11px] text-gray-500 truncate">
-                      {[req.bannerHeadline, req.vitrineComboText].filter(Boolean).join(' · ')}
-                    </p>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
@@ -212,8 +292,8 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
               </div>
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* 2. Controle Manual por Loja (Ativar / Pausar / +7 dias grátis) */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-3.5">
@@ -319,10 +399,10 @@ export const AdminMasterBoostsSection: React.FC<AdminMasterBoostsSectionProps> =
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#EADFCF] shadow-xs space-y-4">
         <div>
           <h2 className="text-base font-extrabold text-[#1F1713]">
-            Preços Semanais &amp; Recebimento PIX Master
+            Preços dos Espaços Turbinar
           </h2>
           <p className="text-xs text-[#6E5C52]">
-            Valores exibidos para os donos na aba &quot;Impulsionar Loja&quot;.
+            Valores exibidos para os donos na aba &quot;Turbinar&quot; e cobrados via PIX automático Asaas.
           </p>
         </div>
 

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
   Check,
@@ -8,7 +9,10 @@ import {
   Clock,
   Copy,
   ImagePlus,
-  Upload,
+  Loader2,
+  PauseCircle,
+  QrCode,
+  RefreshCw,
   X,
   XCircle,
 } from 'lucide-react';
@@ -16,10 +20,12 @@ import { auth, storage } from '../firebase';
 import {
   computePacoteCompletoPrices,
   DEFAULT_BOOST_PACKAGES,
-  DEFAULT_MASTER_PIX_KEY,
   DEFAULT_PROMO_BOOST_CONFIG,
   DEFAULT_TURBINAR_MASTER_PRICING,
+  digitsOnly,
   formatBRL,
+  formatCpfCnpj,
+  isValidCpfCnpj,
   PROMO_CARD_TITLE_MAX_LENGTH,
   QUICK_MENU_IMAGE_PRESETS,
   resolveEffectivePromoCardStatus,
@@ -32,11 +38,12 @@ import {
   Coupon,
   PromoBoostConfig,
   PromoCardImageKey,
-  PromoCardStatus,
   PromoCardThemeKey,
   PromoCarouselCard,
   PromoStory,
   Restaurant,
+  TurbinarAdDoc,
+  TurbinarAdStatus,
   TurbinarMasterPricing,
 } from '../types/saboro';
 import {
@@ -44,7 +51,6 @@ import {
   PROMO_CARD_THEMES,
   PromoCardInner,
 } from './CardsPromocionaisCarrossel';
-import { OwnerStoryInput } from './OwnerStoriesAndBoost';
 
 type TurbinarSpaceKey =
   | 'story_48h'
@@ -56,7 +62,18 @@ type TurbinarSpaceKey =
 
 type SheetStep = 'config' | 'payment' | 'confirmation';
 
-type MyAdDisplayStatus = 'no_ar' | 'pendente' | 'recusado' | 'encerrado';
+interface ActivePixChargeState {
+  adId: string;
+  paymentId: string;
+  spaceId: TurbinarSpaceKey;
+  spaceName: string;
+  amount: number;
+  durationHours: number;
+  payload: string;
+  encodedImage: string | null;
+  qrExpiresAt: string;
+  status: TurbinarAdStatus;
+}
 
 interface MyAdDisplayItem {
   id: string;
@@ -64,32 +81,25 @@ interface MyAdDisplayItem {
   spaceName: string;
   subtitle?: string;
   value: number | null;
-  status: MyAdDisplayStatus;
+  status: TurbinarAdStatus;
   remainingLabel?: string;
   isFreeTrial?: boolean;
   sortTimeMs: number;
+  turbinarAd?: TurbinarAdDoc;
 }
 
 export interface OwnerTurbinarSectionProps {
+  user?: User | null;
   store: Restaurant;
   storeCoupons: Coupon[];
   storePromoCards: PromoCarouselCard[];
   storeStories: PromoStory[];
+  turbinarAds?: TurbinarAdDoc[];
   boostPackages?: BoostPackageConfig[];
   boostRequests?: BoostRequest[];
   promoBoostConfig?: PromoBoostConfig;
   turbinarMasterPricing?: TurbinarMasterPricing;
-  masterPixKey?: string;
-  onSavePromoCard?: (card: PromoCarouselCard) => void;
-  onSubmitTurbinarRequest?: (input: {
-    store: Restaurant;
-    spaceId: 'story_48h' | 'banner_topo' | 'fome_20m' | 'vitrine_gratis' | 'pacote_completo';
-    receiptName: string;
-    bannerHeadline?: string;
-    vitrineComboText?: string;
-    storyDraft?: OwnerStoryInput;
-    packageCard?: PromoCarouselCard;
-  }) => void;
+  onCpfCnpjSaved?: (cpfCnpj: string) => void;
   onEnsureNotBlocked?: () => boolean;
   onToast: (msg: string) => void;
 }
@@ -104,26 +114,88 @@ function cleanSpaceTitle(rawTitle: string): string {
     .trim();
 }
 
+function formatCountdown(msRemaining: number): string {
+  const totalSeconds = Math.max(0, Math.floor(msRemaining / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) {
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+function formatRemainingDuration(spaceKey: TurbinarSpaceKey, expiresAt?: string, nowMs = Date.now()): string {
+  const expMs = expiresAt ? Date.parse(expiresAt) : NaN;
+  if (!Number.isFinite(expMs)) {
+    return spaceKey === 'story_48h' ? '48h restantes' : '7 dias restantes';
+  }
+  const diffMs = Math.max(0, expMs - nowMs);
+  if (spaceKey === 'story_48h' || diffMs < 48 * 3600000) {
+    const hours = Math.max(1, Math.ceil(diffMs / 3600000));
+    return hours === 1 ? '1h restante' : `${hours}h restantes`;
+  }
+  const days = Math.max(1, Math.ceil(diffMs / 86400000));
+  return days === 1 ? '1 dia restante' : `${days} dias restantes`;
+}
+
+async function compressImageToDataUrl(file: File, maxDimension = 1080, quality = 0.82): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error('Falha ao processar imagem.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        let output = canvas.toDataURL('image/jpeg', quality);
+        let nextQuality = quality;
+        while (output.length > 360000 && nextQuality > 0.45) {
+          nextQuality = Math.max(0.42, nextQuality - 0.12);
+          output = canvas.toDataURL('image/jpeg', nextQuality);
+        }
+        URL.revokeObjectURL(objectUrl);
+        resolve(output);
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Não foi possível ler a imagem selecionada.'));
+    };
+    img.src = objectUrl;
+  });
+}
+
 export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
+  user,
   store,
   storeCoupons,
   storePromoCards,
   storeStories,
+  turbinarAds = [],
   boostPackages = DEFAULT_BOOST_PACKAGES,
   boostRequests = [],
   promoBoostConfig = DEFAULT_PROMO_BOOST_CONFIG,
   turbinarMasterPricing = DEFAULT_TURBINAR_MASTER_PRICING,
-  masterPixKey = DEFAULT_MASTER_PIX_KEY,
-  onSavePromoCard,
-  onSubmitTurbinarRequest,
+  onCpfCnpjSaved,
   onEnsureNotBlocked,
   onToast,
 }) => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const myAdsSectionRef = useRef<HTMLDivElement | null>(null);
 
   const activeStoreCoupons = useMemo(
     () => storeCoupons.filter((c) => c.restaurantId === store.id && c.active !== false),
@@ -158,7 +230,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
         price: storyPrice,
         priceLabel:
           storyPrice !== null && storyPrice > 0 ? formatBRL(storyPrice) : 'A definir',
-        durationLabel: '48h ativos',
+        durationLabel: '48h no ar',
         highlighted: false,
       },
       {
@@ -167,7 +239,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
         description: `Carrossel da Home · ${cardDurationDays} dias`,
         price: cardPrice,
         priceLabel: formatBRL(cardPrice),
-        durationLabel: `${cardDurationDays} dias ativos`,
+        durationLabel: `${cardDurationDays} dias no ar`,
         highlighted: false,
       },
       {
@@ -176,7 +248,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
         description: 'Topo da Home · 7 dias',
         price: bannerPkg.weeklyPrice,
         priceLabel: formatBRL(bannerPkg.weeklyPrice),
-        durationLabel: '7 dias ativos',
+        durationLabel: '7 dias no ar',
         highlighted: false,
       },
       {
@@ -185,7 +257,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
         description: 'Entrega rápida · 7 dias',
         price: fomePkg.weeklyPrice,
         priceLabel: formatBRL(fomePkg.weeklyPrice),
-        durationLabel: '7 dias ativos',
+        durationLabel: '7 dias no ar',
         highlighted: false,
       },
       {
@@ -194,7 +266,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
         description: 'Carrossel de combos · 7 dias',
         price: vitrinePkg.weeklyPrice,
         priceLabel: formatBRL(vitrinePkg.weeklyPrice),
-        durationLabel: '7 dias ativos',
+        durationLabel: '7 dias no ar',
         highlighted: false,
       },
       {
@@ -203,7 +275,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
         description: 'Card + Banner + Selo FOME + Vitrine',
         price: packagePrices.packagePrice,
         priceLabel: formatBRL(packagePrices.packagePrice),
-        durationLabel: '7 dias ativos',
+        durationLabel: '7 dias no ar',
         highlighted: true,
       },
     ],
@@ -218,296 +290,20 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
     ]
   );
 
-  // Build "Meus anúncios" from real state
-  const myAds = useMemo<MyAdDisplayItem[]>(() => {
-    const now = nowMs;
-    const list: MyAdDisplayItem[] = [];
-    const linkedCardIds = new Set<string>();
-    const coveredBoostSpaces = new Set<BoostSpaceId>();
-    const matchedStoryTitles = new Set<string>();
-
-    boostRequests.forEach((req) => {
-      if (req.linkedPromoCardId) {
-        linkedCardIds.add(req.linkedPromoCardId);
-      }
-
-      if (req.spaceId === 'story_48h' || (req.spaceId as string) === 'story_24h') {
-        const titleKey = (req.storyDraft?.title || '').trim().toLowerCase();
-        if (req.status === 'aprovado' && titleKey) {
-          matchedStoryTitles.add(titleKey);
-        }
-        const expMs = req.expiresAt
-          ? Date.parse(req.expiresAt)
-          : req.approvedAt
-            ? Date.parse(req.approvedAt) + 48 * 3600000
-            : NaN;
-        const hoursLeft = Number.isFinite(expMs)
-          ? Math.max(0, Math.ceil((expMs - now) / 3600000))
-          : 48;
-
-        let status: MyAdDisplayStatus = 'pendente';
-        let remainingLabel: string | undefined;
-        if (req.status === 'aguardando_aprovacao') {
-          status = 'pendente';
-        } else if (req.status === 'recusado' || req.status === 'pausado') {
-          status = 'recusado';
-        } else if (req.status === 'aprovado' || req.status === 'teste_gratis') {
-          if (Number.isFinite(expMs) && expMs <= now) {
-            status = 'encerrado';
-          } else {
-            status = 'no_ar';
-            remainingLabel = `${hoursLeft}h restantes`;
-          }
-        }
-
-        list.push({
-          id: req.id,
-          spaceKey: 'story_48h',
-          spaceName: 'Story Ads',
-          subtitle: req.storyDraft?.title,
-          value: req.weeklyPrice > 0 ? req.weeklyPrice : null,
-          status,
-          remainingLabel,
-          isFreeTrial: Boolean(req.isFreeTrial),
-          sortTimeMs: Date.parse(req.requestedAt) || now,
-        });
-        return;
-      }
-
-      if (req.spaceId === 'pacote_completo') {
-        const expMs = req.expiresAt
-          ? Date.parse(req.expiresAt)
-          : req.approvedAt
-            ? Date.parse(req.approvedAt) + 7 * 86400000
-            : NaN;
-        const daysLeft = Number.isFinite(expMs)
-          ? Math.max(0, Math.ceil((expMs - now) / 86400000))
-          : 7;
-
-        let status: MyAdDisplayStatus = 'pendente';
-        let remainingLabel: string | undefined;
-        if (req.status === 'aguardando_aprovacao') {
-          status = 'pendente';
-        } else if (req.status === 'recusado' || req.status === 'pausado') {
-          status = 'recusado';
-        } else if (req.status === 'aprovado' || req.status === 'teste_gratis') {
-          if (Number.isFinite(expMs) && expMs <= now) {
-            status = 'encerrado';
-          } else {
-            status = 'no_ar';
-            remainingLabel =
-              daysLeft === 1 ? '1 dia restante' : `${daysLeft} dias restantes`;
-          }
-        }
-
-        list.push({
-          id: req.id,
-          spaceKey: 'pacote_completo',
-          spaceName: 'Pacote completo',
-          subtitle: req.bannerHeadline || 'Card + Banner + Selo FOME + Vitrine',
-          value: req.weeklyPrice,
-          status,
-          remainingLabel,
-          isFreeTrial: Boolean(req.isFreeTrial),
-          sortTimeMs: Date.parse(req.requestedAt) || now,
-        });
-        return;
-      }
-
-      if (
-        req.spaceId === 'banner_topo' ||
-        req.spaceId === 'fome_20m' ||
-        req.spaceId === 'vitrine_gratis'
-      ) {
-        coveredBoostSpaces.add(req.spaceId);
-        const storeBoost = store.boosts?.[req.spaceId];
-        const expStr = req.expiresAt || storeBoost?.expiresAt;
-        const expMs = expStr
-          ? Date.parse(expStr)
-          : req.approvedAt
-            ? Date.parse(req.approvedAt) + 7 * 86400000
-            : NaN;
-        const daysLeft = Number.isFinite(expMs)
-          ? Math.max(0, Math.ceil((expMs - now) / 86400000))
-          : 7;
-
-        let status: MyAdDisplayStatus = 'pendente';
-        let remainingLabel: string | undefined;
-        if (req.status === 'aguardando_aprovacao') {
-          status = 'pendente';
-        } else if (req.status === 'recusado' || req.status === 'pausado') {
-          status = 'recusado';
-        } else if (req.status === 'aprovado' || req.status === 'teste_gratis') {
-          if (Number.isFinite(expMs) && expMs <= now) {
-            status = 'encerrado';
-          } else if (storeBoost?.status === 'inativo' && !expStr) {
-            status = 'encerrado';
-          } else {
-            status = 'no_ar';
-            remainingLabel =
-              daysLeft === 1 ? '1 dia restante' : `${daysLeft} dias restantes`;
-          }
-        }
-
-        const spaceLabel =
-          req.spaceId === 'banner_topo'
-            ? 'Banner em Destaque (Topo)'
-            : req.spaceId === 'fome_20m'
-              ? 'Selo & Lista FOME 20m'
-              : 'Vitrine Entrega Grátis';
-
-        list.push({
-          id: req.id,
-          spaceKey: req.spaceId,
-          spaceName: spaceLabel,
-          subtitle: req.bannerHeadline || req.vitrineComboText || cleanSpaceTitle(req.packageTitle),
-          value: req.isFreeTrial ? 0 : req.weeklyPrice,
-          status,
-          remainingLabel,
-          isFreeTrial: Boolean(req.isFreeTrial),
-          sortTimeMs: Date.parse(req.requestedAt) || now,
-        });
-      }
-    });
-
-    // Include store.boosts directly activated without a BoostRequest entry
-    (['banner_topo', 'fome_20m', 'vitrine_gratis'] as BoostSpaceId[]).forEach((spaceId) => {
-      if (coveredBoostSpaces.has(spaceId)) return;
-      const b = store.boosts?.[spaceId];
-      if (!b || b.status === 'inativo') return;
-
-      const hasActivePackage = list.some(
-        (item) => item.spaceKey === 'pacote_completo' && (item.status === 'no_ar' || item.status === 'pendente')
-      );
-      if (hasActivePackage) return;
-
-      const expMs = b.expiresAt ? Date.parse(b.expiresAt) : NaN;
-      const daysLeft = Number.isFinite(expMs)
-        ? Math.max(0, Math.ceil((expMs - now) / 86400000))
-        : 7;
-
-      let status: MyAdDisplayStatus = 'pendente';
-      let remainingLabel: string | undefined;
-      if (b.status === 'aguardando_aprovacao') {
-        status = 'pendente';
-      } else if (b.status === 'ativo') {
-        if (Number.isFinite(expMs) && expMs <= now) {
-          status = 'encerrado';
-        } else {
-          status = 'no_ar';
-          remainingLabel =
-            daysLeft === 1 ? '1 dia restante' : `${daysLeft} dias restantes`;
-        }
-      }
-
-      const spaceLabel =
-        spaceId === 'banner_topo'
-          ? 'Banner em Destaque (Topo)'
-          : spaceId === 'fome_20m'
-            ? 'Selo & Lista FOME 20m'
-            : 'Vitrine Entrega Grátis';
-
-      list.push({
-        id: `store-boost-${spaceId}`,
-        spaceKey: spaceId,
-        spaceName: spaceLabel,
-        value: b.isFreeTrial ? 0 : b.pricePaid ?? null,
-        status,
-        remainingLabel,
-        isFreeTrial: Boolean(b.isFreeTrial),
-        sortTimeMs: Date.parse(b.requestedAt || '') || now - 1000,
-      });
-    });
-
-    // Include standalone Cards 142x188
-    storePromoCards.forEach((card) => {
-      if (linkedCardIds.has(card.id)) return;
-      const effStatus = resolveEffectivePromoCardStatus(card, now);
-      if (effStatus === 'rascunho') return;
-
-      const endsMs = Date.parse(card.ends_at);
-      const daysLeft = Number.isFinite(endsMs)
-        ? Math.max(0, Math.ceil((endsMs - now) / 86400000))
-        : cardDurationDays;
-
-      let status: MyAdDisplayStatus = 'pendente';
-      let remainingLabel: string | undefined;
-      if (effStatus === 'aguardando_aprovacao' || effStatus === 'aguardando_pagamento') {
-        status = 'pendente';
-      } else if (effStatus === 'ativo') {
-        status = 'no_ar';
-        remainingLabel =
-          daysLeft === 1 ? '1 dia restante' : `${daysLeft} dias restantes`;
-      } else if (effStatus === 'rejeitado') {
-        status = 'recusado';
-      } else {
-        status = 'encerrado';
-      }
-
-      list.push({
-        id: card.id,
-        spaceKey: 'card_142x188',
-        spaceName: 'Card 142×188',
-        subtitle: card.title,
-        value: typeof card.pricePaid === 'number' && card.pricePaid > 0 ? card.pricePaid : cardPrice,
-        status,
-        remainingLabel,
-        sortTimeMs: Date.parse(card.createdAt) || now - 2000,
-      });
-    });
-
-    // Include Stories already published outside a BoostRequest
-    storeStories.forEach((st) => {
-      if (matchedStoryTitles.has(st.title.trim().toLowerCase())) return;
-      const expMs = Date.parse(st.expiresAt);
-      const hoursLeft = Number.isFinite(expMs)
-        ? Math.max(0, Math.ceil((expMs - now) / 3600000))
-        : 48;
-      const isExpired = st.active === false || (Number.isFinite(expMs) && expMs <= now);
-
-      list.push({
-        id: st.id,
-        spaceKey: 'story_48h',
-        spaceName: 'Story Ads',
-        subtitle: st.title,
-        value: storyPrice !== null && storyPrice > 0 ? storyPrice : null,
-        status: isExpired ? 'encerrado' : 'no_ar',
-        remainingLabel: isExpired ? undefined : `${hoursLeft}h restantes`,
-        sortTimeMs: Date.parse(st.createdAt) || now - 3000,
-      });
-    });
-
-    return list.sort((a, b) => b.sortTimeMs - a.sortTimeMs);
-  }, [
-    nowMs,
-    boostRequests,
-    store.boosts,
-    storePromoCards,
-    storeStories,
-    cardDurationDays,
-    cardPrice,
-    storyPrice,
-  ]);
-
-  const resumo = useMemo(() => {
-    const noAr = myAds.filter((item) => item.status === 'no_ar').length;
-    const aguardando = myAds.filter((item) => item.status === 'pendente').length;
-    const investido = myAds
-      .filter(
-        (item) =>
-          (item.status === 'no_ar' || item.status === 'encerrado') &&
-          !item.isFreeTrial &&
-          typeof item.value === 'number' &&
-          item.value > 0
-      )
-      .reduce((sum, item) => sum + (item.value || 0), 0);
-    return { noAr, aguardando, investido };
-  }, [myAds]);
-
   // Bottom sheet state
   const [activeSpaceKey, setActiveSpaceKey] = useState<TurbinarSpaceKey | null>(null);
   const [sheetStep, setSheetStep] = useState<SheetStep>('config');
   const [formError, setFormError] = useState('');
+  const [creatingCharge, setCreatingCharge] = useState(false);
+
+  // CPF/CNPJ state (only asked if missing on store profile)
+  const storedValidCpfCnpj = useMemo(
+    () => (isValidCpfCnpj(store.cpfCnpj || '') ? digitsOnly(store.cpfCnpj || '') : ''),
+    [store.cpfCnpj]
+  );
+  const [cpfCnpjInput, setCpfCnpjInput] = useState(() =>
+    storedValidCpfCnpj ? formatCpfCnpj(storedValidCpfCnpj) : ''
+  );
 
   // Story form state
   const defaultStoryImage =
@@ -518,8 +314,9 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
   const [storyPriceLabel, setStoryPriceLabel] = useState('');
   const [storyCouponCode, setStoryCouponCode] = useState('');
   const [storyImageUrl, setStoryImageUrl] = useState(defaultStoryImage);
+  const [uploadingStoryImg, setUploadingStoryImg] = useState(false);
 
-  // Card 142x188 form state (also shared with Pacote completo)
+  // Card 142x188 form state (shared with Pacote completo)
   const [cardVariant, setCardVariant] = useState<'standard' | 'coupon'>('standard');
   const [cardTitle, setCardTitle] = useState('');
   const [couponTopLabel, setCouponTopLabel] = useState('cupom');
@@ -537,12 +334,22 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
   const [fomeDeliveryNote, setFomeDeliveryNote] = useState('Entrega expressa em até 20 minutos');
   const [vitrineComboText, setVitrineComboText] = useState('');
 
-  // Payment step state
+  // Active Asaas PIX charge state
+  const [activeCharge, setActiveCharge] = useState<ActivePixChargeState | null>(null);
   const [pixCopied, setPixCopied] = useState(false);
-  const [receiptFileName, setReceiptFileName] = useState('');
   const [paymentError, setPaymentError] = useState('');
-  const receiptInputRef = useRef<HTMLInputElement | null>(null);
+  const [checkingPayment, setCheckingPayment] = useState(false);
+  const [renewingQr, setRenewingQr] = useState(false);
+  const [cancellingCharge, setCancellingCharge] = useState(false);
+
   const storyPhotoInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Tick every 1s when QR payment sheet is open, otherwise every 30s
+  useEffect(() => {
+    const intervalMs = activeSpaceKey && sheetStep === 'payment' ? 1000 : 30000;
+    const timer = window.setInterval(() => setNowMs(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [activeSpaceKey, sheetStep]);
 
   const activeCatalogItem = useMemo(
     () => catalogRows.find((r) => r.id === activeSpaceKey) || null,
@@ -558,17 +365,317 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
     return sanitizePromoCardTitle(cardTitle || 'oferta imperdível');
   }, [cardVariant, cardTitle, couponTopLabel, couponPrefix, couponValue]);
 
+  // Build "Meus anúncios" from Firestore turbinar_ads + legacy records
+  const myAds = useMemo<MyAdDisplayItem[]>(() => {
+    const now = nowMs;
+    const list: MyAdDisplayItem[] = [];
+    const turbinarLinkedCardIds = new Set<string>();
+    const turbinarLinkedStoryIds = new Set<string>();
+    const turbinarPaymentIds = new Set<string>();
+    const activeTurbinarSpaces = new Set<BoostSpaceId>();
+
+    turbinarAds.forEach((ad) => {
+      if (ad.linkedPromoCardId) turbinarLinkedCardIds.add(ad.linkedPromoCardId);
+      if (ad.linkedStoryId) turbinarLinkedStoryIds.add(ad.linkedStoryId);
+      if (ad.paymentId) turbinarPaymentIds.add(ad.paymentId);
+
+      let effStatus: TurbinarAdStatus = ad.status;
+      const qrExpMs = ad.qrExpiresAt ? Date.parse(ad.qrExpiresAt) : NaN;
+      const adExpMs = ad.expiresAt ? Date.parse(ad.expiresAt) : NaN;
+
+      if (effStatus === 'aguardando_pagamento' && Number.isFinite(qrExpMs) && qrExpMs <= now) {
+        effStatus = 'expirado';
+      } else if (effStatus === 'no_ar' && Number.isFinite(adExpMs) && adExpMs <= now) {
+        effStatus = 'encerrado';
+      }
+
+      if (effStatus === 'no_ar') {
+        if (ad.spaceId === 'pacote_completo') {
+          activeTurbinarSpaces.add('banner_topo');
+          activeTurbinarSpaces.add('fome_20m');
+          activeTurbinarSpaces.add('vitrine_gratis');
+        } else if (
+          ad.spaceId === 'banner_topo' ||
+          ad.spaceId === 'fome_20m' ||
+          ad.spaceId === 'vitrine_gratis'
+        ) {
+          activeTurbinarSpaces.add(ad.spaceId);
+        }
+      }
+
+      const remainingLabel =
+        effStatus === 'no_ar'
+          ? formatRemainingDuration(ad.spaceId, ad.expiresAt, now)
+          : undefined;
+
+      list.push({
+        id: ad.id,
+        spaceKey: ad.spaceId,
+        spaceName: ad.spaceTitle,
+        subtitle: ad.subtitle,
+        value: Number.isFinite(ad.amount) ? ad.amount : null,
+        status: effStatus,
+        remainingLabel,
+        isFreeTrial: false,
+        sortTimeMs: Date.parse(ad.createdAt || '') || now,
+        turbinarAd: { ...ad, status: effStatus },
+      });
+    });
+
+    // Legacy boostRequests (if any older items exist without a TurbinarAdDoc)
+    const legacyCardIds = new Set<string>();
+    const coveredBoostSpaces = new Set<BoostSpaceId>(activeTurbinarSpaces);
+    const matchedStoryTitles = new Set<string>();
+
+    boostRequests.forEach((req) => {
+      if (req.linkedPromoCardId) legacyCardIds.add(req.linkedPromoCardId);
+
+      if (req.spaceId === 'story_48h' || (req.spaceId as string) === 'story_24h') {
+        const titleKey = (req.storyDraft?.title || '').trim().toLowerCase();
+        if (req.status === 'aprovado' && titleKey) matchedStoryTitles.add(titleKey);
+        const expMs = req.expiresAt
+          ? Date.parse(req.expiresAt)
+          : req.approvedAt
+            ? Date.parse(req.approvedAt) + 48 * 3600000
+            : NaN;
+        let status: TurbinarAdStatus = 'aguardando_pagamento';
+        if (req.status === 'recusado') status = 'cancelado';
+        else if (req.status === 'pausado') status = 'pausado';
+        else if (req.status === 'aprovado' || req.status === 'teste_gratis') {
+          status = Number.isFinite(expMs) && expMs <= now ? 'encerrado' : 'no_ar';
+        }
+        list.push({
+          id: req.id,
+          spaceKey: 'story_48h',
+          spaceName: 'Story Ads',
+          subtitle: req.storyDraft?.title,
+          value: req.weeklyPrice > 0 ? req.weeklyPrice : null,
+          status,
+          remainingLabel:
+            status === 'no_ar'
+              ? formatRemainingDuration('story_48h', req.expiresAt, now)
+              : undefined,
+          isFreeTrial: Boolean(req.isFreeTrial),
+          sortTimeMs: Date.parse(req.requestedAt) || now,
+        });
+        return;
+      }
+
+      if (
+        req.spaceId === 'banner_topo' ||
+        req.spaceId === 'fome_20m' ||
+        req.spaceId === 'vitrine_gratis'
+      ) {
+        if (coveredBoostSpaces.has(req.spaceId)) return;
+        coveredBoostSpaces.add(req.spaceId);
+        const expMs = req.expiresAt ? Date.parse(req.expiresAt) : NaN;
+        let status: TurbinarAdStatus = 'aguardando_pagamento';
+        if (req.status === 'recusado') status = 'cancelado';
+        else if (req.status === 'pausado') status = 'pausado';
+        else if (req.status === 'aprovado' || req.status === 'teste_gratis') {
+          status = Number.isFinite(expMs) && expMs <= now ? 'encerrado' : 'no_ar';
+        }
+        const spaceLabel =
+          req.spaceId === 'banner_topo'
+            ? 'Banner em Destaque (Topo)'
+            : req.spaceId === 'fome_20m'
+              ? 'Selo & Lista FOME 20m'
+              : 'Vitrine Entrega Grátis';
+        list.push({
+          id: req.id,
+          spaceKey: req.spaceId,
+          spaceName: spaceLabel,
+          subtitle: req.bannerHeadline || req.vitrineComboText || cleanSpaceTitle(req.packageTitle),
+          value: req.isFreeTrial ? 0 : req.weeklyPrice,
+          status,
+          remainingLabel:
+            status === 'no_ar'
+              ? formatRemainingDuration(req.spaceId, req.expiresAt, now)
+              : undefined,
+          isFreeTrial: Boolean(req.isFreeTrial),
+          sortTimeMs: Date.parse(req.requestedAt) || now,
+        });
+      }
+    });
+
+    // Standalone promo_cards not created via Turbinar PIX
+    storePromoCards.forEach((card) => {
+      if (
+        turbinarLinkedCardIds.has(card.id) ||
+        legacyCardIds.has(card.id) ||
+        (card.paymentId && turbinarPaymentIds.has(card.paymentId))
+      ) {
+        return;
+      }
+      const effStatus = resolveEffectivePromoCardStatus(card, now);
+      if (effStatus === 'rascunho') return;
+      let status: TurbinarAdStatus = 'aguardando_pagamento';
+      if (effStatus === 'ativo') status = 'no_ar';
+      else if (effStatus === 'pausado') status = 'pausado';
+      else if (effStatus === 'rejeitado') status = 'cancelado';
+      else if (effStatus === 'expirado') status = 'encerrado';
+
+      list.push({
+        id: card.id,
+        spaceKey: 'card_142x188',
+        spaceName: 'Card 142×188',
+        subtitle: card.title,
+        value: typeof card.pricePaid === 'number' && card.pricePaid > 0 ? card.pricePaid : cardPrice,
+        status,
+        remainingLabel:
+          status === 'no_ar'
+            ? formatRemainingDuration('card_142x188', card.ends_at, now)
+            : undefined,
+        sortTimeMs: Date.parse(card.createdAt) || now - 2000,
+      });
+    });
+
+    // Standalone stories not represented in turbinar_ads
+    storeStories.forEach((st) => {
+      if (
+        turbinarLinkedStoryIds.has(st.id) ||
+        (st.turbinarAdId && turbinarAds.some((a) => a.id === st.turbinarAdId)) ||
+        matchedStoryTitles.has(st.title.trim().toLowerCase())
+      ) {
+        return;
+      }
+      const expMs = Date.parse(st.expiresAt);
+      const isExpired = Number.isFinite(expMs) && expMs <= now;
+      const isPaused = st.active === false && !isExpired;
+      const status: TurbinarAdStatus = isPaused ? 'pausado' : isExpired ? 'encerrado' : 'no_ar';
+
+      list.push({
+        id: st.id,
+        spaceKey: 'story_48h',
+        spaceName: 'Story Ads',
+        subtitle: st.title,
+        value: storyPrice !== null && storyPrice > 0 ? storyPrice : null,
+        status,
+        remainingLabel:
+          status === 'no_ar' ? formatRemainingDuration('story_48h', st.expiresAt, now) : undefined,
+        sortTimeMs: Date.parse(st.createdAt) || now - 3000,
+      });
+    });
+
+    return list.sort((a, b) => b.sortTimeMs - a.sortTimeMs);
+  }, [nowMs, turbinarAds, boostRequests, storePromoCards, storeStories, cardPrice, storyPrice]);
+
+  const resumo = useMemo(() => {
+    const noAr = myAds.filter((item) => item.status === 'no_ar').length;
+    const aguardando = myAds.filter((item) => item.status === 'aguardando_pagamento').length;
+    const investido = myAds
+      .filter(
+        (item) =>
+          (item.status === 'no_ar' || item.status === 'pausado' || item.status === 'encerrado') &&
+          !item.isFreeTrial &&
+          typeof item.value === 'number' &&
+          item.value > 0
+      )
+      .reduce((sum, item) => sum + (item.value || 0), 0);
+    return { noAr, aguardando, investido };
+  }, [myAds]);
+
+  const getAuthUser = useCallback((): User | null => user || auth.currentUser, [user]);
+
+  const checkChargeStatus = useCallback(
+    async (paymentId: string, silent = true) => {
+      const activeUser = getAuthUser();
+      if (!activeUser) return;
+      if (!silent) setCheckingPayment(true);
+      setPaymentError('');
+      try {
+        const token = await activeUser.getIdToken();
+        const res = await fetch(`/api/turbinar/charges/${encodeURIComponent(paymentId)}/status`, {
+          headers: { 'X-Firebase-Auth': token },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (!silent) {
+            setPaymentError(data?.error || 'Não foi possível consultar o pagamento.');
+          }
+          return;
+        }
+        setActiveCharge((prev) => {
+          if (!prev || prev.paymentId !== paymentId) return prev;
+          return {
+            ...prev,
+            status: (data.status as TurbinarAdStatus) || prev.status,
+            ...(data.payload ? { payload: data.payload } : {}),
+            ...(data.encodedImage !== undefined ? { encodedImage: data.encodedImage } : {}),
+            ...(data.qrExpiresAt ? { qrExpiresAt: data.qrExpiresAt } : {}),
+          };
+        });
+
+        if (data.status === 'no_ar') {
+          setSheetStep('confirmation');
+          onToast('Pagamento confirmado! Seu anúncio já está no ar.');
+        } else if (data.status === 'cancelado') {
+          setPaymentError('Esta cobrança foi cancelada ou estornada.');
+        } else if (!silent && data.status === 'aguardando_pagamento') {
+          onToast('PIX ainda não compensado. Assim que pagar, a confirmação é automática.');
+        }
+      } catch {
+        if (!silent) {
+          setPaymentError('Não foi possível verificar agora. Tente novamente em instantes.');
+        }
+      } finally {
+        if (!silent) setCheckingPayment(false);
+      }
+    },
+    [getAuthUser, onToast]
+  );
+
+  // Sync open payment sheet immediately with Firestore turbinar_ads updates (webhook)
+  useEffect(() => {
+    if (!activeCharge || sheetStep !== 'payment') return;
+    const matched = turbinarAds.find((ad) => ad.id === activeCharge.adId);
+    if (!matched) return;
+
+    if (matched.status === 'no_ar') {
+      setActiveCharge((prev) => (prev ? { ...prev, status: 'no_ar' } : prev));
+      setSheetStep('confirmation');
+      return;
+    }
+
+    if (matched.status !== activeCharge.status || matched.paymentId !== activeCharge.paymentId) {
+      setActiveCharge((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: matched.status,
+              paymentId: matched.paymentId,
+              payload: matched.pixPayload || prev.payload,
+              encodedImage: matched.pixQrEncodedImage ?? prev.encodedImage,
+              qrExpiresAt: matched.qrExpiresAt || prev.qrExpiresAt,
+            }
+          : prev
+      );
+    }
+  }, [turbinarAds, activeCharge, sheetStep]);
+
+  // Gentle 5s polling backup while QR payment sheet is open and awaiting payment
+  useEffect(() => {
+    if (!activeSpaceKey || sheetStep !== 'payment' || !activeCharge?.paymentId) return;
+    if (activeCharge.status !== 'aguardando_pagamento') return;
+    const timer = window.setInterval(() => {
+      void checkChargeStatus(activeCharge.paymentId, true);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [activeSpaceKey, sheetStep, activeCharge?.paymentId, activeCharge?.status, checkChargeStatus]);
+
   const openSpaceSheet = (spaceKey: TurbinarSpaceKey) => {
     if (onEnsureNotBlocked && !onEnsureNotBlocked()) return;
 
     setActiveSpaceKey(spaceKey);
     setSheetStep('config');
+    setActiveCharge(null);
     setFormError('');
     setPixCopied(false);
-    setReceiptFileName('');
     setPaymentError('');
+    if (storedValidCpfCnpj) {
+      setCpfCnpjInput(formatCpfCnpj(storedValidCpfCnpj));
+    }
 
-    // Reset forms cleanly
     setStoryTitle('');
     setStorySubtitle('');
     setStoryBadge(STORY_BADGE_OPTIONS[0]);
@@ -592,28 +699,71 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
     setVitrineComboText('Combos selecionados com entrega grátis');
   };
 
+  const reopenPendingAdCharge = (ad: TurbinarAdDoc) => {
+    if (onEnsureNotBlocked && !onEnsureNotBlocked()) return;
+    const isExpiredByTime = ad.qrExpiresAt && Date.parse(ad.qrExpiresAt) <= Date.now();
+    const initialStatus: TurbinarAdStatus =
+      ad.status === 'aguardando_pagamento' && isExpiredByTime ? 'expirado' : ad.status;
+    setActiveSpaceKey(ad.spaceId);
+    setActiveCharge({
+      adId: ad.id,
+      paymentId: ad.paymentId,
+      spaceId: ad.spaceId,
+      spaceName: ad.spaceTitle,
+      amount: ad.amount,
+      durationHours: ad.durationHours,
+      payload: ad.pixPayload,
+      encodedImage: ad.pixQrEncodedImage || null,
+      qrExpiresAt: ad.qrExpiresAt,
+      status: initialStatus,
+    });
+    setPixCopied(false);
+    setPaymentError('');
+    setSheetStep('payment');
+  };
+
   const closeSheet = () => {
     setActiveSpaceKey(null);
+    setActiveCharge(null);
     setFormError('');
     setPaymentError('');
   };
 
-  const handleStoryPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleStoryPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setFormError('Selecione uma imagem válida (JPG, PNG ou WebP).');
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type) || file.size > 8 * 1024 * 1024) {
+      setFormError('Selecione uma imagem PNG, JPG ou WebP de até 8 MB.');
+      e.target.value = '';
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setStoryImageUrl(reader.result);
+    setUploadingStoryImg(true);
+    try {
+      const currentUser = getAuthUser();
+      if (currentUser && !currentUser.isAnonymous) {
+        const storagePath = `destaques/${store.id}/story-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+        const imageRef = ref(storage, storagePath);
+        await uploadBytes(imageRef, file, { contentType: file.type });
+        const downloadUrl = await getDownloadURL(imageRef);
+        setStoryImageUrl(downloadUrl);
         setFormError('');
         onToast('Imagem carregada para o Story.');
+        return;
       }
-    };
-    reader.readAsDataURL(file);
+      throw new Error('offline');
+    } catch {
+      try {
+        const compressed = await compressImageToDataUrl(file, 1080, 0.78);
+        setStoryImageUrl(compressed);
+        setFormError('');
+        onToast('Imagem aplicada na prévia do Story.');
+      } catch {
+        setFormError('Não foi possível processar esta foto. Tente outra imagem.');
+      }
+    } finally {
+      setUploadingStoryImg(false);
+      e.target.value = '';
+    }
   };
 
   const handleCardPngUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -626,7 +776,8 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
     }
     setUploadingCardImg(true);
     try {
-      if (auth.currentUser) {
+      const currentUser = getAuthUser();
+      if (currentUser && !currentUser.isAnonymous) {
         const storagePath = `destaques/${store.id}/card-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
         const imageRef = ref(storage, storagePath);
         await uploadBytes(imageRef, file, { contentType: file.type });
@@ -637,24 +788,20 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
       }
       throw new Error('offline');
     } catch {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setCardCustomImageUrl(reader.result);
-          onToast('Imagem aplicada na prévia do card.');
-        }
-      };
-      reader.readAsDataURL(file);
+      try {
+        const compressed = await compressImageToDataUrl(file, 720, 0.8);
+        setCardCustomImageUrl(compressed);
+        onToast('Imagem aplicada na prévia do card.');
+      } catch {
+        onToast('Não foi possível carregar a imagem.');
+      }
     } finally {
       setUploadingCardImg(false);
       e.target.value = '';
     }
   };
 
-  const buildPromoCardObject = (
-    status: PromoCardStatus,
-    pricePaid?: number
-  ): PromoCarouselCard | null => {
+  const buildPromoCardInput = (): Record<string, unknown> | null => {
     const cleanTitle =
       cardVariant === 'coupon'
         ? sanitizePromoCardTitle(
@@ -677,13 +824,8 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
       return null;
     }
 
-    const nowIso = new Date().toISOString();
-    const endsIso = new Date(Date.now() + cardDurationDays * 86400000).toISOString();
     return {
       id: `promo-${store.id.slice(0, 8)}-${Date.now()}`,
-      isOfficial: false,
-      storeId: store.id,
-      storeName: store.name,
       variant: cardVariant,
       title: cleanTitle,
       ...(cardVariant === 'coupon'
@@ -697,46 +839,64 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
       imageKey: cardImageKey,
       ...(cardCustomImageUrl.trim() ? { imageUrl: cardCustomImageUrl.trim() } : {}),
       imageAlt: `Oferta ${cleanTitle} - ${store.name}`.slice(0, 120),
-      status,
-      priority: 100,
-      starts_at: nowIso,
-      ends_at: endsIso,
       destinationType: chosenCoupon ? 'cupom' : 'loja',
-      targetStoreId: store.id,
       ...(chosenCoupon
         ? { targetCouponId: chosenCoupon.id, targetCouponCode: chosenCoupon.code }
         : {}),
-      ...(typeof pricePaid === 'number' ? { pricePaid } : {}),
-      durationDays: cardDurationDays,
-      createdAt: nowIso,
-      updatedAt: nowIso,
     };
   };
 
-  const handleAdvanceFromConfig = () => {
-    if (!activeSpaceKey) return;
+  const handleCreatePixCharge = async () => {
+    if (!activeSpaceKey || !activeCatalogItem) return;
+    if (onEnsureNotBlocked && !onEnsureNotBlocked()) return;
     setFormError('');
+
+    if (activeCatalogItem.price === null || activeCatalogItem.price <= 0) {
+      setFormError('Este espaço ainda aguarda definição de preço pelo Master.');
+      return;
+    }
+
+    const activeUser = getAuthUser();
+    if (!activeUser) {
+      setFormError('Faça login com sua conta de loja para gerar cobranças PIX.');
+      return;
+    }
+    if (activeUser.isAnonymous) {
+      setFormError('No modo demonstração não é possível emitir cobranças PIX reais.');
+      return;
+    }
+
+    const cpfCnpjDigits = storedValidCpfCnpj || digitsOnly(cpfCnpjInput);
+    if (!isValidCpfCnpj(cpfCnpjDigits)) {
+      setFormError('Informe um CPF ou CNPJ válido para emissão do PIX.');
+      return;
+    }
+
+    let storyDraftPayload: Record<string, string | undefined> | undefined;
+    let promoCardPayload: Record<string, unknown> | undefined;
 
     if (activeSpaceKey === 'story_48h') {
       if (!storyTitle.trim() || !storyImageUrl.trim()) {
         setFormError('Informe o título da oferta e selecione uma imagem 9:16.');
         return;
       }
-      setSheetStep('payment');
-      return;
+      storyDraftPayload = {
+        title: storyTitle.trim(),
+        subtitle: storySubtitle.trim() || undefined,
+        badgeText: storyBadge.trim() || 'Oferta',
+        priceLabel: storyPriceLabel.trim() || undefined,
+        couponCode: storyCouponCode.trim().toUpperCase() || undefined,
+        imageUrl: storyImageUrl.trim(),
+      };
     }
 
-    if (activeSpaceKey === 'card_142x188') {
-      const checkCard = buildPromoCardObject('aguardando_pagamento');
-      if (!checkCard) return;
-      onSavePromoCard?.(checkCard);
-      setSheetStep('payment');
-      return;
+    if (activeSpaceKey === 'card_142x188' || activeSpaceKey === 'pacote_completo') {
+      const built = buildPromoCardInput();
+      if (!built) return;
+      promoCardPayload = built;
     }
 
     if (activeSpaceKey === 'pacote_completo') {
-      const checkCard = buildPromoCardObject('aguardando_pagamento');
-      if (!checkCard) return;
       if (!bannerHeadline.trim()) {
         setFormError('Informe a chamada do Banner em Destaque (Topo).');
         return;
@@ -745,95 +905,175 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
         setFormError('Informe a oferta para a Vitrine Entrega Grátis.');
         return;
       }
-      setSheetStep('payment');
-      return;
     }
 
-    // Banner, Selo FOME, Vitrine
-    setSheetStep('payment');
+    setCreatingCharge(true);
+    try {
+      const token = await activeUser.getIdToken();
+      const res = await fetch('/api/turbinar/charges', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Firebase-Auth': token,
+        },
+        body: JSON.stringify({
+          spaceId: activeSpaceKey,
+          cpfCnpj: cpfCnpjDigits,
+          ...(storyDraftPayload ? { storyDraft: storyDraftPayload } : {}),
+          ...(promoCardPayload ? { promoCard: promoCardPayload } : {}),
+          ...(bannerHeadline.trim() ? { bannerHeadline: bannerHeadline.trim() } : {}),
+          ...(fomeDeliveryNote.trim() ? { fomeDeliveryNote: fomeDeliveryNote.trim() } : {}),
+          ...(vitrineComboText.trim() ? { vitrineComboText: vitrineComboText.trim() } : {}),
+        }),
+      });
+      const rawText = await res.text().catch(() => '');
+      let data: Record<string, unknown> = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as Record<string, unknown>;
+        } catch {
+          data = {};
+        }
+      }
+      if (!res.ok) {
+        const errorMsg =
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : `Não foi possível gerar o QR Code PIX (HTTP ${res.status}).`;
+        setFormError(errorMsg);
+        return;
+      }
+      if (typeof data.cpfCnpjSaved === 'string' && data.cpfCnpjSaved) {
+        onCpfCnpjSaved?.(data.cpfCnpjSaved);
+      }
+      const chargeId = String(data.chargeId || data.paymentId || '');
+      const pixPayload = String(data.pixQrCode || data.payload || '');
+      setActiveCharge({
+        adId: String(data.adId || ''),
+        paymentId: chargeId,
+        spaceId: activeSpaceKey,
+        spaceName: String(data.spaceTitle || activeCatalogItem.name),
+        amount: Number(data.amount || activeCatalogItem.price),
+        durationHours: Number(data.durationHours || (activeSpaceKey === 'story_48h' ? 48 : 168)),
+        payload: pixPayload,
+        encodedImage: typeof data.encodedImage === 'string' ? data.encodedImage : null,
+        qrExpiresAt: String(data.qrExpiresAt || ''),
+        status: 'aguardando_pagamento',
+      });
+      setPixCopied(false);
+      setPaymentError('');
+      setSheetStep('payment');
+    } catch {
+      setFormError('Falha de conexão com o servidor de pagamentos PIX.');
+    } finally {
+      setCreatingCharge(false);
+    }
   };
 
   const handleCopyPixCode = async () => {
+    if (!activeCharge?.payload) return;
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(masterPixKey);
+        await navigator.clipboard.writeText(activeCharge.payload);
       }
       setPixCopied(true);
       onToast('Código PIX copiado.');
       window.setTimeout(() => setPixCopied(false), 2400);
     } catch {
-      setPixCopied(true);
-      onToast(`Chave PIX: ${masterPixKey}`);
-      window.setTimeout(() => setPixCopied(false), 2400);
+      onToast('Copie o código PIX exibido na caixa.');
     }
   };
 
-  const handleReceiptSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setReceiptFileName(file.name);
+  const handleRenewQrCode = async () => {
+    if (!activeCharge?.paymentId) return;
+    const activeUser = getAuthUser();
+    if (!activeUser) return;
+    setRenewingQr(true);
     setPaymentError('');
+    try {
+      const token = await activeUser.getIdToken();
+      const res = await fetch(
+        `/api/turbinar/charges/${encodeURIComponent(activeCharge.paymentId)}/renew`,
+        {
+          method: 'POST',
+          headers: { 'X-Firebase-Auth': token },
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPaymentError(data?.error || 'Não foi possível gerar um novo QR Code.');
+        return;
+      }
+      if (data.status === 'no_ar') {
+        setActiveCharge((prev) => (prev ? { ...prev, status: 'no_ar' } : prev));
+        setSheetStep('confirmation');
+        onToast('Pagamento já confirmado! Seu anúncio está no ar.');
+        return;
+      }
+      setActiveCharge((prev) =>
+        prev
+          ? {
+              ...prev,
+              paymentId: data.paymentId,
+              amount: Number(data.amount || prev.amount),
+              payload: data.payload,
+              encodedImage: data.encodedImage || null,
+              qrExpiresAt: data.qrExpiresAt,
+              status: 'aguardando_pagamento',
+            }
+          : prev
+      );
+      setPixCopied(false);
+      onToast('Novo QR Code PIX gerado.');
+    } catch {
+      setPaymentError('Falha ao gerar novo QR Code.');
+    } finally {
+      setRenewingQr(false);
+    }
   };
 
-  const handleConfirmPaymentSubmission = () => {
-    if (!activeSpaceKey) return;
-    if (onEnsureNotBlocked && !onEnsureNotBlocked()) return;
-
-    if (!receiptFileName.trim()) {
-      setPaymentError('Toque em "Enviar comprovante" para anexar o comprovante do PIX.');
+  const handleCancelCharge = async () => {
+    if (!activeCharge?.paymentId) {
+      closeSheet();
       return;
     }
-
-    if (activeSpaceKey === 'story_48h') {
-      onSubmitTurbinarRequest?.({
-        store,
-        spaceId: 'story_48h',
-        receiptName: receiptFileName,
-        storyDraft: {
-          title: storyTitle.trim(),
-          subtitle: storySubtitle.trim() || undefined,
-          badgeText: storyBadge.trim() || 'Oferta',
-          priceLabel: storyPriceLabel.trim() || undefined,
-          couponCode: storyCouponCode.trim().toUpperCase() || undefined,
-          imageUrl: storyImageUrl.trim(),
-        },
-      });
-    } else if (activeSpaceKey === 'card_142x188') {
-      const pendingCard = buildPromoCardObject('aguardando_aprovacao', cardPrice);
-      if (!pendingCard) return;
-      onSavePromoCard?.(pendingCard);
-      onToast('Comprovante enviado! Card aguardando aprovação do Master.');
-    } else if (activeSpaceKey === 'pacote_completo') {
-      const packageCard = buildPromoCardObject('aguardando_aprovacao', 0);
-      if (!packageCard) return;
-      onSubmitTurbinarRequest?.({
-        store,
-        spaceId: 'pacote_completo',
-        receiptName: receiptFileName,
-        bannerHeadline: bannerHeadline.trim(),
-        vitrineComboText: vitrineComboText.trim(),
-        packageCard,
-      });
-    } else {
-      onSubmitTurbinarRequest?.({
-        store,
-        spaceId: activeSpaceKey,
-        receiptName: receiptFileName,
-        ...(activeSpaceKey === 'banner_topo' && bannerHeadline.trim()
-          ? { bannerHeadline: bannerHeadline.trim() }
-          : {}),
-        ...(activeSpaceKey === 'vitrine_gratis' && vitrineComboText.trim()
-          ? { vitrineComboText: vitrineComboText.trim() }
-          : {}),
-        ...(activeSpaceKey === 'fome_20m' && fomeDeliveryNote.trim()
-          ? { bannerHeadline: fomeDeliveryNote.trim() }
-          : {}),
-      });
+    const activeUser = getAuthUser();
+    if (!activeUser) {
+      closeSheet();
+      return;
     }
-
-    setPaymentError('');
-    setSheetStep('confirmation');
+    setCancellingCharge(true);
+    try {
+      const token = await activeUser.getIdToken();
+      await fetch(`/api/turbinar/charges/${encodeURIComponent(activeCharge.paymentId)}/cancel`, {
+        method: 'POST',
+        headers: { 'X-Firebase-Auth': token },
+      });
+      onToast('Cobrança PIX cancelada.');
+      closeSheet();
+    } catch {
+      setPaymentError('Não foi possível cancelar agora.');
+    } finally {
+      setCancellingCharge(false);
+    }
   };
+
+  const handleGoToMyAds = () => {
+    closeSheet();
+    window.setTimeout(() => {
+      myAdsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+  };
+
+  const qrRemainingMs = activeCharge?.qrExpiresAt
+    ? Math.max(0, Date.parse(activeCharge.qrExpiresAt) - nowMs)
+    : 0;
+  const isPaymentExpired =
+    Boolean(activeCharge) &&
+    activeCharge?.status !== 'no_ar' &&
+    activeCharge?.status !== 'cancelado' &&
+    (activeCharge?.status === 'expirado' ||
+      (Boolean(activeCharge?.qrExpiresAt) && qrRemainingMs <= 0));
 
   return (
     <section
@@ -900,8 +1140,8 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
         </div>
       </div>
 
-      {/* 4. MEUS ANÚNCIOS */}
-      <div className="space-y-2.5">
+      {/* c) MEUS ANÚNCIOS */}
+      <div id="meus-anuncios" ref={myAdsSectionRef} className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <h2 className="text-base font-bold text-[#1F1A17]">Meus anúncios</h2>
           <span className="text-xs font-medium text-[#5A5048] tabular-nums">
@@ -911,9 +1151,9 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
 
         {myAds.length === 0 ? (
           <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-6 text-center space-y-1">
-            <p className="text-sm font-bold text-[#1F1A17]">Nenhum anúncio enviado ainda</p>
+            <p className="text-sm font-bold text-[#1F1A17]">Nenhum anúncio criado ainda</p>
             <p className="text-xs text-[#5A5048]">
-              Toque em qualquer espaço acima para turbinar sua loja no App Cliente.
+              Toque em qualquer espaço acima para turbinar sua loja no App Cliente via PIX automático.
             </p>
           </div>
         ) : (
@@ -921,58 +1161,86 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
             {myAds.map((item) => (
               <article
                 key={item.id}
-                className="bg-white rounded-[24px] border border-[#E9DCC8] px-4 py-3.5 flex items-center justify-between gap-3"
+                className="bg-white rounded-[24px] border border-[#E9DCC8] px-4 py-3.5 space-y-2.5"
               >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="text-sm font-bold text-[#1F1A17] truncate">{item.spaceName}</p>
-                  {item.subtitle && (
-                    <p className="text-xs text-[#5A5048] truncate">{item.subtitle}</p>
-                  )}
-                  <div className="pt-0.5">
-                    {item.status === 'pendente' && (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#B45309]">
-                        <Clock className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-                        <span>Pendente</span>
-                      </span>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-sm font-bold text-[#1F1A17] truncate">{item.spaceName}</p>
+                    {item.subtitle && (
+                      <p className="text-xs text-[#5A5048] truncate">{item.subtitle}</p>
                     )}
-                    {item.status === 'no_ar' && (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1E7A3E] tabular-nums">
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-                        <span>
-                          No ar ({item.remainingLabel || '7 dias restantes'})
+                    <div className="pt-0.5">
+                      {item.status === 'aguardando_pagamento' && (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#5A5048]">
+                          <Clock className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                          <span>Aguardando pagamento</span>
                         </span>
-                      </span>
-                    )}
-                    {item.status === 'recusado' && (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C62F2B]">
-                        <XCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-                        <span>Recusado</span>
-                      </span>
-                    )}
-                    {item.status === 'encerrado' && (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#5A5048]">
-                        <span>Encerrado</span>
-                      </span>
-                    )}
+                      )}
+                      {item.status === 'no_ar' && (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1E7A3E] tabular-nums">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                          <span>
+                            No ar ({item.remainingLabel || '7 dias restantes'})
+                          </span>
+                        </span>
+                      )}
+                      {item.status === 'pausado' && (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#5A5048]">
+                          <PauseCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                          <span>Pausado</span>
+                        </span>
+                      )}
+                      {item.status === 'expirado' && (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C62F2B]">
+                          <Clock className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                          <span>Expirado</span>
+                        </span>
+                      )}
+                      {item.status === 'cancelado' && (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C62F2B]">
+                          <XCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                          <span>Cancelado</span>
+                        </span>
+                      )}
+                      {item.status === 'encerrado' && (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#5A5048]">
+                          <span>Encerrado</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <p className="text-sm font-bold text-[#1F1A17] tabular-nums">
+                      {item.isFreeTrial
+                        ? 'Cortesia'
+                        : item.value !== null && item.value > 0
+                          ? formatBRL(item.value)
+                          : 'A definir'}
+                    </p>
                   </div>
                 </div>
 
-                <div className="text-right shrink-0">
-                  <p className="text-sm font-bold text-[#1F1A17] tabular-nums">
-                    {item.isFreeTrial
-                      ? 'Cortesia'
-                      : item.value !== null && item.value > 0
-                        ? formatBRL(item.value)
-                        : 'A definir'}
-                  </p>
-                </div>
+                {item.turbinarAd &&
+                  (item.status === 'aguardando_pagamento' || item.status === 'expirado') && (
+                    <button
+                      type="button"
+                      onClick={() => reopenPendingAdCharge(item.turbinarAd!)}
+                      className="w-full min-h-[44px] px-4 py-2 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <QrCode className="w-4 h-4 shrink-0" strokeWidth={2} />
+                      <span>
+                        {item.status === 'expirado' ? 'Gerar novo QR Code' : 'Pagar agora'}
+                      </span>
+                    </button>
+                  )}
               </article>
             ))}
           </div>
         )}
       </div>
 
-      {/* BOTTOM SHEET DE CONFIGURAÇÃO, PAGAMENTO PIX E STATUS */}
+      {/* BOTTOM SHEET DE CONFIGURAÇÃO, QR CODE PIX ASAAS E CONFIRMAÇÃO */}
       {activeSpaceKey && activeCatalogItem && (
         <div
           onClick={closeSheet}
@@ -994,8 +1262,8 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                     {sheetStep === 'config'
                       ? 'Configurar anúncio'
                       : sheetStep === 'payment'
-                        ? 'Pagamento via PIX'
-                        : 'Solicitação registrada'}
+                        ? 'Pagamento automático via PIX'
+                        : 'Pagamento confirmado'}
                   </p>
                   <h3 className="text-base font-bold text-[#1F1A17] truncate">
                     {activeCatalogItem.name}
@@ -1155,17 +1423,18 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                         <input
                           ref={storyPhotoInputRef}
                           type="file"
-                          accept="image/*"
-                          onChange={handleStoryPhotoUpload}
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={(e) => void handleStoryPhotoUpload(e)}
                           className="sr-only"
                         />
                         <button
                           type="button"
+                          disabled={uploadingStoryImg}
                           onClick={() => storyPhotoInputRef.current?.click()}
-                          className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                         >
                           <ImagePlus className="w-3.5 h-3.5 text-[#C62F2B]" strokeWidth={2} />
-                          <span>Enviar Foto</span>
+                          <span>{uploadingStoryImg ? 'Enviando...' : 'Enviar Foto'}</span>
                         </button>
                       </div>
 
@@ -1183,7 +1452,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                             key={preset.id}
                             type="button"
                             onClick={() => setStoryImageUrl(preset.url)}
-                            className={`min-h-[36px] px-3 py-1 rounded-full text-[11px] font-semibold border whitespace-nowrap cursor-pointer ${
+                            className={`min-h-[44px] px-3 py-1 rounded-full text-[11px] font-semibold border whitespace-nowrap cursor-pointer ${
                               storyImageUrl === preset.url
                                 ? 'bg-[#C62F2B] text-white border-[#C62F2B]'
                                 : 'bg-white text-[#5A5048] border-[#E9DCC8]'
@@ -1196,7 +1465,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                     </div>
 
                     <p className="rounded-[20px] bg-[#FDF6EC] border border-[#E9DCC8] px-4 py-2.5 text-xs font-medium text-[#5A5048]">
-                      Seu Story fica no ar por 48 horas depois da aprovação.
+                      Seu Story fica no ar por 48 horas assim que o PIX for confirmado.
                     </p>
                   </div>
                 </div>
@@ -1446,7 +1715,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
 
                         {cardDestinationType === 'cupom' &&
                           (activeStoreCoupons.length === 0 ? (
-                            <p className="text-xs font-medium text-[#B45309] bg-[#FDF6EC] border border-[#E9DCC8] rounded-2xl px-3.5 py-2.5">
+                            <p className="text-xs font-medium text-[#C62F2B] bg-[#FDF6EC] border border-[#E9DCC8] rounded-2xl px-3.5 py-2.5">
                               Crie um cupom na aba Cupons primeiro.
                             </p>
                           ) : (
@@ -1542,7 +1811,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                   <div className="space-y-4">
                     <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 space-y-2">
                       <p className="text-xs font-semibold text-[#C62F2B]">
-                        Ativação por 7 dias no App Cliente
+                        Ativação automática por 7 dias no App Cliente
                       </p>
                       <p className="text-sm font-bold text-[#1F1A17]">
                         {activeCatalogItem.name}
@@ -1611,116 +1880,177 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                   </div>
                 )}
 
+              {/* CPF/CNPJ da loja antes da primeira compra */}
+              {sheetStep === 'config' && !storedValidCpfCnpj && (
+                <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 space-y-2">
+                  <label
+                    htmlFor="turbinar-cpf-cnpj"
+                    className="block text-xs font-bold text-[#1F1A17]"
+                  >
+                    CPF ou CNPJ da loja (para emitir o PIX)
+                  </label>
+                  <p className="text-[11px] text-[#5A5048] leading-snug">
+                    Solicitado apenas nesta primeira compra e salvo no perfil da sua loja.
+                  </p>
+                  <input
+                    id="turbinar-cpf-cnpj"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={18}
+                    value={cpfCnpjInput}
+                    onChange={(e) => {
+                      setCpfCnpjInput(formatCpfCnpj(e.target.value));
+                      if (formError) setFormError('');
+                    }}
+                    placeholder="000.000.000-00 ou 00.000.000/0000-00"
+                    className="w-full min-h-[44px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-sm font-semibold tabular-nums text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
+                  />
+                </div>
+              )}
+
               {formError && sheetStep === 'config' && (
                 <p className="text-xs font-semibold text-[#C62F2B]">{formError}</p>
               )}
 
-              {/* ETAPA DE PAGAMENTO UNIFICADA */}
-              {sheetStep === 'payment' && (
+              {/* ETAPA DE PAGAMENTO AUTOMÁTICO ASAAS PIX */}
+              {sheetStep === 'payment' && activeCharge && (
                 <div className="space-y-4">
                   <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs text-[#5A5048]">Valor do impulsionamento</p>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[#5A5048] truncate">
+                        {activeCharge.spaceName}
+                      </p>
                       <p className="text-2xl font-bold text-[#1F1A17] tabular-nums mt-0.5">
-                        {activeCatalogItem.price !== null && activeCatalogItem.price > 0
-                          ? formatBRL(activeCatalogItem.price)
-                          : 'A definir'}
+                        {formatBRL(activeCharge.amount)}
                       </p>
                     </div>
-                    <span className="text-xs font-semibold text-[#5A5048]">
-                      {activeCatalogItem.durationLabel}
-                    </span>
+                    <div className="text-right shrink-0 space-y-0.5">
+                      <span className="block text-xs font-semibold text-[#5A5048]">
+                        {activeCharge.spaceId === 'story_48h' ? '48h no ar' : '7 dias no ar'}
+                      </span>
+                      <span
+                        className={`block text-xs font-bold tabular-nums ${
+                          isPaymentExpired ? 'text-[#C62F2B]' : 'text-[#5A5048]'
+                        }`}
+                      >
+                        {isPaymentExpired
+                          ? 'QR Code expirado'
+                          : `Expira em ${formatCountdown(qrRemainingMs)}`}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 space-y-3">
-                    <p className="text-xs font-semibold text-[#1F1A17]">Código PIX</p>
-                    <p className="text-xs font-mono text-[#5A5048] break-all bg-white rounded-2xl border border-[#E9DCC8] p-3 select-all">
-                      {masterPixKey}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyPixCode()}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-semibold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      {pixCopied ? (
-                        <>
-                          <Check className="w-4 h-4 text-[#1E7A3E]" strokeWidth={2.2} />
-                          <span>Código copiado</span>
-                        </>
+                  {/* QR Code dinâmico */}
+                  <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 flex flex-col items-center gap-3">
+                    {activeCharge.encodedImage ? (
+                      <div className="bg-white p-3 rounded-[20px] border border-[#E9DCC8]">
+                        <img
+                          src={`data:image/png;base64,${activeCharge.encodedImage}`}
+                          alt="QR Code PIX"
+                          className={`w-48 h-48 object-contain ${
+                            isPaymentExpired ? 'opacity-35 grayscale' : ''
+                          }`}
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-48 h-48 rounded-[20px] bg-white border border-[#E9DCC8] flex flex-col items-center justify-center gap-2 p-4 text-center">
+                        <QrCode className="w-10 h-10 text-[#C62F2B]" strokeWidth={1.8} />
+                        <p className="text-xs text-[#5A5048]">
+                          Use o PIX copia e cola abaixo para pagar.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Status line updating by itself */}
+                    <div className="flex items-center justify-center gap-2 text-xs font-semibold">
+                      {isPaymentExpired ? (
+                        <span className="text-[#C62F2B]">Expirado</span>
+                      ) : activeCharge.status === 'cancelado' ? (
+                        <span className="text-[#C62F2B]">Cancelado</span>
                       ) : (
                         <>
-                          <Copy className="w-4 h-4 text-[#C62F2B]" strokeWidth={2} />
-                          <span>Copiar código</span>
+                          <Loader2
+                            className="w-3.5 h-3.5 text-[#5A5048] animate-spin"
+                            strokeWidth={2.2}
+                          />
+                          <span className="text-[#5A5048]">Aguardando pagamento...</span>
                         </>
                       )}
-                    </button>
+                    </div>
                   </div>
 
-                  <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 space-y-2.5">
-                    <p className="text-xs font-semibold text-[#1F1A17]">
-                      Comprovante PIX
-                    </p>
-                    <input
-                      ref={receiptInputRef}
-                      type="file"
-                      accept="image/*,.pdf"
-                      onChange={handleReceiptSelected}
-                      className="sr-only"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => receiptInputRef.current?.click()}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-semibold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Upload className="w-4 h-4 text-[#C62F2B]" strokeWidth={2} />
-                      <span>
-                        {receiptFileName ? 'Trocar comprovante' : 'Enviar comprovante'}
-                      </span>
-                    </button>
-
-                    {receiptFileName && (
-                      <p className="text-xs font-medium text-[#1E7A3E] text-center truncate">
-                        Anexado: {receiptFileName}
+                  {/* PIX copia e cola */}
+                  {!isPaymentExpired && activeCharge.status !== 'cancelado' && (
+                    <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 space-y-3">
+                      <p className="text-xs font-semibold text-[#1F1A17]">PIX copia e cola</p>
+                      <p className="text-xs font-mono text-[#5A5048] break-all bg-white rounded-2xl border border-[#E9DCC8] p-3 select-all max-h-24 overflow-y-auto">
+                        {activeCharge.payload}
                       </p>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPixCode()}
+                        className="w-full min-h-[44px] px-4 py-2.5 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-semibold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      >
+                        {pixCopied ? (
+                          <>
+                            <Check className="w-4 h-4 text-[#1E7A3E]" strokeWidth={2.2} />
+                            <span>Código copiado</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-4 h-4 text-[#C62F2B]" strokeWidth={2} />
+                            <span>Copiar código</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
 
-                    {paymentError && (
-                      <p className="text-xs font-semibold text-[#C62F2B]">{paymentError}</p>
-                    )}
-                  </div>
+                  {paymentError && (
+                    <p className="text-xs font-semibold text-[#C62F2B] text-center">
+                      {paymentError}
+                    </p>
+                  )}
                 </div>
               )}
 
-              {/* ETAPA DE CONFIRMAÇÃO */}
+              {/* ETAPA DE CONFIRMAÇÃO AUTOMÁTICA */}
               {sheetStep === 'confirmation' && (
                 <div className="py-5 text-center space-y-4">
-                  <div className="w-12 h-12 rounded-full bg-[#B45309]/10 text-[#B45309] flex items-center justify-center mx-auto">
-                    <Clock className="w-6 h-6" strokeWidth={2} />
+                  <div className="w-14 h-14 rounded-full bg-[#1E7A3E]/12 text-[#1E7A3E] flex items-center justify-center mx-auto">
+                    <CheckCircle2 className="w-8 h-8" strokeWidth={2.2} />
                   </div>
                   <div className="space-y-1">
-                    <h4 className="text-lg font-bold text-[#1F1A17]">
-                      Aguardando aprovação do Master
+                    <h4 className="text-lg font-bold text-[#1E7A3E]">
+                      Pagamento confirmado
                     </h4>
+                    <p className="text-sm font-medium text-[#1F1A17]">
+                      Seu anúncio já está no ar
+                    </p>
                     <p className="text-xs text-[#5A5048] leading-relaxed">
-                      Recebemos seu comprovante. Assim que o Master confirmar o PIX, o anúncio entrará no ar automaticamente.
+                      {activeSpaceKey === 'story_48h'
+                        ? 'Ativado automaticamente por 48 horas no topo da Home.'
+                        : 'Ativado automaticamente por 7 dias no App Cliente.'}
                     </p>
                   </div>
                   <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 text-left space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[#5A5048]">Espaço</span>
                       <span className="font-semibold text-[#1F1A17] text-right">
-                        {activeCatalogItem.name}
+                        {activeCharge?.spaceName || activeCatalogItem.name}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#5A5048]">Valor</span>
+                      <span className="text-[#5A5048]">Valor pago</span>
                       <span className="font-bold text-[#1F1A17] tabular-nums">
-                        {activeCatalogItem.priceLabel}
+                        {activeCharge
+                          ? formatBRL(activeCharge.amount)
+                          : activeCatalogItem.priceLabel}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[#5A5048]">Status</span>
-                      <span className="font-semibold text-[#B45309]">Pendente</span>
+                      <span className="font-semibold text-[#1E7A3E]">No ar</span>
                     </div>
                   </div>
                 </div>
@@ -1732,48 +2062,80 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
               {sheetStep === 'config' && (
                 <button
                   type="button"
-                  disabled={uploadingCardImg}
-                  onClick={handleAdvanceFromConfig}
-                  className="w-full min-h-[44px] px-5 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-sm font-semibold text-white transition cursor-pointer disabled:opacity-60"
+                  disabled={
+                    creatingCharge ||
+                    uploadingCardImg ||
+                    uploadingStoryImg ||
+                    activeCatalogItem.price === null ||
+                    activeCatalogItem.price <= 0
+                  }
+                  onClick={() => void handleCreatePixCharge()}
+                  className="w-full min-h-[44px] px-5 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
                 >
-                  {activeSpaceKey === 'story_48h'
-                    ? storyPrice !== null && storyPrice > 0
-                      ? `Publicar Story (${formatBRL(storyPrice)} / 48h) via PIX`
-                      : 'Publicar Story (48h) via PIX'
-                    : activeSpaceKey === 'card_142x188'
-                      ? `Impulsionar Card (${formatBRL(cardPrice)} / ${cardDurationDays}d) via PIX`
-                      : activeSpaceKey === 'pacote_completo'
-                        ? `Contratar Pacote (${formatBRL(packagePrices.packagePrice)} / 7d) via PIX`
-                        : 'Contratar Impulsionamento'}
+                  {creatingCharge ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
+                      <span>Gerando PIX...</span>
+                    </>
+                  ) : activeCatalogItem.price !== null && activeCatalogItem.price > 0 ? (
+                    <span>Pagar {formatBRL(activeCatalogItem.price)} via PIX</span>
+                  ) : (
+                    <span>Valor a definir pelo Master</span>
+                  )}
                 </button>
               )}
 
-              {sheetStep === 'payment' && (
+              {sheetStep === 'payment' && activeCharge && (
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setSheetStep('config')}
-                    className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-semibold text-[#1F1A17] transition cursor-pointer"
+                    disabled={cancellingCharge || checkingPayment || renewingQr}
+                    onClick={() => void handleCancelCharge()}
+                    className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-semibold text-[#1F1A17] transition cursor-pointer disabled:opacity-60"
                   >
-                    Voltar
+                    {cancellingCharge ? 'Cancelando...' : 'Cancelar'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmPaymentSubmission}
-                    className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-xs font-semibold text-white transition cursor-pointer"
-                  >
-                    Confirmar envio
-                  </button>
+
+                  {isPaymentExpired ? (
+                    <button
+                      type="button"
+                      disabled={renewingQr}
+                      onClick={() => void handleRenewQrCode()}
+                      className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${renewingQr ? 'animate-spin' : ''}`}
+                        strokeWidth={2.2}
+                      />
+                      <span>{renewingQr ? 'Gerando...' : 'Gerar novo QR Code'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={checkingPayment}
+                      onClick={() => void checkChargeStatus(activeCharge.paymentId, false)}
+                      className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+                    >
+                      {checkingPayment ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2.2} />
+                          <span>Verificando...</span>
+                        </>
+                      ) : (
+                        <span>Já paguei</span>
+                      )}
+                    </button>
+                  )}
                 </div>
               )}
 
               {sheetStep === 'confirmation' && (
                 <button
                   type="button"
-                  onClick={closeSheet}
-                  className="w-full min-h-[44px] px-5 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-sm font-semibold text-white transition cursor-pointer"
+                  onClick={handleGoToMyAds}
+                  className="w-full min-h-[44px] px-5 py-3 rounded-full bg-[#1E7A3E] hover:bg-[#166030] text-sm font-semibold text-white transition cursor-pointer"
                 >
-                  Concluir
+                  Ver meus anúncios
                 </button>
               )}
             </div>

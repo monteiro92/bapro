@@ -82,6 +82,58 @@ export function generateStoreCouponCode(storeName: string, percent: number): str
   return `${cleanPrefix}${safePercent}`;
 }
 
+export function digitsOnly(value: string): string {
+  return (value || '').replace(/\D/g, '');
+}
+
+export function formatCpfCnpj(value: string): string {
+  const digits = digitsOnly(value).slice(0, 14);
+  if (digits.length <= 11) {
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+    if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+    return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9, 11)}`;
+  }
+  if (digits.length <= 12) {
+    return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8)}`;
+  }
+  return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12, 14)}`;
+}
+
+export function isValidCpfCnpj(value: string): boolean {
+  const digits = digitsOnly(value);
+  if (digits.length !== 11 && digits.length !== 14) return false;
+  if (/^(\d)\1+$/.test(digits)) return false;
+
+  if (digits.length === 11) {
+    let sum = 0;
+    for (let i = 0; i < 9; i++) sum += Number(digits[i]) * (10 - i);
+    let check1 = (sum * 10) % 11;
+    if (check1 === 10) check1 = 0;
+    if (check1 !== Number(digits[9])) return false;
+
+    sum = 0;
+    for (let i = 0; i < 10; i++) sum += Number(digits[i]) * (11 - i);
+    let check2 = (sum * 10) % 11;
+    if (check2 === 10) check2 = 0;
+    return check2 === Number(digits[10]);
+  }
+
+  const weights1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  const weights2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  let sum1 = 0;
+  for (let i = 0; i < 12; i++) sum1 += Number(digits[i]) * weights1[i];
+  const rem1 = sum1 % 11;
+  const check1 = rem1 < 2 ? 0 : 11 - rem1;
+  if (check1 !== Number(digits[12])) return false;
+
+  let sum2 = 0;
+  for (let i = 0; i < 13; i++) sum2 += Number(digits[i]) * weights2[i];
+  const rem2 = sum2 % 11;
+  const check2 = rem2 < 2 ? 0 : 11 - rem2;
+  return check2 === Number(digits[13]);
+}
+
 export const INITIAL_PROMO_CARDS: PromoCarouselCard[] = [
   {
     id: 'promo-oficial-padarias',
@@ -870,6 +922,7 @@ export function getStoreBoostStatus(
 ): BoostStatus {
   const boost = store.boosts?.[spaceId];
   if (boost) {
+    if (boost.status === 'pausado') return 'pausado';
     if (boost.status === 'ativo') {
       if (boost.expiresAt) {
         const exp = Date.parse(boost.expiresAt);

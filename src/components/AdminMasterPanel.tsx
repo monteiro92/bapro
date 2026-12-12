@@ -13,8 +13,10 @@ import {
   STORE_ICON_OPTIONS,
 } from '../data/saboroData';
 import {
+  AiScanRecord,
   isVerifiedAdminUser,
   setStoreStatusFirestore,
+  subscribeMonthlyAiScans,
   syncStoreTurboDelivery,
 } from '../firebase';
 import {
@@ -31,6 +33,7 @@ import {
   PromoStory,
   Restaurant,
   StoreNeighborhoodFee,
+  TurbinarAdDoc,
   TurbinarMasterPricing,
 } from '../types/saboro';
 import {
@@ -97,6 +100,8 @@ interface AdminMasterPanelProps {
   onDeletePromoCard?: (cardId: string) => void;
   onMovePromoCardPriority?: (cardId: string, direction: 'up' | 'down', groupOfficial: boolean) => void;
   onSavePromoBoostConfig?: (config: PromoBoostConfig) => Promise<void> | void;
+  turbinarAds?: TurbinarAdDoc[];
+  onTogglePauseTurbinarAd?: (adId: string) => void;
   turbinarMasterPricing?: TurbinarMasterPricing;
   onUpdateTurbinarMasterPricing?: (patch: Partial<TurbinarMasterPricing>) => void;
   storeAdsEnabled?: boolean;
@@ -174,6 +179,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onDeletePromoCard,
   onMovePromoCardPriority,
   onSavePromoBoostConfig,
+  turbinarAds = [],
+  onTogglePauseTurbinarAd,
   turbinarMasterPricing,
   onUpdateTurbinarMasterPricing,
   storeAdsEnabled = true,
@@ -193,6 +200,18 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [inspectedStoreId, setInspectedStoreId] = useState<string | null>(null);
   const [confirmVitrineTarget, setConfirmVitrineTarget] = useState<boolean | null>(null);
   const [savingVitrineToggle, setSavingVitrineToggle] = useState(false);
+  const [monthlyAiScans, setMonthlyAiScans] = useState<AiScanRecord[]>([]);
+
+  useEffect(() => {
+    if (!isVerifiedAdminUser(authUser)) {
+      setMonthlyAiScans([]);
+      return;
+    }
+    const unsub = subscribeMonthlyAiScans((scans) => {
+      setMonthlyAiScans(scans);
+    });
+    return () => unsub();
+  }, [authUser]);
 
   // Form States (Master Coupons - Plataforma & Lojas)
   const [mcCode, setMcCode] = useState('');
@@ -222,6 +241,18 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     [totalGmv, commissionPct]
   );
   const boostRevenue = useMemo(() => {
+    const paidTurbinarAds = turbinarAds.filter(
+      (ad) =>
+        (ad.status === 'no_ar' || ad.status === 'pausado' || ad.status === 'encerrado') &&
+        Number(ad.amount) > 0
+    );
+    const turbinarPaymentIds = new Set(
+      paidTurbinarAds.map((ad) => ad.paymentId).filter(Boolean)
+    );
+    const turbinarTotal = paidTurbinarAds.reduce(
+      (sum, ad) => sum + (Number(ad.amount) || 0),
+      0
+    );
     const legacyBoostTotal = boostRequests
       .filter((req) => req.status === 'aprovado' && !req.isFreeTrial)
       .reduce((sum, req) => sum + (Number(req.weeklyPrice) || 0), 0);
@@ -229,12 +260,13 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
       .filter(
         (card) =>
           !card.isOfficial &&
+          (!card.paymentId || !turbinarPaymentIds.has(card.paymentId)) &&
           (card.paymentStatus === 'RECEIVED' || card.paymentStatus === 'CONFIRMED') &&
           Number(card.pricePaid) > 0
       )
       .reduce((sum, card) => sum + (Number(card.pricePaid) || 0), 0);
-    return legacyBoostTotal + promoCardTotal;
-  }, [boostRequests, promoCards]);
+    return turbinarTotal + legacyBoostTotal + promoCardTotal;
+  }, [turbinarAds, boostRequests, promoCards]);
   const masterTotalProfit = masterCommissionEarnings + boostRevenue;
   const pendingBoostsCount = useMemo(() => {
     const legacyPending = boostRequests.filter((req) => req.status === 'aguardando_aprovacao').length;
@@ -283,6 +315,34 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         : [],
     [promoCards, inspectedStore]
   );
+
+  const aiMonthlyStats = useMemo(() => {
+    const byStore = new Map<string, { scans: number; items: number; images: number }>();
+    let totalItems = 0;
+    let totalImages = 0;
+    monthlyAiScans.forEach((scan) => {
+      totalItems += Number(scan.items) || 0;
+      totalImages += Number(scan.images) || 0;
+      const cur = byStore.get(scan.store_id) || { scans: 0, items: 0, images: 0 };
+      cur.scans += 1;
+      cur.items += Number(scan.items) || 0;
+      cur.images += Number(scan.images) || 0;
+      byStore.set(scan.store_id, cur);
+    });
+    const storeRows = Array.from(byStore.entries())
+      .map(([storeId, stats]) => ({
+        storeId,
+        storeName: stores.find((s) => s.id === storeId)?.name || storeId,
+        ...stats,
+      }))
+      .sort((a, b) => b.scans - a.scans);
+    return {
+      totalScans: monthlyAiScans.length,
+      totalItems,
+      totalImages,
+      storeRows,
+    };
+  }, [monthlyAiScans, stores]);
 
   useEffect(() => {
     const prevHtmlBg = document.documentElement.style.backgroundColor;
@@ -547,6 +607,21 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             )
           );
           onToast('Produto adicionado e sincronizado com o App Cliente!');
+        }}
+        onAddMenuItems={(newItems: MenuItem[]) => {
+          if (newItems.length === 0) return;
+          setStores((prev) =>
+            prev.map((s) =>
+              s.id === inspectedStore.id
+                ? { ...s, menu: [...newItems, ...s.menu] }
+                : s
+            )
+          );
+          onToast(
+            newItems.length === 1
+              ? '1 item adicionado ao cardápio!'
+              : `${newItems.length} itens adicionados ao cardápio!`
+          );
         }}
         onUpdateMenuItem={(itemId: string, patch: Partial<MenuItem>) => {
           setStores((prev) =>
@@ -1114,6 +1189,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               onDeletePromoCard={onDeletePromoCard}
               onMovePromoCardPriority={onMovePromoCardPriority}
               onSavePromoBoostConfig={onSavePromoBoostConfig}
+              turbinarAds={turbinarAds}
+              onTogglePauseTurbinarAd={onTogglePauseTurbinarAd}
               turbinarMasterPricing={turbinarMasterPricing}
               onUpdateTurbinarMasterPricing={onUpdateTurbinarMasterPricing}
               onToast={onToast}
@@ -1454,6 +1531,71 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 </button>
               )}
             </div>
+
+            {isVerifiedAdminUser(authUser) && (
+              <div className="bg-white rounded-3xl p-5 border border-[#EADFCF] shadow-xs space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-black text-[#1F1713]">
+                      Uso de IA no Mês (Escanear cardápio)
+                    </h2>
+                    <p className="text-xs text-[#6E5C52]">
+                      Leituras com Melhorar com IA registradas neste mês em ai_scans.
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-[#FFF7EC] border border-[#EADFCF] text-xs font-extrabold text-[#1F1713] tabular-nums">
+                    {aiMonthlyStats.totalScans}{' '}
+                    {aiMonthlyStats.totalScans === 1 ? 'uso no mês' : 'usos no mês'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5 tabular-nums">
+                  <div className="rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] p-3">
+                    <p className="text-[11px] font-bold text-[#6E5C52]">Leituras IA</p>
+                    <p className="text-lg font-extrabold text-[#1F1713]">
+                      {aiMonthlyStats.totalScans}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] p-3">
+                    <p className="text-[11px] font-bold text-[#6E5C52]">Fotos lidas</p>
+                    <p className="text-lg font-extrabold text-[#1F1713]">
+                      {aiMonthlyStats.totalImages}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] p-3">
+                    <p className="text-[11px] font-bold text-[#6E5C52]">Itens extraídos</p>
+                    <p className="text-lg font-extrabold text-[#C62F2B]">
+                      {aiMonthlyStats.totalItems}
+                    </p>
+                  </div>
+                </div>
+
+                {aiMonthlyStats.storeRows.length > 0 ? (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold text-[#6E5C52]">Por loja neste mês</p>
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                      {aiMonthlyStats.storeRows.map((row) => (
+                        <div
+                          key={row.storeId}
+                          className="flex items-center justify-between gap-2 rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] px-3.5 py-2.5 text-xs"
+                        >
+                          <span className="font-bold text-[#1F1A17] truncate">
+                            {row.storeName}
+                          </span>
+                          <span className="font-bold text-[#6E5C52] tabular-nums shrink-0">
+                            {row.scans} {row.scans === 1 ? 'uso' : 'usos'} · {row.items} itens
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#6E5C52]">
+                    Nenhum uso de IA registrado neste mês até o momento.
+                  </p>
+                )}
+              </div>
+            )}
 
             {isVerifiedAdminUser(authUser) && (
               <AdminMasterCidades user={authUser} onToast={onToast} />

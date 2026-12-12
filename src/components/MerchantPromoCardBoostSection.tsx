@@ -105,7 +105,7 @@ export const MerchantPromoCardBoostSection: React.FC<MerchantPromoCardBoostSecti
         const token = await auth.currentUser?.getIdToken();
         if (!token) return;
         const resp = await fetch(`/api/asaas-payment/${encodeURIComponent(pixData.paymentId)}`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { 'X-Firebase-Auth': token },
         });
         if (!resp.ok) return;
         const result = await resp.json();
@@ -295,7 +295,7 @@ export const MerchantPromoCardBoostSection: React.FC<MerchantPromoCardBoostSecti
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          'X-Firebase-Auth': token,
         },
         body: JSON.stringify({
           planoId: 'promo_card_boost',
@@ -341,7 +341,7 @@ export const MerchantPromoCardBoostSection: React.FC<MerchantPromoCardBoostSecti
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          'X-Firebase-Auth': token,
         },
         body: JSON.stringify({
           planoId: 'promo_card_boost',

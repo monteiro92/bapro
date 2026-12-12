@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import crypto from 'crypto';
 import express from 'express';
 import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
@@ -6,6 +7,24 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {
+  AI_SCAN_RATE_LIMIT_MESSAGE,
+  callGeminiMenuScan,
+  createStoreHourlyRateLimiter,
+  validateIncomingScanImages,
+} from './server/menuScanAi.js';
+import {
+  AsaasServiceError,
+  assertAsaasApiKey,
+  createAsaasPixCharge,
+  deleteAsaasPayment,
+  ensureAsaasCustomer,
+  getAsaasConfig,
+  getAsaasPayment,
+  normalizeAsaasExpirationDate,
+  todayBrazilDateStr,
+  verifyAsaasWebhookToken,
+} from './server/asaasService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -93,16 +112,32 @@ const adminDb =
   firestoreDatabaseId && firestoreDatabaseId !== '(default)'
     ? getFirestore(adminApp, firestoreDatabaseId)
     : getFirestore(adminApp);
-const ASAAS_API_KEY = process.env.ASAAS_API_KEY;
-const ASAAS_BASE_URL = (process.env.ASAAS_BASE_URL || 'https://api.asaas.com/v3').replace(/\/+$/, '');
-const ASAAS_WEBHOOK_TOKEN = (process.env.ASAAS_WEBHOOK_TOKEN || '').trim();
 const ADMIN_EMAIL = 'kaciodev@gmail.com';
 
 const DEFAULT_PROMO_BOOST_CONFIG = {
   pricePerPeriod: 24.9,
   durationDays: 7,
-  approvalMode: 'manual',
+  approvalMode: 'automatico',
 };
+
+const DEFAULT_TURBINAR_PRICING = {
+  story48hPrice: 14.9,
+  cardPrice: 24.9,
+  cardDurationDays: 7,
+  bannerPrice: 49.9,
+  fomePrice: 39.9,
+  vitrinePrice: 29.9,
+  packageDiscountPct: 25,
+};
+
+const TURBINAR_SPACE_IDS = new Set([
+  'story_48h',
+  'card_142x188',
+  'banner_topo',
+  'fome_20m',
+  'vitrine_gratis',
+  'pacote_completo',
+]);
 
 const BOOST_PLANS = {
   destaque_7d: { type: 'destaque', title: 'Destaque Restaurante por 7 dias', value: 29.9 },
@@ -111,12 +146,43 @@ const BOOST_PLANS = {
   selo_verificado_30d: { type: 'selo', title: 'Selo Loja Verificada por 30 dias', value: 24.9, durationDays: 30 },
 };
 
+function round2(num) {
+  return Math.round(Number(num) * 100) / 100;
+}
+
+function sanitizeAdImageUrl(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^https:\/\/[^\s<>"']+$/i.test(trimmed)) {
+    return trimmed.slice(0, 1500);
+  }
+  if (/^\/(?!\/)[a-zA-Z0-9._\-\/]+$/.test(trimmed)) {
+    return trimmed.slice(0, 500);
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed) && trimmed.length <= 850000) {
+    return trimmed;
+  }
+  return '';
+}
+
+function extractFirebaseIdToken(req) {
+  const customHeader = req.headers['x-firebase-auth'];
+  if (typeof customHeader === 'string' && customHeader.trim()) {
+    const cleaned = customHeader.trim();
+    const bearerMatch = cleaned.match(/^Bearer\s+(.+)$/i);
+    return bearerMatch ? bearerMatch[1].trim() : cleaned;
+  }
+  const authorization = req.headers.authorization || '';
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : '';
+}
+
 async function requireUser(req, res, next) {
   try {
-    const authorization = req.headers.authorization || '';
-    const match = authorization.match(/^Bearer (.+)$/i);
-    if (!match) return res.status(401).json({ error: 'Sessão não autenticada.' });
-    req.user = await adminAuth.verifyIdToken(match[1]);
+    const idToken = extractFirebaseIdToken(req);
+    if (!idToken) return res.status(401).json({ error: 'Sessão não autenticada.' });
+    req.user = await adminAuth.verifyIdToken(idToken);
     return next();
   } catch {
     return res.status(401).json({ error: 'Sessão inválida ou expirada.' });
@@ -127,8 +193,12 @@ async function isAdminUser(user) {
   if (!user || user.email_verified !== true) return false;
   const email = String(user.email || '').trim().toLowerCase();
   if (email === ADMIN_EMAIL) return true;
-  const adminSnap = await adminDb.collection('admins').doc(user.uid).get();
-  return adminSnap.exists;
+  try {
+    const adminSnap = await adminDb.collection('admins').doc(user.uid).get();
+    return adminSnap.exists;
+  } catch {
+    return false;
+  }
 }
 
 async function requireAdmin(req, res, next) {
@@ -148,20 +218,30 @@ async function requireStoreOwner(req, res, next) {
       return res.status(401).json({ error: 'Sessão não autenticada.' });
     }
     if (await isAdminUser(req.user)) {
-      return res.status(403).json({ error: 'Conta Admin Master não pode operar como Dono da Loja.' });
+      return res.status(401).json({ error: 'Conta Admin Master não pode operar como Dono da Loja.' });
     }
     const storeSnap = await adminDb.collection('stores').doc(req.user.uid).get();
     if (!storeSnap.exists || storeSnap.data().ownerId !== req.user.uid) {
-      return res.status(403).json({ error: 'Loja não encontrada para esta conta.' });
+      return res.status(401).json({ error: 'Loja não encontrada para esta conta.' });
     }
     const storeData = storeSnap.data();
     if (storeData.bloqueada === true) {
-      return res.status(403).json({ error: 'Loja bloqueada pelo Admin Master.' });
+      return res.status(422).json({ error: 'Loja bloqueada pelo Admin Master.' });
     }
     req.ownerStore = storeData;
     return next();
-  } catch {
-    return res.status(403).json({ error: 'Falha ao validar permissão do Dono da Loja.' });
+  } catch (err) {
+    if (isPermissionDeniedError(err)) {
+      console.warn('Firestore PERMISSION_DENIED em requireStoreOwner:', err?.message || 'permission-denied');
+      return res.status(500).json({
+        error: 'O servidor está sem permissão de acesso ao Firestore (PERMISSION_DENIED).',
+      });
+    }
+    console.error('Erro em requireStoreOwner:', err?.code || err?.name || 'erro', err?.message || err);
+    const detail = err?.message ? ` (${err.code || err.name || 'erro'}: ${err.message})` : '';
+    return res.status(500).json({
+      error: `Falha ao validar permissão do Dono da Loja${detail}`,
+    });
   }
 }
 
@@ -226,12 +306,115 @@ async function getPromoBoostConfig() {
     const days = Number(data.durationDays);
     const mode = data.approvalMode === 'automatico' ? 'automatico' : 'manual';
     return {
-      pricePerPeriod: Number.isFinite(price) && price >= 1 && price <= 10000 ? Math.round(price * 100) / 100 : DEFAULT_PROMO_BOOST_CONFIG.pricePerPeriod,
+      pricePerPeriod: Number.isFinite(price) && price >= 1 && price <= 10000 ? round2(price) : DEFAULT_PROMO_BOOST_CONFIG.pricePerPeriod,
       durationDays: Number.isFinite(days) && days >= 1 && days <= 365 ? Math.round(days) : DEFAULT_PROMO_BOOST_CONFIG.durationDays,
       approvalMode: mode,
     };
   } catch {
     return { ...DEFAULT_PROMO_BOOST_CONFIG };
+  }
+}
+
+async function getTurbinarPricing() {
+  try {
+    const [pricingSnap, promoBoost] = await Promise.all([
+      adminDb.collection('platform_config').doc('turbinar_pricing').get(),
+      getPromoBoostConfig(),
+    ]);
+    const data = pricingSnap.exists ? pricingSnap.data() || {} : {};
+    const story48hPrice =
+      data.story48hPrice === null
+        ? null
+        : typeof data.story48hPrice === 'number' && Number.isFinite(data.story48hPrice) && data.story48hPrice > 0
+          ? round2(data.story48hPrice)
+          : DEFAULT_TURBINAR_PRICING.story48hPrice;
+    const cardPrice =
+      typeof data.cardPrice === 'number' && Number.isFinite(data.cardPrice) && data.cardPrice >= 1
+        ? round2(data.cardPrice)
+        : promoBoost.pricePerPeriod;
+    const cardDurationDays =
+      typeof data.cardDurationDays === 'number' && Number.isFinite(data.cardDurationDays) && data.cardDurationDays >= 1
+        ? Math.min(365, Math.round(data.cardDurationDays))
+        : promoBoost.durationDays;
+    const bannerPrice =
+      typeof data.bannerPrice === 'number' && Number.isFinite(data.bannerPrice) && data.bannerPrice >= 0
+        ? round2(data.bannerPrice)
+        : DEFAULT_TURBINAR_PRICING.bannerPrice;
+    const fomePrice =
+      typeof data.fomePrice === 'number' && Number.isFinite(data.fomePrice) && data.fomePrice >= 0
+        ? round2(data.fomePrice)
+        : DEFAULT_TURBINAR_PRICING.fomePrice;
+    const vitrinePrice =
+      typeof data.vitrinePrice === 'number' && Number.isFinite(data.vitrinePrice) && data.vitrinePrice >= 0
+        ? round2(data.vitrinePrice)
+        : DEFAULT_TURBINAR_PRICING.vitrinePrice;
+    const packageDiscountPct =
+      typeof data.packageDiscountPct === 'number' &&
+      Number.isFinite(data.packageDiscountPct) &&
+      data.packageDiscountPct >= 1 &&
+      data.packageDiscountPct <= 99
+        ? round2(data.packageDiscountPct)
+        : DEFAULT_TURBINAR_PRICING.packageDiscountPct;
+
+    return {
+      story48hPrice,
+      cardPrice,
+      cardDurationDays,
+      bannerPrice,
+      fomePrice,
+      vitrinePrice,
+      packageDiscountPct,
+    };
+  } catch {
+    return { ...DEFAULT_TURBINAR_PRICING };
+  }
+}
+
+function getTurbinarSpacePricing(spaceId, pricing) {
+  switch (spaceId) {
+    case 'story_48h':
+      return {
+        spaceTitle: 'Story Ads',
+        price: pricing.story48hPrice !== null ? round2(pricing.story48hPrice) : 0,
+        durationHours: 48,
+      };
+    case 'card_142x188':
+      return {
+        spaceTitle: 'Card 142×188',
+        price: round2(pricing.cardPrice),
+        durationHours: Math.max(1, pricing.cardDurationDays) * 24,
+      };
+    case 'banner_topo':
+      return {
+        spaceTitle: 'Banner em Destaque (Topo)',
+        price: round2(pricing.bannerPrice),
+        durationHours: 7 * 24,
+      };
+    case 'fome_20m':
+      return {
+        spaceTitle: 'Selo & Lista FOME 20m',
+        price: round2(pricing.fomePrice),
+        durationHours: 7 * 24,
+      };
+    case 'vitrine_gratis':
+      return {
+        spaceTitle: 'Vitrine Entrega Grátis',
+        price: round2(pricing.vitrinePrice),
+        durationHours: 7 * 24,
+      };
+    case 'pacote_completo': {
+      const singleSum = round2(
+        pricing.cardPrice + pricing.bannerPrice + pricing.fomePrice + pricing.vitrinePrice
+      );
+      const packagePrice = round2(singleSum * (1 - pricing.packageDiscountPct / 100));
+      return {
+        spaceTitle: 'Pacote completo',
+        price: packagePrice,
+        durationHours: 7 * 24,
+      };
+    }
+    default:
+      return null;
   }
 }
 
@@ -260,12 +443,7 @@ function validatePromoCardInput(rawCard, storeUid, storeName, config) {
     ? rawCard.imageKey
     : 'burger';
   const destinationType = rawCard.destinationType === 'cupom' ? 'cupom' : 'loja';
-  const safeImageUrl =
-    typeof rawCard.imageUrl === 'string' &&
-    (rawCard.imageUrl.startsWith('https://firebasestorage.googleapis.com/') ||
-      rawCard.imageUrl.startsWith('https://images.unsplash.com/'))
-      ? rawCard.imageUrl.slice(0, 500)
-      : '';
+  const safeImageUrl = sanitizeAdImageUrl(rawCard.imageUrl);
   const couponTopLabel = variant === 'coupon' ? String(rawCard.couponTopLabel || 'cupom').trim().slice(0, 16) : '';
   const couponPrefix = variant === 'coupon' ? String(rawCard.couponPrefix || 'até R$').trim().slice(0, 16) : '';
   const couponValue = variant === 'coupon' ? String(rawCard.couponValue || '15').trim().slice(0, 8) : '';
@@ -410,25 +588,616 @@ async function confirmAsaasPaymentTransaction({ paymentId, verifiedPayment, even
   });
 }
 
-async function asaasRequest(pathname, options = {}) {
-  if (!ASAAS_API_KEY) throw new Error('ASAAS_API_KEY não configurada no servidor.');
-  const response = await fetch(`${ASAAS_BASE_URL}${pathname}`, {
-    ...options,
-    headers: {
-      access_token: ASAAS_API_KEY,
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    console.error('Asaas API error', response.status, data);
-    throw new Error(data.errors?.[0]?.description || 'Falha na comunicação com o Asaas.');
+
+function applyTurbinarActivationInTx(transaction, adData, storeData, confirmedAt, expiresAt, paymentStatus) {
+  const storeId = adData.storeId;
+  const storeName = String(storeData?.nome || adData.storeName || 'Parceiro Saborô').trim().slice(0, 120) || 'Parceiro Saborô';
+  const city = String(storeData?.cidade || 'Redenção - PA').trim().slice(0, 100) || 'Redenção - PA';
+  const spaces =
+    adData.spaceId === 'pacote_completo'
+      ? ['card_142x188', 'banner_topo', 'fome_20m', 'vitrine_gratis']
+      : [adData.spaceId];
+
+  let linkedStoryId = adData.linkedStoryId || null;
+  const storeRef = adminDb.collection('stores').doc(storeId);
+  const publicBoostRef = adminDb.collection('public_store_boosts').doc(storeId);
+  const publicBoostPatch = {
+    storeId,
+    storeName,
+    city,
+    updatedAt: confirmedAt,
+  };
+  const storePatch = {};
+
+  if (spaces.includes('story_48h')) {
+    const storyId = linkedStoryId || `story-${adData.id}`;
+    linkedStoryId = storyId;
+    const draft = adData.storyDraft || {};
+    const parts = storeName.split(/\s+/);
+    const shortLabel = (parts[0] || storeName).slice(0, 24);
+    const storyRef = adminDb.collection('stories').doc(storyId);
+    transaction.set(
+      storyRef,
+      {
+        id: storyId,
+        storeId,
+        storeName,
+        shortLabel,
+        avatarIcon: String(storeData?.icone || '🍽️').slice(0, 16),
+        ...(storeData?.logoUrl ? { avatarUrl: String(storeData.logoUrl).slice(0, 500) } : {}),
+        avatarBgHex: '#FEE2E2',
+        badgeText: String(draft.badgeText || 'Oferta').slice(0, 24),
+        title: String(draft.title || storeName).slice(0, 120),
+        ...(draft.subtitle ? { subtitle: String(draft.subtitle).slice(0, 160) } : {}),
+        ...(draft.priceLabel ? { priceLabel: String(draft.priceLabel).slice(0, 40) } : {}),
+        ...(draft.couponCode ? { couponCode: String(draft.couponCode).toUpperCase().slice(0, 32) } : {}),
+        imageUrl: String(draft.imageUrl || storeData?.logoUrl || '/assets/food-burger.jpg'),
+        isOfficial: false,
+        createdAt: confirmedAt,
+        expiresAt,
+        active: true,
+        pausedRemainingMs: FieldValue.delete(),
+        turbinarAdId: adData.id,
+        updatedAt: confirmedAt,
+      },
+      { merge: true }
+    );
   }
-  return data;
+
+  if (spaces.includes('card_142x188') && adData.linkedPromoCardId) {
+    const cardRef = adminDb.collection('promo_cards').doc(adData.linkedPromoCardId);
+    transaction.set(
+      cardRef,
+      {
+        status: 'ativo',
+        paymentId: adData.paymentId,
+        paymentStatus,
+        starts_at: confirmedAt,
+        ends_at: expiresAt,
+        pausedRemainingMs: FieldValue.delete(),
+        updatedAt: confirmedAt,
+      },
+      { merge: true }
+    );
+  }
+
+  if (spaces.includes('banner_topo')) {
+    const bannerUrl =
+      sanitizeAdImageUrl(adData.bannerUrl) ||
+      sanitizeAdImageUrl(storeData?.logoUrl) ||
+      'https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=900&q=80';
+    const highlightRef = adminDb.collection('destaques_ativos').doc(storeId);
+    storePatch.emDestaque = true;
+    storePatch.destaqueAte = expiresAt;
+    if (bannerUrl.startsWith('https://')) {
+      storePatch.bannerUrl = bannerUrl;
+    }
+    transaction.set(
+      highlightRef,
+      {
+        lojaId: storeId,
+        lojaNome: storeName,
+        cidade: city,
+        descontoTexto: String(adData.bannerHeadline || 'Destaque').slice(0, 20),
+        bannerUrl: bannerUrl.startsWith('https://')
+          ? bannerUrl
+          : 'https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=900&q=80',
+        icone: String(storeData?.icone || '🔥').slice(0, 16),
+        ativo: true,
+        expiraEm: expiresAt,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    publicBoostPatch.bannerActive = true;
+    publicBoostPatch.bannerExpiresAt = expiresAt;
+    if (adData.bannerHeadline) {
+      publicBoostPatch.bannerHeadline = String(adData.bannerHeadline).slice(0, 80);
+    }
+    publicBoostPatch.bannerPausedRemainingMs = FieldValue.delete();
+  }
+
+  if (spaces.includes('fome_20m')) {
+    const turboRef = adminDb.collection('entrega_turbo').doc(storeId);
+    storePatch.turboDelivery = true;
+    transaction.set(
+      turboRef,
+      {
+        lojaId: storeId,
+        ativo: true,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    publicBoostPatch.fomeActive = true;
+    publicBoostPatch.fomeExpiresAt = expiresAt;
+    publicBoostPatch.fomePausedRemainingMs = FieldValue.delete();
+  }
+
+  if (spaces.includes('vitrine_gratis')) {
+    publicBoostPatch.vitrineActive = true;
+    publicBoostPatch.vitrineExpiresAt = expiresAt;
+    if (adData.vitrineComboText) {
+      publicBoostPatch.vitrineComboText = String(adData.vitrineComboText).slice(0, 80);
+    }
+    publicBoostPatch.vitrinePausedRemainingMs = FieldValue.delete();
+  }
+
+  if (
+    spaces.includes('banner_topo') ||
+    spaces.includes('fome_20m') ||
+    spaces.includes('vitrine_gratis')
+  ) {
+    transaction.set(publicBoostRef, publicBoostPatch, { merge: true });
+  }
+
+  if (Object.keys(storePatch).length > 0) {
+    storePatch.updatedAt = FieldValue.serverTimestamp();
+    transaction.set(storeRef, storePatch, { merge: true });
+  }
+
+  return { linkedStoryId };
 }
 
-app.use(express.json({ limit: '1mb' }));
+function applyTurbinarDeactivationInTx(transaction, adData, nextMode, remainingMs = 0, paymentStatus) {
+  const nowIso = new Date().toISOString();
+  const storeId = adData.storeId;
+  const spaces =
+    adData.spaceId === 'pacote_completo'
+      ? ['card_142x188', 'banner_topo', 'fome_20m', 'vitrine_gratis']
+      : [adData.spaceId];
+  const isPause = nextMode === 'pausado';
+
+  const storeRef = adminDb.collection('stores').doc(storeId);
+  const publicBoostRef = adminDb.collection('public_store_boosts').doc(storeId);
+  const publicBoostPatch = {
+    storeId,
+    updatedAt: nowIso,
+  };
+  const storePatch = {};
+
+  if (spaces.includes('story_48h') && adData.linkedStoryId) {
+    const storyRef = adminDb.collection('stories').doc(adData.linkedStoryId);
+    transaction.set(
+      storyRef,
+      {
+        active: false,
+        ...(isPause ? { pausedRemainingMs: remainingMs } : { pausedRemainingMs: FieldValue.delete() }),
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+  }
+
+  if (spaces.includes('card_142x188') && adData.linkedPromoCardId) {
+    const cardRef = adminDb.collection('promo_cards').doc(adData.linkedPromoCardId);
+    transaction.set(
+      cardRef,
+      {
+        status: isPause ? 'pausado' : 'rejeitado',
+        ...(paymentStatus ? { paymentStatus } : {}),
+        ...(isPause ? { pausedRemainingMs: remainingMs } : { pausedRemainingMs: FieldValue.delete() }),
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+  }
+
+  if (spaces.includes('banner_topo')) {
+    const highlightRef = adminDb.collection('destaques_ativos').doc(storeId);
+    storePatch.emDestaque = false;
+    transaction.set(
+      highlightRef,
+      {
+        ativo: false,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    publicBoostPatch.bannerActive = false;
+    publicBoostPatch.bannerPausedRemainingMs = isPause ? remainingMs : FieldValue.delete();
+  }
+
+  if (spaces.includes('fome_20m')) {
+    const turboRef = adminDb.collection('entrega_turbo').doc(storeId);
+    storePatch.turboDelivery = false;
+    transaction.set(
+      turboRef,
+      {
+        lojaId: storeId,
+        ativo: false,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    publicBoostPatch.fomeActive = false;
+    publicBoostPatch.fomePausedRemainingMs = isPause ? remainingMs : FieldValue.delete();
+  }
+
+  if (spaces.includes('vitrine_gratis')) {
+    publicBoostPatch.vitrineActive = false;
+    publicBoostPatch.vitrinePausedRemainingMs = isPause ? remainingMs : FieldValue.delete();
+  }
+
+  if (
+    spaces.includes('banner_topo') ||
+    spaces.includes('fome_20m') ||
+    spaces.includes('vitrine_gratis')
+  ) {
+    transaction.set(publicBoostRef, publicBoostPatch, { merge: true });
+  }
+
+  if (Object.keys(storePatch).length > 0) {
+    storePatch.updatedAt = FieldValue.serverTimestamp();
+    transaction.set(storeRef, storePatch, { merge: true });
+  }
+}
+
+async function confirmTurbinarPaymentTransaction({ paymentId, verifiedPayment, event }) {
+  const paymentRef = adminDb.collection('asaas_payments').doc(paymentId);
+
+  return adminDb.runTransaction(async (transaction) => {
+    const paymentSnap = await transaction.get(paymentRef);
+    if (!paymentSnap.exists) throw new Error('Pagamento não registrado.');
+    const paymentData = paymentSnap.data();
+
+    const adId = paymentData.turbinarAdId;
+    if (!adId) throw new Error('Anúncio Turbinar não vinculado ao pagamento.');
+    const adRef = adminDb.collection('turbinar_ads').doc(adId);
+    const adSnap = await transaction.get(adRef);
+    if (!adSnap.exists) throw new Error('Anúncio Turbinar não encontrado.');
+    const adData = adSnap.data();
+
+    const alreadyProcessed =
+      ['RECEIVED', 'CONFIRMED'].includes(paymentData.status) ||
+      (Array.isArray(adData.processedPaymentIds) && adData.processedPaymentIds.includes(paymentId)) ||
+      adData.status === 'no_ar';
+
+    if (alreadyProcessed) {
+      return {
+        alreadyProcessed: true,
+        adId: adData.id,
+        paymentId,
+        status: adData.status,
+        paymentStatus: paymentData.status,
+        confirmedAt: adData.confirmedAt || null,
+        expiresAt: adData.expiresAt || null,
+      };
+    }
+
+    if (Math.abs(Number(verifiedPayment.value) - Number(paymentData.valor)) > 0.01) {
+      throw new Error('Valor pago no Asaas diverge do valor registrado.');
+    }
+
+    const storeRef = adminDb.collection('stores').doc(adData.storeId);
+    const storeSnap = await transaction.get(storeRef);
+    if (!storeSnap.exists) throw new Error('Loja do anúncio não encontrada.');
+    const storeData = storeSnap.data();
+
+    const confirmedAsaasStatus = verifiedPayment.status === 'CONFIRMED' ? 'CONFIRMED' : 'RECEIVED';
+    const nowMs = Date.now();
+    const confirmedAt = new Date(nowMs).toISOString();
+    const durationHours = Math.max(1, Number(adData.durationHours || 168));
+    const expiresAt = new Date(nowMs + durationHours * 3600000).toISOString();
+
+    const { linkedStoryId } = applyTurbinarActivationInTx(
+      transaction,
+      adData,
+      storeData,
+      confirmedAt,
+      expiresAt,
+      confirmedAsaasStatus
+    );
+
+    transaction.update(adRef, {
+      status: 'no_ar',
+      confirmedAt,
+      expiresAt,
+      updatedAt: confirmedAt,
+      processedPaymentIds: FieldValue.arrayUnion(paymentId),
+      ...(linkedStoryId ? { linkedStoryId } : {}),
+    });
+
+    transaction.update(paymentRef, {
+      status: confirmedAsaasStatus,
+      confirmedAt: FieldValue.serverTimestamp(),
+      asaasEvent: event,
+    });
+
+    return {
+      alreadyProcessed: false,
+      adId: adData.id,
+      paymentId,
+      status: 'no_ar',
+      paymentStatus: confirmedAsaasStatus,
+      confirmedAt,
+      expiresAt,
+    };
+  });
+}
+
+async function cancelOrRefundTurbinarPaymentTransaction({ paymentId, verifiedPayment, event }) {
+  const paymentRef = adminDb.collection('asaas_payments').doc(paymentId);
+
+  return adminDb.runTransaction(async (transaction) => {
+    const paymentSnap = await transaction.get(paymentRef);
+    if (!paymentSnap.exists) return { found: false };
+    const paymentData = paymentSnap.data();
+
+    const nextPaymentStatus = String(verifiedPayment?.status || 'DELETED').toUpperCase();
+    const isOverdueOnly = event === 'PAYMENT_OVERDUE' || nextPaymentStatus === 'OVERDUE';
+
+    const adId = paymentData.turbinarAdId;
+    if (!adId) {
+      transaction.update(paymentRef, {
+        status: nextPaymentStatus,
+        asaasEvent: event,
+      });
+      return { found: true, paymentStatus: nextPaymentStatus };
+    }
+
+    const adRef = adminDb.collection('turbinar_ads').doc(adId);
+    const adSnap = await transaction.get(adRef);
+    if (!adSnap.exists) {
+      transaction.update(paymentRef, { status: nextPaymentStatus, asaasEvent: event });
+      return { found: true, paymentStatus: nextPaymentStatus };
+    }
+    const adData = adSnap.data();
+    const nowIso = new Date().toISOString();
+
+    if (isOverdueOnly) {
+      if (adData.status === 'aguardando_pagamento') {
+        transaction.update(adRef, {
+          status: 'expirado',
+          updatedAt: nowIso,
+        });
+      }
+      transaction.update(paymentRef, {
+        status: 'OVERDUE',
+        asaasEvent: event,
+      });
+      return {
+        found: true,
+        adId: adData.id,
+        status: adData.status === 'aguardando_pagamento' ? 'expirado' : adData.status,
+        paymentStatus: 'OVERDUE',
+      };
+    }
+
+    if (adData.status === 'cancelado' && paymentData.status === nextPaymentStatus) {
+      return {
+        found: true,
+        alreadyProcessed: true,
+        adId: adData.id,
+        status: 'cancelado',
+        paymentStatus: nextPaymentStatus,
+      };
+    }
+
+    applyTurbinarDeactivationInTx(transaction, adData, 'cancelado', 0, nextPaymentStatus);
+
+    transaction.update(adRef, {
+      status: 'cancelado',
+      cancelledAt: nowIso,
+      cancelReason: event,
+      pausedRemainingMs: FieldValue.delete(),
+      updatedAt: nowIso,
+    });
+
+    transaction.update(paymentRef, {
+      status: nextPaymentStatus,
+      asaasEvent: event,
+    });
+
+    return {
+      found: true,
+      adId: adData.id,
+      status: 'cancelado',
+      paymentStatus: nextPaymentStatus,
+    };
+  });
+}
+
+
+const menuScanLimiter = createStoreHourlyRateLimiter();
+
+function isPermissionDeniedError(err) {
+  const code = err?.code;
+  const msg = String(err?.message || '').toLowerCase();
+  return code === 7 || code === 'permission-denied' || msg.includes('permission_denied') || msg.includes('insufficient permissions');
+}
+
+function getFirestoreRestBaseUrl() {
+  const dbId = firestoreDatabaseId && firestoreDatabaseId !== '(default)' ? firestoreDatabaseId : '(default)';
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseProjectId)}/databases/${encodeURIComponent(dbId)}/documents`;
+}
+
+async function getStoreForScanAuth(storeId, idToken) {
+  try {
+    const snap = await adminDb.collection('stores').doc(storeId).get();
+    if (!snap.exists) return null;
+    return snap.data() || null;
+  } catch (err) {
+    if (!isPermissionDeniedError(err) || !firebaseProjectId || !idToken) {
+      throw err;
+    }
+    const resp = await fetch(`${getFirestoreRestBaseUrl()}/stores/${encodeURIComponent(storeId)}`, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (resp.status === 404 || resp.status === 403) return null;
+    if (!resp.ok) throw new Error('Falha ao consultar loja no Firestore.');
+    const docJson = await resp.json();
+    const fields = docJson?.fields || {};
+    return {
+      ownerId: fields.ownerId?.stringValue || '',
+      bloqueada: Boolean(fields.bloqueada?.booleanValue),
+    };
+  }
+}
+
+async function recordAiScanUsage({ storeId, userId, imagesCount, itemsCount, idToken }) {
+  const scanId = `scan-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  const createdAt = new Date().toISOString();
+  const payload = {
+    store_id: storeId,
+    user_id: userId,
+    created_at: createdAt,
+    images: imagesCount,
+    items: itemsCount,
+  };
+
+  try {
+    await adminDb.collection('ai_scans').doc(scanId).set(payload);
+    return true;
+  } catch (err) {
+    if (!isPermissionDeniedError(err) || !firebaseProjectId || !idToken) {
+      console.warn('[menu-scan-ai] Falha ao registrar uso mensal:', err?.message || 'erro');
+      return false;
+    }
+    try {
+      const restResp = await fetch(
+        `${getFirestoreRestBaseUrl()}/ai_scans?documentId=${encodeURIComponent(scanId)}`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            fields: {
+              store_id: { stringValue: storeId },
+              user_id: { stringValue: userId },
+              created_at: { stringValue: createdAt },
+              images: { integerValue: String(imagesCount) },
+              items: { integerValue: String(itemsCount) },
+            },
+          }),
+        }
+      );
+      return restResp.ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+app.use('/api/menu-scan-ai', express.json({ limit: '36mb' }));
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+
+app.post('/api/menu-scan-ai', async (req, res) => {
+  const startedAt = Date.now();
+  let storeId = '';
+  let userId = '';
+  let imagesCount = 0;
+
+  try {
+    const idToken = extractFirebaseIdToken(req);
+    if (!idToken) {
+      return res.status(403).json({ errorCode: 'provider_error', error: 'Acesso negado.' });
+    }
+    let decoded;
+    try {
+      decoded = await adminAuth.verifyIdToken(idToken);
+    } catch {
+      return res.status(403).json({ errorCode: 'provider_error', error: 'Acesso negado.' });
+    }
+    userId = decoded.uid;
+
+    const rawStoreId = String(req.body?.storeId || req.body?.store_id || '').trim();
+    if (!rawStoreId || !/^[a-zA-Z0-9_-]{1,140}$/.test(rawStoreId)) {
+      return res.status(403).json({ errorCode: 'provider_error', error: 'Loja não autorizada.' });
+    }
+    storeId = rawStoreId;
+
+    const isMaster = await isAdminUser(decoded);
+    if (!isMaster) {
+      if (
+        decoded.email_verified !== true ||
+        decoded.firebase?.sign_in_provider === 'anonymous' ||
+        storeId !== decoded.uid
+      ) {
+        return res.status(403).json({ errorCode: 'provider_error', error: 'Acesso negado.' });
+      }
+      const storeData = await getStoreForScanAuth(storeId, idToken).catch(() => null);
+      if (!storeData || storeData.ownerId !== decoded.uid || storeData.bloqueada === true) {
+        return res.status(403).json({ errorCode: 'provider_error', error: 'Acesso negado.' });
+      }
+    }
+
+    const validatedImages = validateIncomingScanImages(req.body?.images);
+    if (!validatedImages.ok) {
+      return res.status(validatedImages.status).json({
+        errorCode: validatedImages.errorCode,
+        error: validatedImages.error,
+      });
+    }
+    imagesCount = validatedImages.images.length;
+
+    const rateCheck = menuScanLimiter.checkAndRecord(storeId);
+    if (!rateCheck.allowed) {
+      console.info(
+        '[menu-scan-ai]',
+        JSON.stringify({
+          storeId,
+          userId,
+          images: imagesCount,
+          items: 0,
+          durationMs: Date.now() - startedAt,
+          errorCode: 'rate_limit',
+        })
+      );
+      return res.status(429).json({
+        errorCode: 'rate_limit',
+        error: AI_SCAN_RATE_LIMIT_MESSAGE,
+      });
+    }
+
+    const result = await callGeminiMenuScan({ images: validatedImages.images });
+
+    await recordAiScanUsage({
+      storeId,
+      userId,
+      imagesCount,
+      itemsCount: result.items.length,
+      idToken,
+    });
+
+    console.info(
+      '[menu-scan-ai]',
+      JSON.stringify({
+        storeId,
+        userId,
+        images: imagesCount,
+        items: result.items.length,
+        durationMs: Date.now() - startedAt,
+        errorCode: null,
+      })
+    );
+
+    return res.json({ itens: result.items });
+  } catch (err) {
+    const errorCode = err?.errorCode || 'provider_error';
+    const httpStatus = err?.httpStatus || 502;
+    console.info(
+      '[menu-scan-ai]',
+      JSON.stringify({
+        storeId,
+        userId,
+        images: imagesCount,
+        items: 0,
+        durationMs: Date.now() - startedAt,
+        errorCode,
+      })
+    );
+    return res.status(httpStatus).json({
+      errorCode,
+      error:
+        err?.message ||
+        'Não foi possível usar a IA agora. Seus itens da leitura gratuita foram mantidos.',
+    });
+  }
+});
 
 app.get('/api/promo-boost-config', async (_req, res) => {
   const config = await getPromoBoostConfig();
@@ -460,6 +1229,637 @@ app.put('/api/admin/promo-boost-config', requireUser, requireAdmin, async (req, 
   } catch (error) {
     console.error('Erro ao salvar config de impulsionamento:', error);
     return res.status(500).json({ error: 'Não foi possível salvar a configuração.' });
+  }
+});
+
+app.get('/api/turbinar/pricing', async (_req, res) => {
+  const pricing = await getTurbinarPricing();
+  return res.json(pricing);
+});
+
+app.put('/api/admin/turbinar-pricing', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const story48hRaw = body.story48hPrice;
+    const story48hPrice =
+      story48hRaw === null || story48hRaw === '' || story48hRaw === undefined
+        ? null
+        : round2(Number(story48hRaw));
+    if (story48hPrice !== null && (!Number.isFinite(story48hPrice) || story48hPrice < 1 || story48hPrice > 10000)) {
+      return res.status(400).json({ error: 'Preço de Story 48h inválido.' });
+    }
+
+    const cardPrice = round2(Number(body.cardPrice));
+    const cardDurationDays = Math.round(Number(body.cardDurationDays || 7));
+    const bannerPrice = round2(Number(body.bannerPrice));
+    const fomePrice = round2(Number(body.fomePrice));
+    const vitrinePrice = round2(Number(body.vitrinePrice));
+    const packageDiscountPct = round2(Number(body.packageDiscountPct || 25));
+
+    if (!Number.isFinite(cardPrice) || cardPrice < 1 || cardPrice > 10000) {
+      return res.status(400).json({ error: 'Preço do Card 142×188 inválido.' });
+    }
+    if (!Number.isFinite(cardDurationDays) || cardDurationDays < 1 || cardDurationDays > 365) {
+      return res.status(400).json({ error: 'Duração do Card inválida.' });
+    }
+    if (!Number.isFinite(bannerPrice) || bannerPrice < 0 || bannerPrice > 10000) {
+      return res.status(400).json({ error: 'Preço do Banner inválido.' });
+    }
+    if (!Number.isFinite(fomePrice) || fomePrice < 0 || fomePrice > 10000) {
+      return res.status(400).json({ error: 'Preço do Selo FOME 20m inválido.' });
+    }
+    if (!Number.isFinite(vitrinePrice) || vitrinePrice < 0 || vitrinePrice > 10000) {
+      return res.status(400).json({ error: 'Preço da Vitrine Entrega Grátis inválido.' });
+    }
+    if (!Number.isFinite(packageDiscountPct) || packageDiscountPct < 1 || packageDiscountPct > 99) {
+      return res.status(400).json({ error: 'Desconto do Pacote inválido.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedPricing = {
+      story48hPrice,
+      cardPrice,
+      cardDurationDays,
+      bannerPrice,
+      fomePrice,
+      vitrinePrice,
+      packageDiscountPct,
+      updatedAt: nowIso,
+    };
+
+    const batch = adminDb.batch();
+    batch.set(adminDb.collection('platform_config').doc('turbinar_pricing'), updatedPricing, { merge: true });
+    batch.set(
+      adminDb.collection('platform_config').doc('promo_boost'),
+      {
+        pricePerPeriod: cardPrice,
+        durationDays: cardDurationDays,
+        approvalMode: 'automatico',
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+    await batch.commit();
+
+    return res.json(updatedPricing);
+  } catch (error) {
+    console.error('Erro ao salvar preços do Turbinar:', error);
+    return res.status(500).json({ error: 'Não foi possível salvar os preços do Turbinar.' });
+  }
+});
+
+app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, res, next) => {
+  try {
+    if (req.user.firebase?.sign_in_provider === 'anonymous') {
+      return res.status(422).json({ error: 'O modo demo não pode gerar cobranças PIX reais.' });
+    }
+
+    assertAsaasApiKey();
+
+    const { spaceId, cpfCnpj, storyDraft, promoCard, bannerHeadline, fomeDeliveryNote, vitrineComboText } =
+      req.body || {};
+
+    if (!TURBINAR_SPACE_IDS.has(spaceId)) {
+      return res.status(400).json({ error: 'Espaço de anúncio inválido.' });
+    }
+
+    const pricing = await getTurbinarPricing();
+    const spaceInfo = getTurbinarSpacePricing(spaceId, pricing);
+    if (!spaceInfo || !Number.isFinite(spaceInfo.price) || spaceInfo.price <= 0) {
+      return res.status(400).json({ error: 'Este espaço ainda não possui preço configurado pelo Master.' });
+    }
+
+    const storeRef = adminDb.collection('stores').doc(req.user.uid);
+    const store = req.ownerStore;
+    const storeName = String(store.nome || 'Parceiro Saborô').trim().slice(0, 120) || 'Parceiro Saborô';
+    const adId = `tad-${req.user.uid.slice(0, 8)}-${Date.now()}`;
+    const nowIso = new Date().toISOString();
+
+    let cleanStoryDraft = null;
+    if (spaceId === 'story_48h') {
+      const title = String(storyDraft?.title || '').trim().slice(0, 80);
+      const rawImageUrl = String(storyDraft?.imageUrl || '').trim();
+      const imageUrl = sanitizeAdImageUrl(rawImageUrl);
+      if (!title) {
+        return res.status(400).json({ error: 'Informe o título da oferta para o Story.' });
+      }
+      if (!imageUrl) {
+        if (rawImageUrl.startsWith('data:image/') && rawImageUrl.length > 850000) {
+          return res.status(413).json({
+            error: 'A imagem do Story ultrapassa o tamanho máximo permitido para envio direto. Reduza a foto ou tente novamente.',
+          });
+        }
+        return res.status(400).json({ error: 'Informe uma imagem válida (URL HTTPS ou PNG/JPG/WebP) para o Story.' });
+      }
+      cleanStoryDraft = {
+        title,
+        ...(storyDraft?.subtitle ? { subtitle: String(storyDraft.subtitle).trim().slice(0, 120) } : {}),
+        badgeText: String(storyDraft?.badgeText || 'Oferta').trim().slice(0, 24) || 'Oferta',
+        ...(storyDraft?.priceLabel ? { priceLabel: String(storyDraft.priceLabel).trim().slice(0, 32) } : {}),
+        ...(storyDraft?.couponCode ? { couponCode: String(storyDraft.couponCode).trim().toUpperCase().slice(0, 24) } : {}),
+        imageUrl,
+      };
+    }
+
+    let preparedPromoCard = null;
+    if (spaceId === 'card_142x188' || spaceId === 'pacote_completo') {
+      preparedPromoCard = validatePromoCardInput(
+        promoCard,
+        req.user.uid,
+        storeName,
+        { durationDays: spaceId === 'pacote_completo' ? 7 : pricing.cardDurationDays }
+      );
+      preparedPromoCard.turbinarAdId = adId;
+      preparedPromoCard.pricePaid = spaceId === 'card_142x188' ? spaceInfo.price : 0;
+    }
+
+    const cleanBannerHeadline =
+      typeof bannerHeadline === 'string' && bannerHeadline.trim()
+        ? bannerHeadline.trim().slice(0, 80)
+        : undefined;
+    const cleanFomeNote =
+      typeof fomeDeliveryNote === 'string' && fomeDeliveryNote.trim()
+        ? fomeDeliveryNote.trim().slice(0, 80)
+        : undefined;
+    const cleanVitrineText =
+      typeof vitrineComboText === 'string' && vitrineComboText.trim()
+        ? vitrineComboText.trim().slice(0, 80)
+        : undefined;
+
+    if (spaceId === 'pacote_completo' && (!cleanBannerHeadline || !cleanVitrineText)) {
+      return res.status(400).json({ error: 'Preencha a chamada do Banner e a oferta da Vitrine.' });
+    }
+
+    const { asaasCustomerId, cpfCnpj: savedCpfCnpj } = await ensureAsaasCustomer({
+      storeRef,
+      store,
+      user: req.user,
+      cpfCnpjInput: cpfCnpj,
+      FieldValue,
+    });
+
+    const charge = await createAsaasPixCharge({
+      customerId: asaasCustomerId,
+      value: spaceInfo.price,
+      dueDate: todayBrazilDateStr(),
+      description: `Saborô Turbinar - ${spaceInfo.spaceTitle} (${storeName})`,
+      externalReference: adId,
+    });
+
+    const qrExpiresAt = normalizeAsaasExpirationDate(charge.expirationDate);
+    const subtitle =
+      cleanStoryDraft?.title ||
+      preparedPromoCard?.title ||
+      cleanBannerHeadline ||
+      cleanVitrineText ||
+      cleanFomeNote ||
+      spaceInfo.spaceTitle;
+
+    const batch = adminDb.batch();
+    const adRef = adminDb.collection('turbinar_ads').doc(adId);
+    const paymentRef = adminDb.collection('asaas_payments').doc(charge.chargeId);
+
+    batch.set(adRef, {
+      id: adId,
+      storeId: req.user.uid,
+      storeName,
+      spaceId,
+      spaceTitle: spaceInfo.spaceTitle,
+      subtitle: String(subtitle || spaceInfo.spaceTitle).slice(0, 120),
+      amount: spaceInfo.price,
+      durationHours: spaceInfo.durationHours,
+      status: 'aguardando_pagamento',
+      paymentId: charge.chargeId,
+      asaasCustomerId,
+      pixPayload: charge.pixQrCode,
+      ...(charge.encodedImage ? { pixQrEncodedImage: charge.encodedImage } : {}),
+      qrExpiresAt,
+      ...(cleanStoryDraft ? { storyDraft: cleanStoryDraft } : {}),
+      ...(preparedPromoCard ? { linkedPromoCardId: preparedPromoCard.id } : {}),
+      ...(cleanBannerHeadline ? { bannerHeadline: cleanBannerHeadline } : {}),
+      ...(cleanFomeNote ? { fomeDeliveryNote: cleanFomeNote } : {}),
+      ...(cleanVitrineText ? { vitrineComboText: cleanVitrineText } : {}),
+      processedPaymentIds: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    batch.set(paymentRef, {
+      paymentId: charge.chargeId,
+      lojaId: req.user.uid,
+      planoId: spaceId,
+      status: charge.status || 'PENDING',
+      valor: spaceInfo.price,
+      tipo: 'turbinar',
+      turbinarAdId: adId,
+      durationHours: spaceInfo.durationHours,
+      promoCardId: preparedPromoCard ? preparedPromoCard.id : null,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+
+    if (preparedPromoCard) {
+      const cardRef = adminDb.collection('promo_cards').doc(preparedPromoCard.id);
+      const { turbinarAdId: _ignore, ...cardDoc } = preparedPromoCard;
+      batch.set(
+        cardRef,
+        {
+          ...cardDoc,
+          paymentId: charge.chargeId,
+          paymentStatus: charge.status || 'PENDING',
+          pricePaid: preparedPromoCard.pricePaid,
+        },
+        { merge: true }
+      );
+    }
+
+    await batch.commit();
+
+    return res.json({
+      chargeId: charge.chargeId,
+      pixQrCode: charge.pixQrCode,
+      encodedImage: charge.encodedImage,
+      status: 'aguardando_pagamento',
+      asaasStatus: charge.status,
+      adId,
+      paymentId: charge.chargeId,
+      spaceId,
+      spaceTitle: spaceInfo.spaceTitle,
+      amount: spaceInfo.price,
+      durationHours: spaceInfo.durationHours,
+      payload: charge.pixQrCode,
+      qrExpiresAt,
+      cpfCnpjSaved: savedCpfCnpj,
+    });
+  } catch (error) {
+    console.error('Erro ao criar cobrança PIX Turbinar:', error?.message || error);
+    if (error instanceof AsaasServiceError) {
+      return res.status(error.statusCode).type('application/json').json({ error: error.message });
+    }
+    if (isPermissionDeniedError(error)) {
+      return res.status(500).type('application/json').json({
+        error: 'O servidor está sem permissão para gravar a cobrança no Firestore (PERMISSION_DENIED).',
+      });
+    }
+    return next(error);
+  }
+});
+
+app.get('/api/turbinar/charges/:paymentId/status', requireUser, requireStoreOwner, async (req, res) => {
+  try {
+    const paymentId = sanitizeSafeId(req.params.paymentId, '');
+    if (!paymentId) return res.status(400).json({ error: 'Cobrança inválida.' });
+
+    const paymentSnap = await adminDb.collection('asaas_payments').doc(paymentId).get();
+    if (!paymentSnap.exists || paymentSnap.data().lojaId !== req.user.uid) {
+      return res.status(404).json({ error: 'Cobrança não encontrada.' });
+    }
+    const paymentData = paymentSnap.data();
+    const adId = paymentData.turbinarAdId;
+    const adSnap = adId ? await adminDb.collection('turbinar_ads').doc(adId).get() : null;
+    const adData = adSnap && adSnap.exists ? adSnap.data() : null;
+
+    if (
+      getAsaasConfig().apiKey &&
+      paymentData.status === 'PENDING' &&
+      (!adData || adData.status === 'aguardando_pagamento' || adData.status === 'expirado')
+    ) {
+      try {
+        const verifiedPayment = await getAsaasPayment(paymentId);
+        const remoteStatus = String(verifiedPayment.status || '').toUpperCase();
+        if (['RECEIVED', 'CONFIRMED'].includes(remoteStatus)) {
+          const confirmed = await confirmTurbinarPaymentTransaction({
+            paymentId,
+            verifiedPayment,
+            event: 'STATUS_CHECK',
+          });
+          return res.json({
+            adId: confirmed.adId,
+            paymentId,
+            status: confirmed.status,
+            paymentStatus: confirmed.paymentStatus,
+            confirmedAt: confirmed.confirmedAt,
+            expiresAt: confirmed.expiresAt,
+          });
+        }
+        if (
+          ['REFUNDED', 'PARTIALLY_REFUNDED', 'DELETED', 'CHARGEBACK_REQUESTED', 'CHARGEBACK_DISPUTE', 'AWAITING_CHARGEBACK_REVERSAL'].includes(remoteStatus)
+        ) {
+          const cancelled = await cancelOrRefundTurbinarPaymentTransaction({
+            paymentId,
+            verifiedPayment,
+            event: `STATUS_${remoteStatus}`,
+          });
+          return res.json({
+            adId: cancelled.adId || adId || null,
+            paymentId,
+            status: cancelled.status || 'cancelado',
+            paymentStatus: remoteStatus,
+          });
+        }
+        if (remoteStatus === 'OVERDUE') {
+          const overdue = await cancelOrRefundTurbinarPaymentTransaction({
+            paymentId,
+            verifiedPayment,
+            event: 'PAYMENT_OVERDUE',
+          });
+          return res.json({
+            adId: overdue.adId || adId || null,
+            paymentId,
+            status: overdue.status || 'expirado',
+            paymentStatus: 'OVERDUE',
+          });
+        }
+      } catch (pollErr) {
+        console.warn('Falha ao consultar cobrança no Asaas:', pollErr.message);
+      }
+    }
+
+    if (
+      adData &&
+      adData.status === 'aguardando_pagamento' &&
+      adData.qrExpiresAt &&
+      Date.parse(adData.qrExpiresAt) <= Date.now()
+    ) {
+      const nowIso = new Date().toISOString();
+      await adminDb.collection('turbinar_ads').doc(adData.id).set(
+        { status: 'expirado', updatedAt: nowIso },
+        { merge: true }
+      );
+      return res.json({
+        adId: adData.id,
+        paymentId,
+        status: 'expirado',
+        paymentStatus: paymentData.status,
+        qrExpiresAt: adData.qrExpiresAt,
+      });
+    }
+
+    return res.json({
+      adId: adData?.id || adId || null,
+      paymentId,
+      status: adData?.status || (paymentData.status === 'PENDING' ? 'aguardando_pagamento' : 'cancelado'),
+      paymentStatus: paymentData.status,
+      confirmedAt: adData?.confirmedAt || null,
+      expiresAt: adData?.expiresAt || null,
+      payload: adData?.pixPayload || null,
+      encodedImage: adData?.pixQrEncodedImage || null,
+      qrExpiresAt: adData?.qrExpiresAt || null,
+    });
+  } catch (error) {
+    console.error('Erro ao consultar status da cobrança Turbinar:', error);
+    return res.status(500).json({ error: 'Não foi possível verificar o status do pagamento.' });
+  }
+});
+
+app.post('/api/turbinar/charges/:paymentId/renew', requireUser, requireStoreOwner, async (req, res) => {
+  try {
+    const oldPaymentId = sanitizeSafeId(req.params.paymentId, '');
+    if (!oldPaymentId) return res.status(400).json({ error: 'Cobrança inválida.' });
+
+    const oldPaymentSnap = await adminDb.collection('asaas_payments').doc(oldPaymentId).get();
+    if (!oldPaymentSnap.exists || oldPaymentSnap.data().lojaId !== req.user.uid) {
+      return res.status(404).json({ error: 'Cobrança não encontrada.' });
+    }
+    const oldPaymentData = oldPaymentSnap.data();
+    const adId = oldPaymentData.turbinarAdId;
+    if (!adId) return res.status(400).json({ error: 'Anúncio não vinculado a esta cobrança.' });
+
+    const adRef = adminDb.collection('turbinar_ads').doc(adId);
+    const adSnap = await adRef.get();
+    if (!adSnap.exists || adSnap.data().storeId !== req.user.uid) {
+      return res.status(404).json({ error: 'Anúncio não encontrado.' });
+    }
+    const adData = adSnap.data();
+
+    if (adData.status === 'no_ar') {
+      return res.json({
+        adId: adData.id,
+        paymentId: oldPaymentId,
+        status: 'no_ar',
+        confirmedAt: adData.confirmedAt || null,
+        expiresAt: adData.expiresAt || null,
+      });
+    }
+    if (adData.status === 'cancelado' || adData.status === 'pausado' || adData.status === 'encerrado') {
+      return res.status(400).json({ error: 'Este anúncio não pode gerar um novo QR Code.' });
+    }
+
+    assertAsaasApiKey();
+
+    if (getAsaasConfig().apiKey) {
+      try {
+        const verifiedOld = await getAsaasPayment(oldPaymentId);
+        if (['RECEIVED', 'CONFIRMED'].includes(String(verifiedOld.status || '').toUpperCase())) {
+          const confirmed = await confirmTurbinarPaymentTransaction({
+            paymentId: oldPaymentId,
+            verifiedPayment: verifiedOld,
+            event: 'RENEW_ALREADY_PAID',
+          });
+          return res.json({
+            adId: confirmed.adId,
+            paymentId: oldPaymentId,
+            status: confirmed.status,
+            confirmedAt: confirmed.confirmedAt,
+            expiresAt: confirmed.expiresAt,
+          });
+        }
+        await deleteAsaasPayment(oldPaymentId).catch(() => null);
+      } catch {
+        // segue para criar nova cobrança
+      }
+    }
+
+    const storeRef = adminDb.collection('stores').doc(req.user.uid);
+    const { asaasCustomerId } = await ensureAsaasCustomer({
+      storeRef,
+      store: req.ownerStore,
+      user: req.user,
+      cpfCnpjInput: null,
+      FieldValue,
+    });
+    const pricing = await getTurbinarPricing();
+    const currentSpace = getTurbinarSpacePricing(adData.spaceId, pricing);
+    const amount = currentSpace && currentSpace.price > 0 ? currentSpace.price : Number(adData.amount);
+    const storeName = String(req.ownerStore.nome || adData.storeName || 'Parceiro Saborô').slice(0, 120);
+
+    const charge = await createAsaasPixCharge({
+      customerId: asaasCustomerId,
+      value: amount,
+      dueDate: todayBrazilDateStr(),
+      description: `Saborô Turbinar - ${adData.spaceTitle} (${storeName})`,
+      externalReference: adId,
+    });
+
+    const qrExpiresAt = normalizeAsaasExpirationDate(charge.expirationDate);
+    const nowIso = new Date().toISOString();
+    const batch = adminDb.batch();
+
+    batch.set(
+      adminDb.collection('asaas_payments').doc(oldPaymentId),
+      { status: 'DELETED', asaasEvent: 'REPLACED_BY_RENEW' },
+      { merge: true }
+    );
+    batch.set(adminDb.collection('asaas_payments').doc(charge.chargeId), {
+      paymentId: charge.chargeId,
+      lojaId: req.user.uid,
+      planoId: adData.spaceId,
+      status: charge.status || 'PENDING',
+      valor: amount,
+      tipo: 'turbinar',
+      turbinarAdId: adId,
+      durationHours: adData.durationHours,
+      promoCardId: adData.linkedPromoCardId || null,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    batch.set(
+      adRef,
+      {
+        amount,
+        status: 'aguardando_pagamento',
+        paymentId: charge.chargeId,
+        pixPayload: charge.pixQrCode,
+        ...(charge.encodedImage ? { pixQrEncodedImage: charge.encodedImage } : {}),
+        qrExpiresAt,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+    if (adData.linkedPromoCardId) {
+      batch.set(
+        adminDb.collection('promo_cards').doc(adData.linkedPromoCardId),
+        {
+          paymentId: charge.chargeId,
+          paymentStatus: charge.status || 'PENDING',
+          status: 'aguardando_pagamento',
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+    }
+
+    await batch.commit();
+
+    return res.json({
+      chargeId: charge.chargeId,
+      pixQrCode: charge.pixQrCode,
+      encodedImage: charge.encodedImage,
+      status: 'aguardando_pagamento',
+      asaasStatus: charge.status,
+      adId,
+      paymentId: charge.chargeId,
+      amount,
+      payload: charge.pixQrCode,
+      qrExpiresAt,
+    });
+  } catch (error) {
+    console.error('Erro ao renovar QR Code PIX:', error?.message || error);
+    const errStatus = error?.statusCode && error.statusCode !== 403 && error.statusCode !== 502 ? error.statusCode : 500;
+    return res.status(errStatus).type('application/json').json({
+      error: error.message || 'Não foi possível gerar novo QR Code.',
+    });
+  }
+});
+
+app.post('/api/turbinar/charges/:paymentId/cancel', requireUser, requireStoreOwner, async (req, res) => {
+  try {
+    const paymentId = sanitizeSafeId(req.params.paymentId, '');
+    if (!paymentId) return res.status(400).json({ error: 'Cobrança inválida.' });
+
+    const paymentSnap = await adminDb.collection('asaas_payments').doc(paymentId).get();
+    if (!paymentSnap.exists || paymentSnap.data().lojaId !== req.user.uid) {
+      return res.status(404).json({ error: 'Cobrança não encontrada.' });
+    }
+    const paymentData = paymentSnap.data();
+    const adId = paymentData.turbinarAdId;
+    if (adId) {
+      const adSnap = await adminDb.collection('turbinar_ads').doc(adId).get();
+      if (adSnap.exists && adSnap.data().status === 'no_ar') {
+        return res.status(400).json({ error: 'Esta cobrança já foi paga e o anúncio está no ar.' });
+      }
+    }
+
+    if (getAsaasConfig().apiKey) {
+      await deleteAsaasPayment(paymentId).catch(() => null);
+    }
+
+    const result = await cancelOrRefundTurbinarPaymentTransaction({
+      paymentId,
+      verifiedPayment: { status: 'DELETED' },
+      event: 'OWNER_CANCELLED',
+    });
+
+    return res.json({
+      ok: true,
+      adId: result.adId || adId || null,
+      paymentId,
+      status: result.status || 'cancelado',
+    });
+  } catch (error) {
+    console.error('Erro ao cancelar cobrança PIX:', error);
+    return res.status(500).json({ error: 'Não foi possível cancelar a cobrança.' });
+  }
+});
+
+app.post('/api/admin/turbinar-ads/:adId/toggle-pause', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const adId = sanitizeSafeId(req.params.adId, '');
+    if (!adId) return res.status(400).json({ error: 'Anúncio inválido.' });
+
+    const outcome = await adminDb.runTransaction(async (transaction) => {
+      const adRef = adminDb.collection('turbinar_ads').doc(adId);
+      const adSnap = await transaction.get(adRef);
+      if (!adSnap.exists) throw new Error('Anúncio Turbinar não encontrado.');
+      const adData = adSnap.data();
+
+      const storeRef = adminDb.collection('stores').doc(adData.storeId);
+      const storeSnap = await transaction.get(storeRef);
+      const storeData = storeSnap.exists ? storeSnap.data() : { nome: adData.storeName };
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      if (adData.status === 'no_ar') {
+        const expiresMs = Date.parse(adData.expiresAt || '');
+        const remainingMs = Number.isFinite(expiresMs) ? Math.max(0, expiresMs - nowMs) : 0;
+        applyTurbinarDeactivationInTx(transaction, adData, 'pausado', remainingMs, null);
+        transaction.update(adRef, {
+          status: 'pausado',
+          pausedRemainingMs: remainingMs,
+          updatedAt: nowIso,
+        });
+        return { adId, status: 'pausado', pausedRemainingMs: remainingMs };
+      }
+
+      if (adData.status === 'pausado') {
+        const remainingMs = Math.max(
+          60 * 1000,
+          Number(adData.pausedRemainingMs) || Number(adData.durationHours || 48) * 3600000
+        );
+        const newExpiresAt = new Date(nowMs + remainingMs).toISOString();
+        applyTurbinarActivationInTx(
+          transaction,
+          adData,
+          storeData,
+          adData.confirmedAt || nowIso,
+          newExpiresAt,
+          'RECEIVED'
+        );
+        transaction.update(adRef, {
+          status: 'no_ar',
+          expiresAt: newExpiresAt,
+          pausedRemainingMs: FieldValue.delete(),
+          updatedAt: nowIso,
+        });
+        return { adId, status: 'no_ar', expiresAt: newExpiresAt };
+      }
+
+      throw new Error('Somente anúncios no ar ou pausados podem ser alternados.');
+    });
+
+    return res.json(outcome);
+  } catch (error) {
+    console.error('Erro ao pausar/retomar anúncio Turbinar:', error);
+    return res.status(400).json({ error: error.message || 'Não foi possível atualizar o anúncio.' });
   }
 });
 
@@ -584,7 +1984,7 @@ app.delete('/api/admin/coupons/:couponId', requireUser, requireAdmin, async (req
   }
 });
 
-app.post('/api/asaas-pix', requireUser, async (req, res) => {
+app.post('/api/asaas-pix', requireUser, async (req, res, next) => {
   try {
     if (await isAdminUser(req.user)) {
       return res.status(403).json({ error: 'Admin Master não realiza cobranças de loja.' });
@@ -592,7 +1992,8 @@ app.post('/api/asaas-pix', requireUser, async (req, res) => {
     if (req.user.firebase?.sign_in_provider === 'anonymous') {
       return res.status(403).json({ error: 'O modo demo não pode gerar cobranças reais.' });
     }
-    const { planoId, bannerUrl, descontoDestaque, promoCard } = req.body || {};
+    assertAsaasApiKey();
+    const { planoId, bannerUrl, descontoDestaque, promoCard, cpfCnpj } = req.body || {};
 
     const storeRef = adminDb.collection('stores').doc(req.user.uid);
     const storeSnap = await storeRef.get();
@@ -628,33 +2029,28 @@ app.post('/api/asaas-pix', requireUser, async (req, res) => {
       return res.status(400).json({ error: 'Envie uma foto válida ou selecione uma foto pronta.' });
     }
     const discount = ['30%', '50%', '60%'].includes(descontoDestaque) ? descontoDestaque : '50%';
-    const customer = await asaasRequest('/customers', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: String(store.nome || 'Parceiro Saborô').slice(0, 120),
-        email: req.user.email || store.email || undefined,
-        externalReference: req.user.uid,
-      }),
+    const { asaasCustomerId } = await ensureAsaasCustomer({
+      storeRef,
+      store,
+      user: req.user,
+      cpfCnpjInput: cpfCnpj,
+      FieldValue,
     });
-    const payment = await asaasRequest('/payments', {
-      method: 'POST',
-      body: JSON.stringify({
-        customer: customer.id,
-        billingType: 'PIX',
-        value: plan.value,
-        dueDate: new Date().toISOString().slice(0, 10),
-        description: `Saborô - ${plan.title}`,
-        externalReference: req.user.uid,
-      }),
+    const charge = await createAsaasPixCharge({
+      customerId: asaasCustomerId,
+      value: plan.value,
+      dueDate: todayBrazilDateStr(),
+      description: `Saborô - ${plan.title}`,
+      externalReference: req.user.uid,
     });
 
     const batch = adminDb.batch();
-    const paymentRef = adminDb.collection('asaas_payments').doc(payment.id);
+    const paymentRef = adminDb.collection('asaas_payments').doc(charge.chargeId);
     batch.set(paymentRef, {
-      paymentId: payment.id,
+      paymentId: charge.chargeId,
       lojaId: req.user.uid,
       planoId,
-      status: 'PENDING',
+      status: charge.status || 'PENDING',
       valor: plan.value,
       tipo: plan.type,
       quantidade: plan.quantity || null,
@@ -669,26 +2065,30 @@ app.post('/api/asaas-pix', requireUser, async (req, res) => {
       const cardRef = adminDb.collection('promo_cards').doc(preparedPromoCard.id);
       batch.set(cardRef, {
         ...preparedPromoCard,
-        paymentId: payment.id,
-        paymentStatus: 'PENDING',
+        paymentId: charge.chargeId,
+        paymentStatus: charge.status || 'PENDING',
         pricePaid: plan.value,
       }, { merge: true });
     }
 
     await batch.commit();
-    const qr = await asaasRequest(`/payments/${encodeURIComponent(payment.id)}/pixQrCode`);
-    if (!qr.payload) throw new Error('Asaas não retornou o código PIX.');
     return res.json({
-      paymentId: payment.id,
-      payload: qr.payload,
-      encodedImage: qr.encodedImage || null,
+      chargeId: charge.chargeId,
+      pixQrCode: charge.pixQrCode,
+      encodedImage: charge.encodedImage,
+      status: charge.status,
+      paymentId: charge.chargeId,
+      payload: charge.pixQrCode,
       promoCardId: preparedPromoCard ? preparedPromoCard.id : undefined,
       valor: plan.value,
       durationDays: plan.durationDays || undefined,
     });
   } catch (error) {
-    console.error('Erro ao criar PIX Saborô:', error);
-    return res.status(502).json({ error: error.message || 'Não foi possível gerar o PIX.' });
+    console.error('Erro ao criar PIX Saborô:', error?.message || error);
+    if (error instanceof AsaasServiceError) {
+      return res.status(error.statusCode).type('application/json').json({ error: error.message });
+    }
+    return next(error);
   }
 });
 
@@ -815,12 +2215,12 @@ app.get('/api/asaas-payment/:paymentId', requireUser, async (req, res) => {
 
     if (
       data.status === 'PENDING' &&
-      ASAAS_API_KEY &&
+      getAsaasConfig().apiKey &&
       !paymentId.startsWith('TEST_') &&
       !paymentId.startsWith('DEMO-')
     ) {
       try {
-        const verifiedPayment = await asaasRequest(`/payments/${encodeURIComponent(paymentId)}`);
+        const verifiedPayment = await getAsaasPayment(paymentId);
         if (['RECEIVED', 'CONFIRMED'].includes(verifiedPayment.status)) {
           const result = await confirmAsaasPaymentTransaction({
             paymentId,
@@ -847,36 +2247,67 @@ app.get('/api/asaas-payment/:paymentId', requireUser, async (req, res) => {
   }
 });
 
-app.post('/api/asaas-webhook', async (req, res) => {
+app.post('/api/asaas-webhook', async (req, res, next) => {
   try {
     const incomingToken = String(req.headers['asaas-access-token'] || '').trim();
-    const tokenValid =
-      ASAAS_WEBHOOK_TOKEN.length > 0 &&
-      incomingToken.length === ASAAS_WEBHOOK_TOKEN.length &&
-      crypto.timingSafeEqual(Buffer.from(incomingToken), Buffer.from(ASAAS_WEBHOOK_TOKEN));
-    if (!tokenValid) {
+    if (!verifyAsaasWebhookToken(incomingToken)) {
       return res.status(401).json({ error: 'Webhook não autorizado.' });
     }
     const paymentId = req.body?.payment?.id;
-    const event = req.body?.event;
-    if (!paymentId || !['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(event)) {
-      return res.status(200).json({ received: true });
-    }
-    // Nunca confiar apenas no corpo do webhook: consulta o pagamento diretamente na API Asaas.
-    const verifiedPayment = await asaasRequest(`/payments/${encodeURIComponent(paymentId)}`);
-    if (!['RECEIVED', 'CONFIRMED'].includes(verifiedPayment.status)) {
+    const event = String(req.body?.event || '').trim().toUpperCase();
+    const confirmEvents = ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'];
+    const cancelOrRefundEvents = [
+      'PAYMENT_OVERDUE',
+      'PAYMENT_REFUNDED',
+      'PAYMENT_PARTIALLY_REFUNDED',
+      'PAYMENT_DELETED',
+      'PAYMENT_CHARGEBACK_REQUESTED',
+      'PAYMENT_CHARGEBACK_DISPUTE',
+      'PAYMENT_AWAITING_CHARGEBACK_REVERSAL',
+      'PAYMENT_CREDIT_CARD_CAPTURE_REFUSED',
+      'PAYMENT_REPROVED_BY_RISK_ANALYSIS',
+    ];
+
+    if (!paymentId || (!confirmEvents.includes(event) && !cancelOrRefundEvents.includes(event))) {
       return res.status(200).json({ received: true });
     }
 
-    await confirmAsaasPaymentTransaction({
-      paymentId,
-      verifiedPayment,
-      event,
-    });
+    const paymentSnap = await adminDb.collection('asaas_payments').doc(paymentId).get();
+    if (!paymentSnap.exists) {
+      return res.status(200).json({ received: true });
+    }
+    const paymentData = paymentSnap.data();
+
+    // Nunca confiar apenas no corpo do webhook: consulta o pagamento diretamente na API Asaas.
+    const verifiedPayment = await getAsaasPayment(paymentId);
+    const verifiedStatus = String(verifiedPayment.status || '').toUpperCase();
+
+    if (confirmEvents.includes(event)) {
+      if (!['RECEIVED', 'CONFIRMED'].includes(verifiedStatus)) {
+        return res.status(200).json({ received: true });
+      }
+      if (paymentData.tipo === 'turbinar') {
+        await confirmTurbinarPaymentTransaction({ paymentId, verifiedPayment, event });
+      } else {
+        await confirmAsaasPaymentTransaction({ paymentId, verifiedPayment, event });
+      }
+      return res.status(200).json({ received: true });
+    }
+
+    if (paymentData.tipo === 'turbinar') {
+      await cancelOrRefundTurbinarPaymentTransaction({
+        paymentId,
+        verifiedPayment,
+        event,
+      });
+    }
     return res.status(200).json({ received: true });
   } catch (error) {
-    console.error('Erro no webhook Asaas:', error);
-    return res.status(500).json({ error: 'Falha ao processar webhook.' });
+    console.error('Erro no webhook Asaas:', error?.message || error);
+    if (error instanceof AsaasServiceError) {
+      return res.status(error.statusCode).type('application/json').json({ error: error.message });
+    }
+    return next(error);
   }
 });
 
@@ -884,37 +2315,102 @@ app.get('/health', (_req, res) => {
   res.status(200).json({ ok: true, built: fs.existsSync(distIndex) });
 });
 
-app.use(
-  express.static(distDir, {
-    setHeaders(res, filePath) {
-      if (
-        filePath.endsWith('sw.js') ||
-        filePath.endsWith('manifest.json') ||
-        filePath.endsWith('index.html')
-      ) {
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      } else {
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+// Garante resposta JSON para rotas /api inexistentes (nunca HTML do SPA)
+app.use('/api', (_req, res) => {
+  res.status(404).type('application/json').json({
+    error: 'Rota da API não encontrada.',
+  });
+});
+
+// Middleware global de erros do Express: sempre responde em application/json (nunca HTML)
+app.use((err, req, res, next) => {
+  if (!err) return next();
+  if (res.headersSent) return next(err);
+
+  const isMenuScan = req.originalUrl?.startsWith('/api/menu-scan-ai');
+
+  if (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413) {
+    return res
+      .status(413)
+      .type('application/json')
+      .json({
+        ...(isMenuScan ? { errorCode: 'provider_error' } : {}),
+        error: isMenuScan
+          ? 'As imagens enviadas ultrapassam o limite permitido.'
+          : 'O arquivo ou imagem enviado ultrapassa o limite de 15 MB.',
+      });
+  }
+
+  if (
+    err.type === 'entity.parse.failed' ||
+    (err instanceof SyntaxError && (err.status === 400 || err.statusCode === 400) && 'body' in err)
+  ) {
+    return res
+      .status(400)
+      .type('application/json')
+      .json({
+        ...(isMenuScan ? { errorCode: 'provider_error' } : {}),
+        error: 'Corpo JSON inválido.',
+      });
+  }
+
+  const rawStatus = Number(err.statusCode || err.status) || 500;
+  const safeStatus = rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
+  console.error('[express-error]', req.method, req.originalUrl, err?.message || err);
+
+  return res
+    .status(safeStatus)
+    .type('application/json')
+    .json({
+      ...(isMenuScan ? { errorCode: 'provider_error' } : {}),
+      error: err?.message || 'Erro interno no servidor.',
+    });
+});
+
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    app.use(
+      express.static(distDir, {
+        setHeaders(res, filePath) {
+          if (
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('manifest.json') ||
+            filePath.endsWith('index.html')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
+
+    app.get('*', async (_req, res) => {
+      if (!fs.existsSync(distIndex)) {
+        await ensureDistBuild();
       }
-    },
-  })
-);
+      if (fs.existsSync(distIndex)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.sendFile(distIndex);
+      }
+      return res.status(200).send('<!doctype html><html><head><meta http-equiv="refresh" content="2"><title>Saborô.</title></head><body>Preparando Saborô...</body></html>');
+    });
+  }
 
-app.get('*', async (_req, res) => {
-  if (!fs.existsSync(distIndex)) {
-    await ensureDistBuild();
-  }
-  if (fs.existsSync(distIndex)) {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    return res.sendFile(distIndex);
-  }
-  return res.status(200).send('<!doctype html><html><head><meta http-equiv="refresh" content="2"><title>Saborô.</title></head><body>Preparando Saborô...</body></html>');
-});
+  // Sobe o servidor imediatamente para evitar 503 na inicialização da hospedagem
+  app.listen(port, () => {
+    console.log(`Saborô. servidor ativo na porta ${port}`);
+    if (process.env.NODE_ENV === 'production' && !fs.existsSync(distIndex)) {
+      ensureDistBuild();
+    }
+  });
+}
 
-// Sobe o servidor imediatamente para evitar 503 na inicialização da hospedagem
-app.listen(port, () => {
-  console.log(`Saborô. servidor ativo na porta ${port}`);
-  if (!fs.existsSync(distIndex)) {
-    ensureDistBuild();
-  }
-});
+void startServer();

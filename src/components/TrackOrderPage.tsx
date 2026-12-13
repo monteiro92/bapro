@@ -6,6 +6,7 @@ import {
   Clock,
   MessageCircle,
   PackageCheck,
+  Star,
 } from 'lucide-react';
 import { formatBRL } from '../data/saboroData';
 import {
@@ -13,7 +14,9 @@ import {
   subscribePublicOrderTracking,
 } from '../firebase';
 import { AdminOrderLifecycleStatus } from '../types/saboro';
+import type { StoreReview } from '../types/reputation';
 import { formatarTelefoneDDI } from '../utils/whatsappOrder';
+import { CustomerReviewModal } from './reputation/CustomerReviewModal';
 
 export interface TrackOrderViewData {
   id: string;
@@ -29,18 +32,30 @@ export interface TrackOrderViewData {
 
 interface TrackOrderPageProps {
   orderId: string;
+  storeId?: string;
+  customerName?: string;
+  existingReview?: StoreReview;
   localFallback?: TrackOrderViewData | null;
+  onReviewSubmitted?: (review: StoreReview) => void;
+  onToast?: (msg: string) => void;
   onBackToApp: () => void;
 }
 
 export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
   orderId,
+  storeId,
+  customerName,
+  existingReview,
   localFallback = null,
+  onReviewSubmitted,
+  onToast,
   onBackToApp,
 }) => {
   const [remoteTracking, setRemoteTracking] =
     useState<FirestoreTrackingDoc | null>(null);
   const [carregando, setCarregando] = useState(!localFallback);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [submittedReview, setSubmittedReview] = useState<StoreReview | null>(null);
 
   useEffect(() => {
     if (!orderId) {
@@ -302,6 +317,54 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
           )}
         </div>
 
+        {/* Avaliação do Pedido Entregue */}
+        {(() => {
+          const resolvedStoreId = storeId || remoteTracking?.restaurantId;
+          const activeReview = submittedReview || existingReview;
+          if (pedido.status !== 'concluido' || !resolvedStoreId) return null;
+
+          return (
+            <div className="bg-[var(--saboro-surface)] rounded-2xl p-5 shadow-sm border border-[var(--saboro-border)] space-y-3">
+              {activeReview ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-bold text-[var(--saboro-text)] text-sm">
+                      Sua avaliação
+                    </h3>
+                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-600 tabular-nums">
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                      {activeReview.rating.toFixed(1)} estrelas
+                    </span>
+                  </div>
+                  {activeReview.comment && (
+                    <p className="text-xs text-[var(--saboro-muted)] italic">
+                      “{activeReview.comment}”
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold text-[var(--saboro-text)] text-sm">
+                      Como foi seu pedido?
+                    </h3>
+                    <p className="text-xs text-[var(--saboro-muted)] mt-0.5">
+                      Sua nota ajuda outros clientes e valoriza boas lojas.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReviewModalOpen(true)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold whitespace-nowrap shrink-0 active:scale-95 transition"
+                  >
+                    Avaliar pedido
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Botão WhatsApp do Restaurante */}
         {waLojaUrl && (
           <a
@@ -316,6 +379,24 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
         )}
         </div>
       </main>
+
+      {(storeId || remoteTracking?.restaurantId) && (
+        <CustomerReviewModal
+          open={reviewModalOpen}
+          storeId={storeId || remoteTracking?.restaurantId || ''}
+          storeName={pedido.lojaNome}
+          orderId={pedido.id}
+          orderCode={cleanCodigo}
+          customerName={customerName || pedido.clienteNome || 'Cliente Saborô'}
+          onClose={() => setReviewModalOpen(false)}
+          onSubmitted={(review) => {
+            setSubmittedReview(review);
+            setReviewModalOpen(false);
+            onReviewSubmitted?.(review);
+          }}
+          onToast={(msg) => onToast?.(msg)}
+        />
+      )}
     </div>
   );
 };

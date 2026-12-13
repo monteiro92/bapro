@@ -1,6 +1,13 @@
 import { GoogleGenAI, Type } from '@google/genai';
 
-export const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
+function resolveMenuScanGeminiModel(rawModel = process.env.GEMINI_MODEL) {
+  const cleaned = String(rawModel || '')
+    .trim()
+    .replace(/^models\//i, '');
+  return /^gemini-[a-z0-9._-]{2,60}$/i.test(cleaned) ? cleaned : 'gemini-4-hydrogen';
+}
+
+export const GEMINI_MODEL = resolveMenuScanGeminiModel();
 
 export const MENU_SCAN_PROMPT =
   'Você lê fotos de cardápios de restaurantes brasileiros. Extraia TODOS os itens vendidos. Para cada item devolva nome, categoria, preço em reais (número, ou null se ilegível), descrição curta e confianca de 0 a 1. Não invente itens nem preços. Se houver tamanhos (P, M, G), crie um item por tamanho com o tamanho no nome. Categorias permitidas: Lanches, Combos, Pizzas, Porções, Bebidas, Açaí, Sobremesas.';

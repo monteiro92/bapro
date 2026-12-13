@@ -1,3 +1,10 @@
+import type {
+  KitchenPrintConfig,
+  OrderItem,
+  StoreRouletteConfig,
+} from './saboro-modules';
+import type { StoreReputationSummary } from './reputation';
+
 export type TabKey = 'inicio' | 'buscar' | 'cupons' | 'pedidos' | 'perfil';
 
 export type CategoryKey = 'Lanches' | 'Pizzas' | 'Restaurantes' | 'Bebidas' | 'Todos';
@@ -13,6 +20,9 @@ export interface MenuItem {
   tag?: string;
   available?: boolean;
   imageUrl?: string;
+  offerPrice?: number;
+  offerLabel?: string;
+  isOfferActive?: boolean;
 }
 
 export type BranchOrderStatus =
@@ -38,15 +48,25 @@ export interface BranchOrder {
   phone: string;
   address: string;
   items: string;
+  itemsDetail?: OrderItem[];
   total: number;
   payment: string;
   status: BranchOrderStatus;
   horario?: string;
   restaurantId?: string;
   lojaNome?: string;
+  checkoutSessionId?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
   pixConfirmedAt?: string;
   dispatchedAt?: string;
   completedAt?: string;
+  printCount?: number;
+  lastPrintedAt?: string;
+  autoPrinted?: boolean;
+  rouletteCouponCode?: string;
+  rouletteDiscount?: number;
+  freeShippingApplied?: boolean;
 }
 
 export interface StoreNeighborhoodFee {
@@ -308,6 +328,9 @@ export interface Restaurant {
   revenue: number;
   menu: MenuItem[];
   liveOrders: BranchOrder[];
+  rouletteConfig?: StoreRouletteConfig;
+  kitchenPrintConfig?: KitchenPrintConfig;
+  reputationSummary?: StoreReputationSummary;
 }
 
 export interface Coupon {
@@ -377,6 +400,10 @@ export interface OrderRecord {
   createdAt: string;
   status: OrderStatus;
   couponCode?: string;
+  checkoutSessionId?: string;
+  rouletteCouponCode?: string;
+  rouletteDiscount?: number;
+  freeShippingApplied?: boolean;
 }
 
 export interface NotificationItem {

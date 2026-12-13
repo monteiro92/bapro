@@ -917,6 +917,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
           'X-Firebase-Auth': token,
         },
         body: JSON.stringify({
+          storeId: store.id,
           spaceId: activeSpaceKey,
           cpfCnpj: cpfCnpjDigits,
           ...(storyDraftPayload ? { storyDraft: storyDraftPayload } : {}),

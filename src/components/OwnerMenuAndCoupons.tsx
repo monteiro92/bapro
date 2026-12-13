@@ -382,9 +382,23 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                     <p className="text-sm font-bold text-[#1F1A17] truncate">
                       {item.name}
                     </p>
-                    <p className="text-sm font-extrabold text-[#C62F2B] tabular-nums">
-                      {formatBRL(item.price)}
-                    </p>
+                    {item.isOfferActive && typeof item.offerPrice === 'number' && item.offerPrice > 0 && item.offerPrice < item.price ? (
+                      <p className="text-sm font-extrabold text-emerald-700 tabular-nums flex items-center gap-1.5 flex-wrap">
+                        <span>{formatBRL(item.offerPrice)}</span>
+                        <span className="text-xs font-semibold text-[#8C7B6E] line-through">
+                          {formatBRL(item.price)}
+                        </span>
+                        {item.offerLabel && (
+                          <span className="text-[11px] font-bold text-[#C62F2B]">
+                            · {item.offerLabel}
+                          </span>
+                        )}
+                      </p>
+                    ) : (
+                      <p className="text-sm font-extrabold text-[#C62F2B] tabular-nums">
+                        {formatBRL(item.price)}
+                      </p>
+                    )}
                     {item.tag && (
                       <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-[#5A5048] text-[10px] font-bold">
                         {item.tag}

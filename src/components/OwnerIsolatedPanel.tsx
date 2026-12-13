@@ -12,6 +12,7 @@ import {
   AdminOrderLifecycleStatus,
   BoostPackageConfig,
   BoostSpaceId,
+  BranchOrder,
   CategoryKey,
   Coupon,
   MenuItem,
@@ -21,6 +22,14 @@ import {
   Restaurant,
   StoreNeighborhoodFee,
 } from '../types/saboro';
+import {
+  createDefaultKitchenPrintConfig,
+  KitchenPrintConfig,
+  StoreRouletteConfig,
+} from '../types/saboro-modules';
+import type { StoreReview } from '../types/reputation';
+import { AnalyticsPeriod, useStoreAnalytics } from '../hooks/useStoreAnalytics';
+import { useKitchenOrderListener } from '../hooks/useKitchenOrderListener';
 import { AdminOrderCard } from './AdminOrderCard';
 import {
   OwnerCouponInput,
@@ -36,8 +45,24 @@ import {
 } from './OwnerStoriesAndBoost';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
+import { StoreRouletteSettings } from './roulette/StoreRouletteSettings';
+import { ChampionProductsTab } from './champions/ChampionProductsTab';
+import { KitchenPrintSettings } from './kitchen/KitchenPrintSettings';
+import { KitchenReceiptPrint } from './kitchen/KitchenReceiptPrint';
+import { StoreSmartReportTab } from './reports/StoreSmartReportTab';
+import { StoreReputationTab } from './reputation/StoreReputationTab';
 
-type OwnerTab = 'orders' | 'menu' | 'stories' | 'boost' | 'neighborhoods' | 'coupons_turbo';
+type OwnerTab =
+  | 'orders'
+  | 'menu'
+  | 'champions'
+  | 'report'
+  | 'reputation'
+  | 'stories'
+  | 'boost'
+  | 'neighborhoods'
+  | 'coupons_turbo'
+  | 'kitchen';
 
 interface OwnerIsolatedPanelProps {
   store: Restaurant;
@@ -48,6 +73,9 @@ interface OwnerIsolatedPanelProps {
   boostPackages?: BoostPackageConfig[];
   masterPixKey?: string;
   masterWhatsapp?: string;
+  reviews?: StoreReview[];
+  onLocalReviewUpdated?: (review: StoreReview) => void;
+  onUpdateStore?: (patch: Partial<Restaurant>) => void;
   onToggleOpen: () => void;
   onToggleTurbo: () => void;
   onOrderStatusChange: (orderId: string, status: AdminOrderLifecycleStatus) => void;
@@ -88,6 +116,9 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
   boostPackages = DEFAULT_BOOST_PACKAGES,
   masterPixKey = DEFAULT_MASTER_PIX_KEY,
   masterWhatsapp = DEFAULT_MASTER_WHATSAPP,
+  reviews = [],
+  onLocalReviewUpdated,
+  onUpdateStore,
   onToggleOpen,
   onToggleTurbo,
   onOrderStatusChange,
@@ -113,11 +144,49 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
   masterBanner,
 }) => {
   const [activeTab, setActiveTab] = useState<OwnerTab>('orders');
+  const [analyticsPeriod, setAnalyticsPeriod] = useState<AnalyticsPeriod>('30d');
+  const [printOrderTarget, setPrintOrderTarget] = useState<{
+    order: BranchOrder;
+    autoPrinted: boolean;
+  } | null>(null);
   const avatarTheme = getStoreAvatarTheme(store);
   const isTurbo = isStoreTurboDelivery(store);
   const activeBoostCount = (['banner_topo', 'fome_20m', 'vitrine_gratis'] as BoostSpaceId[]).filter(
     (id) => getStoreBoostStatus(store, id) === 'ativo'
   ).length;
+  const kitchenConfig = store.kitchenPrintConfig || createDefaultKitchenPrintConfig();
+
+  const analytics = useStoreAnalytics({
+    orders: store.liveOrders,
+    menu: store.menu,
+    storeId: store.id,
+    storeName: store.name,
+    period: analyticsPeriod,
+  });
+
+  useKitchenOrderListener({
+    storeId: store.id,
+    orders: store.liveOrders,
+    config: kitchenConfig,
+    onTriggerPrint: (ord) => setPrintOrderTarget({ order: ord, autoPrinted: true }),
+  });
+
+  const handleConfirmPrinted = (order: BranchOrder, meta: { autoPrinted: boolean }) => {
+    const cleanId = order.id.replace(/^#/, '');
+    const nowIso = new Date().toISOString();
+    onUpdateStore?.({
+      liveOrders: store.liveOrders.map((ord) =>
+        ord.id === order.id || ord.id.replace(/^#/, '') === cleanId
+          ? {
+              ...ord,
+              printCount: (Number(ord.printCount) || 0) + 1,
+              lastPrintedAt: nowIso,
+              autoPrinted: meta.autoPrinted || ord.autoPrinted,
+            }
+          : ord
+      ),
+    });
+  };
 
   useEffect(() => {
     const prevHtmlBg = document.documentElement.style.backgroundColor;
@@ -248,72 +317,33 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
 
         {/* Abas Exclusivas do Dono */}
         <nav aria-label="Abas do painel da loja" className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('orders')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
-              activeTab === 'orders'
-                ? 'font-extrabold bg-[#D92027] text-white shadow-xs'
-                : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-            }`}
-          >
-            🛵 Pedidos ao Vivo ({store.liveOrders.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('menu')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
-              activeTab === 'menu'
-                ? 'font-extrabold bg-[#D92027] text-white shadow-xs'
-                : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-            }`}
-          >
-            🍔 Meu Cardápio ({store.menu.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('stories')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
-              activeTab === 'stories'
-                ? 'font-extrabold bg-[#D92027] text-white shadow-xs'
-                : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-            }`}
-          >
-            📸 Meus Stories ({storeStories.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('boost')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
-              activeTab === 'boost'
-                ? 'font-extrabold bg-[#D92027] text-white shadow-xs'
-                : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-            }`}
-          >
-            🚀 Impulsionar Loja ({activeBoostCount}/3)
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('neighborhoods')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
-              activeTab === 'neighborhoods'
-                ? 'font-extrabold bg-[#D92027] text-white shadow-xs'
-                : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-            }`}
-          >
-            📍 Bairros &amp; Taxas ({store.neighborhoodFees?.length || 0})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('coupons_turbo')}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap transition ${
-              activeTab === 'coupons_turbo'
-                ? 'font-extrabold bg-[#D92027] text-white shadow-xs'
-                : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-            }`}
-          >
-            🎟️ Meus Cupons ({storeCoupons.length})
-          </button>
+          {(
+            [
+              { id: 'orders' as const, label: `🛵 Pedidos ao Vivo (${store.liveOrders.length})` },
+              { id: 'menu' as const, label: `🍔 Meu Cardápio (${store.menu.length})` },
+              { id: 'champions' as const, label: '🏆 Campeões' },
+              { id: 'report' as const, label: '📊 Relatório' },
+              { id: 'reputation' as const, label: '⭐ Avaliações' },
+              { id: 'stories' as const, label: `📸 Meus Stories (${storeStories.length})` },
+              { id: 'boost' as const, label: `🚀 Impulsionar Loja (${activeBoostCount}/3)` },
+              { id: 'neighborhoods' as const, label: `📍 Bairros & Taxas (${store.neighborhoodFees?.length || 0})` },
+              { id: 'coupons_turbo' as const, label: `🎟️ Cupons & Roleta (${storeCoupons.length})` },
+              { id: 'kitchen' as const, label: '🖨️ Cozinha' },
+            ] as Array<{ id: OwnerTab; label: string }>
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[42px] px-4 py-2 rounded-xl text-xs whitespace-nowrap shrink-0 transition ${
+                activeTab === tab.id
+                  ? 'font-extrabold bg-[#D92027] text-white shadow-xs'
+                  : 'font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </nav>
 
         {/* ABA 1: PEDIDOS AO VIVO */}
@@ -348,9 +378,11 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
                       horario: order.horario || 'Agora mesmo',
                       total: order.total,
                       status: order.status,
+                      printCount: order.printCount || 0,
                     }}
                     lojaNome={store.name}
                     onStatusChange={onOrderStatusChange}
+                    onPrintOrder={() => setPrintOrderTarget({ order, autoPrinted: false })}
                     onToast={onToast}
                   />
                 ))}
@@ -480,10 +512,108 @@ export const OwnerIsolatedPanel: React.FC<OwnerIsolatedPanelProps> = ({
               onToggleCoupon={onToggleCouponActive}
               onToast={onToast}
             />
+
+            <StoreRouletteSettings
+              storeId={store.id}
+              storeName={store.name}
+              config={store.rouletteConfig}
+              onSaveConfig={(nextConfig: StoreRouletteConfig) => {
+                onUpdateStore?.({ rouletteConfig: nextConfig });
+                onToast('Configurações da roleta atualizadas.');
+              }}
+              onToast={onToast}
+              masterWhatsApp={masterWhatsapp}
+            />
           </section>
+        )}
+
+        {/* ABA 7: PRODUTOS CAMPEÕES */}
+        {activeTab === 'champions' && (
+          <ChampionProductsTab
+            storeId={store.id}
+            storeName={store.name}
+            analytics={analytics}
+            period={analyticsPeriod}
+            onChangePeriod={setAnalyticsPeriod}
+            onApplyMenuOffer={(itemId, patch) => onUpdateMenuItem(itemId, patch)}
+            onSaveStoreCoupon={(coupon) => {
+              onCreateCoupon({
+                code: coupon.code,
+                offText: `${coupon.discountLabel} ${coupon.discountSuffix}`,
+                type: coupon.type,
+                value: coupon.value,
+                minOrder: coupon.minOrder,
+                conditionLabel: coupon.conditionLabel,
+                description: coupon.description,
+              });
+            }}
+            onOpenTurbinar={() => setActiveTab('boost')}
+            onToast={onToast}
+          />
+        )}
+
+        {/* ABA 8: RELATÓRIO DA LOJA */}
+        {activeTab === 'report' && (
+          <StoreSmartReportTab
+            storeName={store.name}
+            analytics={analytics}
+            period={analyticsPeriod}
+            onChangePeriod={setAnalyticsPeriod}
+            onOpenChampions={() => setActiveTab('champions')}
+          />
+        )}
+
+        {/* ABA 9: AVALIAÇÕES DA LOJA */}
+        {activeTab === 'reputation' && (
+          <StoreReputationTab
+            storeId={store.id}
+            storeName={store.name}
+            reviews={reviews}
+            orders={store.liveOrders}
+            onLocalReviewUpdated={onLocalReviewUpdated}
+            onToast={onToast}
+          />
+        )}
+
+        {/* ABA 10: COZINHA */}
+        {activeTab === 'kitchen' && (
+          <KitchenPrintSettings
+            config={kitchenConfig}
+            onSaveConfig={(nextConfig: KitchenPrintConfig) => {
+              onUpdateStore?.({ kitchenPrintConfig: nextConfig });
+            }}
+            onTestPrint={() => {
+              const sampleOrder: BranchOrder = store.liveOrders[0] || {
+                id: '#TESTE-01',
+                customer: 'Cliente Teste Balcão',
+                phone: '(94) 99999-0000',
+                address: 'Rua Brasil, 120 · Centro',
+                items: '1x X-Burger Artesanal, 1x Refrigerante Lata 350ml',
+                total: 39.8,
+                payment: 'PIX Pago',
+                status: 'pix_recebido',
+                horario: new Date().toLocaleTimeString('pt-BR', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+                printCount: 0,
+              };
+              setPrintOrderTarget({ order: sampleOrder, autoPrinted: false });
+            }}
+            onToast={onToast}
+          />
         )}
         </div>
       </main>
+
+      <KitchenReceiptPrint
+        order={printOrderTarget?.order || null}
+        storeName={store.name}
+        config={kitchenConfig}
+        autoPrinted={Boolean(printOrderTarget?.autoPrinted)}
+        onClose={() => setPrintOrderTarget(null)}
+        onConfirmPrinted={handleConfirmPrinted}
+      />
     </div>
   );
 };

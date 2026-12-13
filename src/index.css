@@ -485,4 +485,65 @@
   animation: speechBubblePop 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@media print {
+  .no-print {
+    display: none !important;
+  }
 
+  body:has(#saboro-print-root) {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body:has(#saboro-print-root) * {
+    visibility: hidden !important;
+  }
+
+  body:has(#saboro-print-root) #saboro-print-root,
+  body:has(#saboro-print-root) #saboro-print-root * {
+    visibility: visible !important;
+  }
+
+  body:has(#saboro-print-root) #saboro-print-root {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 3mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body:has(#saboro-print-root) #saboro-print-root[data-paper-width="58mm"] {
+    width: 58mm !important;
+  }
+
+  body:has(#saboro-print-root) #saboro-print-root[data-paper-width="80mm"] {
+    width: 80mm !important;
+  }
+
+  body:not(:has(#saboro-print-root)):has(#saboro-report-print-root) {
+    background: #ffffff !important;
+  }
+
+  body:not(:has(#saboro-print-root)):has(#saboro-report-print-root) * {
+    visibility: hidden !important;
+  }
+
+  body:not(:has(#saboro-print-root)):has(#saboro-report-print-root) #saboro-report-print-root,
+  body:not(:has(#saboro-print-root)):has(#saboro-report-print-root) #saboro-report-print-root * {
+    visibility: visible !important;
+  }
+
+  body:not(:has(#saboro-print-root)):has(#saboro-report-print-root) #saboro-report-print-root {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+}

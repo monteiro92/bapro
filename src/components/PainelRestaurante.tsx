@@ -25,6 +25,7 @@ import { SaboroBrandLogo } from './SaboroBrandLogo';
 import {
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
+  DEFAULT_MASTER_WHATSAPP,
   DEFAULT_PROMO_BOOST_CONFIG,
   DEFAULT_TURBINAR_MASTER_PRICING,
   formatBRL,
@@ -34,12 +35,16 @@ import {
   db,
   FirestoreOrderDoc,
   handleFirestoreError,
+  incrementOrderPrintCountFirestore,
   OperationType,
   PartnerStoreDoc,
+  saveKitchenPrintConfigFirestore,
   saveOwnStoreCouponFirestore,
+  saveStoreRouletteSettingsFirestore,
   setStoreStatusFirestore,
   StoreStatusDoc,
   subscribeOwnStoreCoupons,
+  subscribeStoreReviews,
   subscribeStoreTurbinarAds,
 } from '../firebase';
 import {
@@ -59,6 +64,21 @@ import {
   TurbinarAdDoc,
   TurbinarMasterPricing,
 } from '../types/saboro';
+import {
+  createDefaultKitchenPrintConfig,
+  KitchenPrintConfig,
+  PublicStoreFeaturesDoc,
+  StoreRouletteConfig,
+} from '../types/saboro-modules';
+import type { StoreReview } from '../types/reputation';
+import { AnalyticsPeriod, useStoreAnalytics } from '../hooks/useStoreAnalytics';
+import { useKitchenOrderListener } from '../hooks/useKitchenOrderListener';
+import { StoreRouletteSettings } from './roulette/StoreRouletteSettings';
+import { ChampionProductsTab } from './champions/ChampionProductsTab';
+import { KitchenPrintSettings } from './kitchen/KitchenPrintSettings';
+import { KitchenReceiptPrint } from './kitchen/KitchenReceiptPrint';
+import { StoreSmartReportTab } from './reports/StoreSmartReportTab';
+import { StoreReputationTab } from './reputation/StoreReputationTab';
 import { AdminOrderCard } from './AdminOrderCard';
 
 export interface PainelRestauranteProps {
@@ -99,11 +119,21 @@ export interface PainelRestauranteProps {
   onPublishStoreStory?: (store: Restaurant, input: OwnerStoryInput) => void;
   onDeleteStory?: (storyId: string) => void;
   onSyncCustomerOrderStatus?: (orderId: string, status: OrderStatus) => void;
+  reviews?: StoreReview[];
+  onLocalReviewUpdated?: (review: StoreReview) => void;
   onExitToClient?: () => void;
   onToast?: (msg: string) => void;
 }
 
-type StoreSubTab = 'orders' | 'menu' | 'coupons' | 'turbinar';
+type StoreSubTab =
+  | 'orders'
+  | 'menu'
+  | 'champions'
+  | 'report'
+  | 'reputation'
+  | 'coupons'
+  | 'kitchen'
+  | 'turbinar';
 
 function formatWhatsappDisplay(raw: string): string {
   const nums = raw.replace(/\D/g, '');
@@ -136,33 +166,47 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   boostRequests = [],
   turbinarMasterPricing = DEFAULT_TURBINAR_MASTER_PRICING,
   masterPixKey = DEFAULT_MASTER_PIX_KEY,
-  masterWhatsapp: _masterWhatsapp,
+  masterWhatsapp = DEFAULT_MASTER_WHATSAPP,
   onRequestStoreBoost: _onRequestStoreBoost,
   storeAdsEnabled: _storeAdsEnabled = true,
   stories = [],
   onPublishStoreStory: _onPublishStoreStory,
   onDeleteStory: _onDeleteStory,
   onSyncCustomerOrderStatus,
+  reviews: externalReviews = [],
+  onLocalReviewUpdated,
   onExitToClient,
   onToast,
 }) => {
   const [storeSubTab, setStoreSubTab] = useState<StoreSubTab>('orders');
+  const [analyticsPeriod, setAnalyticsPeriod] = useState<AnalyticsPeriod>('30d');
   const [remoteStore, setRemoteStore] = useState<PartnerStoreDoc | null>(null);
+  const [publicStoreRouletteConfig, setPublicStoreRouletteConfig] = useState<
+    StoreRouletteConfig | undefined
+  >(undefined);
   const [storeStatusDoc, setStoreStatusDoc] = useState<StoreStatusDoc | null>(null);
   const [loadingStore, setLoadingStore] = useState(true);
   const [remoteOrders, setRemoteOrders] = useState<FirestoreOrderDoc[]>([]);
   const [firestoreCoupons, setFirestoreCoupons] = useState<Coupon[] | null>(null);
+  const [remoteReviews, setRemoteReviews] = useState<StoreReview[]>([]);
   const [localOrderStatusMap, setLocalOrderStatusMap] = useState<
     Record<string, AdminOrderLifecycleStatus>
   >({});
+  const [localPrintMetaMap, setLocalPrintMetaMap] = useState<
+    Record<string, { printCount: number; autoPrinted?: boolean; lastPrintedAt?: string }>
+  >({});
+  const [printOrderTarget, setPrintOrderTarget] = useState<{
+    order: BranchOrder;
+    autoPrinted: boolean;
+  } | null>(null);
   const [localMenu, setLocalMenu] = useState<MenuItem[]>([]);
   const [localCoupons, setLocalCoupons] = useState<Coupon[]>([]);
   const [turbinarAds, setTurbinarAds] = useState<TurbinarAdDoc[]>([]);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
 
   // Setup rápido se usuário autenticou sem documento de loja ainda
-  const [setupNome, setSetupNome] = useState('');
-  const [setupWhatsapp, setSetupWhatsapp] = useState('');
+  const [setupNome, setSetupNome] = useState(() => ownStore?.name || '');
+  const [setupWhatsapp, setSetupWhatsapp] = useState(() => ownStore?.whatsappDisplay || '');
   const [savingSetup, setSavingSetup] = useState(false);
 
   const [togglingOpen, setTogglingOpen] = useState(false);
@@ -297,6 +341,33 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     return () => unsub();
   }, [user.uid]);
 
+  // Escuta recursos públicos da loja (acesso à roleta liberado pelo Master)
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, 'store_public_features', user.uid),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as PublicStoreFeaturesDoc;
+          setPublicStoreRouletteConfig(data.rouletteConfig);
+        } else {
+          setPublicStoreRouletteConfig(undefined);
+        }
+      },
+      () => {
+        setPublicStoreRouletteConfig(undefined);
+      }
+    );
+    return () => unsub();
+  }, [user.uid]);
+
+  // Escuta avaliações verificadas da loja
+  useEffect(() => {
+    const unsub = subscribeStoreReviews(user.uid, (docs) => {
+      setRemoteReviews(docs);
+    });
+    return () => unsub();
+  }, [user.uid]);
+
   const remoteStoreExtended = remoteStore as (PartnerStoreDoc & { cidade?: string }) | null;
 
   const isBlocked = Boolean(
@@ -325,31 +396,50 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
     ownStore?.liveOrders.forEach((o) => {
       const key = o.id.replace(/^#/, '').toLowerCase();
+      const localPrint = localPrintMetaMap[key];
       map.set(key, {
         ...o,
         status: localOrderStatusMap[key] || o.status,
+        ...(localPrint
+          ? {
+              printCount: Math.max(Number(o.printCount) || 0, localPrint.printCount),
+              autoPrinted: localPrint.autoPrinted ?? o.autoPrinted,
+              lastPrintedAt: localPrint.lastPrintedAt ?? o.lastPrintedAt,
+            }
+          : {}),
       });
     });
 
     remoteOrders.forEach((ro) => {
       const key = ro.id.replace(/^#/, '').toLowerCase();
+      const localPrint = localPrintMetaMap[key];
       map.set(key, {
         id: `#${ro.codigo.replace(/^#/, '')}`,
         customer: ro.clienteNome,
         phone: ro.clienteTelefone,
         address: ro.endereco,
         items: ro.resumoItens,
+        itemsDetail: ro.items,
         total: ro.total,
         payment: ro.formaPagamento,
         status: localOrderStatusMap[key] || ro.status,
         horario: ro.horario,
         restaurantId: ro.restaurantId,
         lojaNome: ro.lojaNome,
+        checkoutSessionId: ro.checkoutSessionId,
+        createdAt: ro.createdAt,
+        updatedAt: ro.updatedAt,
+        printCount: Math.max(Number(ro.printCount) || 0, localPrint?.printCount || 0),
+        lastPrintedAt: localPrint?.lastPrintedAt || ro.lastPrintedAt,
+        autoPrinted: localPrint?.autoPrinted ?? ro.autoPrinted,
+        rouletteCouponCode: ro.rouletteCouponCode,
+        rouletteDiscount: ro.rouletteDiscount,
+        freeShippingApplied: ro.freeShippingApplied,
       });
     });
 
     return Array.from(map.values());
-  }, [ownStore, remoteOrders, localOrderStatusMap]);
+  }, [ownStore, remoteOrders, localOrderStatusMap, localPrintMetaMap]);
 
   const MAX_STORE_COUPONS = 1;
 
@@ -444,6 +534,50 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     menuItems,
     mergedOrders,
   ]);
+
+  const effectiveRouletteConfig = useMemo<StoreRouletteConfig | undefined>(
+    () =>
+      publicStoreRouletteConfig ||
+      remoteStore?.rouletteConfig ||
+      ownStore?.rouletteConfig,
+    [publicStoreRouletteConfig, remoteStore?.rouletteConfig, ownStore?.rouletteConfig]
+  );
+
+  const effectiveKitchenConfig = useMemo<KitchenPrintConfig>(
+    () =>
+      remoteStore?.kitchenPrintConfig ||
+      ownStore?.kitchenPrintConfig ||
+      createDefaultKitchenPrintConfig(),
+    [remoteStore?.kitchenPrintConfig, ownStore?.kitchenPrintConfig]
+  );
+
+  const mergedReviews = useMemo<StoreReview[]>(() => {
+    const byId = new Map<string, StoreReview>();
+    externalReviews
+      .filter((r) => r.storeId === user.uid)
+      .forEach((r) => byId.set(r.id, r));
+    remoteReviews.forEach((r) => byId.set(r.id, r));
+    return Array.from(byId.values()).sort(
+      (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
+    );
+  }, [externalReviews, remoteReviews, user.uid]);
+
+  const analytics = useStoreAnalytics({
+    orders: mergedOrders,
+    menu: menuItems,
+    storeId: user.uid,
+    storeName,
+    period: analyticsPeriod,
+  });
+
+  useKitchenOrderListener({
+    storeId: user.uid,
+    orders: mergedOrders,
+    config: effectiveKitchenConfig,
+    onTriggerPrint: (ord) => {
+      setPrintOrderTarget({ order: ord, autoPrinted: true });
+    },
+  });
 
   const ensureNotBlocked = () => {
     if (isBlocked) {
@@ -767,6 +901,107 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     }
   };
 
+  const handleConfirmOrderPrinted = async (
+    order: BranchOrder,
+    meta: { autoPrinted: boolean }
+  ) => {
+    const cleanId = order.id.replace(/^#/, '');
+    const key = cleanId.toLowerCase();
+    const nowIso = new Date().toISOString();
+    const nextCount = (Number(order.printCount) || 0) + 1;
+
+    setLocalPrintMetaMap((prev) => ({
+      ...prev,
+      [key]: {
+        printCount: Math.max((prev[key]?.printCount || 0) + 1, nextCount),
+        autoPrinted: meta.autoPrinted || prev[key]?.autoPrinted,
+        lastPrintedAt: nowIso,
+      },
+    }));
+
+    if (ownStore && onUpdateOwnStore) {
+      onUpdateOwnStore({
+        liveOrders: ownStore.liveOrders.map((ord) =>
+          ord.id === order.id || ord.id.replace(/^#/, '') === cleanId
+            ? {
+                ...ord,
+                printCount: (Number(ord.printCount) || 0) + 1,
+                lastPrintedAt: nowIso,
+                autoPrinted: meta.autoPrinted || ord.autoPrinted,
+              }
+            : ord
+        ),
+      });
+    }
+
+    if (remoteOrders.some((ro) => ro.id.replace(/^#/, '').toLowerCase() === key)) {
+      await incrementOrderPrintCountFirestore(cleanId, meta);
+    }
+  };
+
+  const handleSaveKitchenPrintConfig = async (nextConfig: KitchenPrintConfig) => {
+    if (!ensureNotBlocked()) return;
+    onUpdateOwnStore?.({ kitchenPrintConfig: nextConfig });
+    const ok = await saveKitchenPrintConfigFirestore(user.uid, nextConfig);
+    if (!ok && remoteStore) {
+      notify('Configuração salva localmente; verifique sua conexão com a nuvem.');
+    }
+  };
+
+  const handleSaveRouletteConfig = async (nextConfig: StoreRouletteConfig) => {
+    if (!ensureNotBlocked()) return;
+    setPublicStoreRouletteConfig(nextConfig);
+    onUpdateOwnStore?.({ rouletteConfig: nextConfig });
+    const ok = await saveStoreRouletteSettingsFirestore(
+      user.uid,
+      nextConfig.storeSettings,
+      nextConfig.adminAccess
+    );
+    if (!ok && remoteStore) {
+      notify('Roleta atualizada localmente; não foi possível sincronizar na nuvem.');
+    }
+  };
+
+  const handleApplyMenuOffer = (
+    itemId: string,
+    patch: { isOfferActive: boolean; offerPrice?: number; offerLabel?: string }
+  ) => {
+    handleUpdateMenuItem(itemId, patch);
+  };
+
+  const handleSaveQuickPromotionCoupon = async (coupon: Coupon) => {
+    if (!ensureNotBlocked()) return;
+    try {
+      await saveOwnStoreCouponFirestore(user.uid, coupon);
+    } catch {
+      // fallback local
+    }
+    setLocalCoupons([coupon]);
+    if (onSaveOwnCoupon) {
+      onSaveOwnCoupon(currentRestaurantObj, {
+        percent: coupon.type === 'percent' ? coupon.value : 10,
+        code: coupon.code,
+        active: coupon.active !== false,
+      });
+      return;
+    }
+    if (onAddOwnCoupon) {
+      onAddOwnCoupon(
+        currentRestaurantObj,
+        coupon.code,
+        `${coupon.discountLabel} ${coupon.discountSuffix}`,
+        {
+          type: coupon.type,
+          value: coupon.value,
+          minOrder: coupon.minOrder,
+          conditionLabel: coupon.conditionLabel,
+          description: coupon.description,
+          active: coupon.active !== false,
+        }
+      );
+    }
+  };
+
   return (
     <div className="h-dvh w-full bg-[#FDF6EC] text-[#1F1A17] font-['Inter',sans-serif] flex flex-col overflow-hidden">
       {localNotice && (
@@ -836,8 +1071,8 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           </div>
         )}
 
-        {/* Card de Cadastro Inicial */}
-        {!loadingStore && !remoteStore && !ownStore && (
+        {/* Card de Cadastro Inicial (exibe sempre que stores/{uid} não existe no Firestore) */}
+        {!loadingStore && !remoteStore && (
           <form
             onSubmit={handleCreateQuickStore}
             className="bg-white rounded-[24px] p-4 sm:p-5 border border-[#E9DCC8] shadow-xs space-y-3.5"
@@ -1000,88 +1235,63 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         {/* Abas Exclusivas do Dono da Loja */}
         <nav
           aria-label="Navegação do Painel do Lojista"
-          className="grid grid-cols-4 gap-1.5"
+          className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
         >
-          <button
-            type="button"
-            onClick={() => setStoreSubTab('orders')}
-            className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap transition ${
-              storeSubTab === 'orders'
-                ? 'bg-[#C62F2B] text-white shadow-xs'
-                : 'bg-white border border-[#E9DCC8] text-[#5A5048] hover:text-[#1F1A17]'
-            }`}
-          >
-            <span>Pedidos</span>
-            {mergedOrders.length > 0 && (
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
-                  storeSubTab === 'orders'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[#FDF6EC] text-[#C62F2B]'
+          {(
+            [
+              {
+                id: 'orders' as const,
+                label: 'Pedidos',
+                badge: mergedOrders.length > 0 ? String(mergedOrders.length) : undefined,
+              },
+              {
+                id: 'menu' as const,
+                label: 'Cardápio',
+                badge: menuItems.length > 0 ? String(menuItems.length) : undefined,
+              },
+              { id: 'champions' as const, label: 'Campeões' },
+              { id: 'report' as const, label: 'Relatório' },
+              {
+                id: 'reputation' as const,
+                label: 'Avaliações',
+                badge: mergedReviews.length > 0 ? String(mergedReviews.length) : undefined,
+              },
+              {
+                id: 'coupons' as const,
+                label: 'Cupons & Roleta',
+                badge: storeCoupons.length > 0 ? `${storeCoupons.length}/1` : undefined,
+              },
+              { id: 'kitchen' as const, label: 'Cozinha' },
+              { id: 'turbinar' as const, label: 'Turbinar' },
+            ] as Array<{ id: StoreSubTab; label: string; badge?: string }>
+          ).map((tab) => {
+            const active = storeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStoreSubTab(tab.id)}
+                className={`min-h-[44px] px-3.5 py-2 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  active
+                    ? 'bg-[#C62F2B] text-white shadow-xs'
+                    : 'bg-white border border-[#E9DCC8] text-[#5A5048] hover:text-[#1F1A17]'
                 }`}
               >
-                {mergedOrders.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStoreSubTab('menu')}
-            className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap transition ${
-              storeSubTab === 'menu'
-                ? 'bg-[#C62F2B] text-white shadow-xs'
-                : 'bg-white border border-[#E9DCC8] text-[#5A5048] hover:text-[#1F1A17]'
-            }`}
-          >
-            <span>Cardápio</span>
-            {menuItems.length > 0 && (
-              <span
-                className={`hidden sm:inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
-                  storeSubTab === 'menu'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[#FDF6EC] text-[#C62F2B]'
-                }`}
-              >
-                {menuItems.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStoreSubTab('coupons')}
-            className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap transition ${
-              storeSubTab === 'coupons'
-                ? 'bg-[#C62F2B] text-white shadow-xs'
-                : 'bg-white border border-[#E9DCC8] text-[#5A5048] hover:text-[#1F1A17]'
-            }`}
-          >
-            <span>Cupons</span>
-            {storeCoupons.length > 0 && (
-              <span
-                className={`hidden sm:inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
-                  storeSubTab === 'coupons'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[#FDF6EC] text-[#C62F2B]'
-                }`}
-              >
-                {storeCoupons.length}/1
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStoreSubTab('turbinar')}
-            className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-full text-[11px] sm:text-xs font-bold flex items-center justify-center whitespace-nowrap transition ${
-              storeSubTab === 'turbinar'
-                ? 'bg-[#C62F2B] text-white shadow-xs'
-                : 'bg-white border border-[#E9DCC8] text-[#5A5048] hover:text-[#1F1A17]'
-            }`}
-          >
-            <span>Turbinar</span>
-          </button>
+                <span>{tab.label}</span>
+                {tab.badge && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#FDF6EC] text-[#C62F2B]'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
         {/* ABA 1: PEDIDOS DA LOJA */}
@@ -1125,9 +1335,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                         horario: o.horario || 'Agora mesmo',
                         total: o.total,
                         status: o.status,
+                        printCount: o.printCount || 0,
                       }}
                       lojaNome={storeName}
                       onStatusChange={handleOrderStatusChange}
+                      onPrintOrder={() => setPrintOrderTarget({ order: o, autoPrinted: false })}
                       onToast={notify}
                     />
                   );
@@ -1152,20 +1364,104 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           />
         )}
 
-        {/* ABA 3: CUPOM DA LOJA (SOMENTE PRÓPRIA LOJA · LIMITE 1) */}
-        {storeSubTab === 'coupons' && (
-          <OwnerCouponsSection
-            storeName={storeName}
+        {/* ABA 3: PRODUTOS CAMPEÕES */}
+        {storeSubTab === 'champions' && (
+          <ChampionProductsTab
             storeId={user.uid}
-            coupons={storeCoupons}
-            maxCoupons={MAX_STORE_COUPONS}
-            onSaveStoreCoupon={(input) => void handleSaveStoreCoupon(input)}
+            storeName={storeName}
+            analytics={analytics}
+            period={analyticsPeriod}
+            onChangePeriod={setAnalyticsPeriod}
+            onApplyMenuOffer={handleApplyMenuOffer}
+            onSaveStoreCoupon={handleSaveQuickPromotionCoupon}
+            onOpenTurbinar={() => setStoreSubTab('turbinar')}
             onToast={notify}
-            mode="full"
           />
         )}
 
-        {/* ABA 4: TURBINAR */}
+        {/* ABA 4: RELATÓRIO DA MINHA LOJA */}
+        {storeSubTab === 'report' && (
+          <StoreSmartReportTab
+            storeName={storeName}
+            analytics={analytics}
+            period={analyticsPeriod}
+            onChangePeriod={setAnalyticsPeriod}
+            onOpenChampions={() => setStoreSubTab('champions')}
+          />
+        )}
+
+        {/* ABA 5: AVALIAÇÕES DA MINHA LOJA */}
+        {storeSubTab === 'reputation' && (
+          <StoreReputationTab
+            storeId={user.uid}
+            storeName={storeName}
+            reviews={mergedReviews}
+            orders={mergedOrders}
+            onLocalReviewUpdated={(updatedReview) => {
+              setRemoteReviews((prev) =>
+                prev.map((r) => (r.id === updatedReview.id ? updatedReview : r))
+              );
+              onLocalReviewUpdated?.(updatedReview);
+            }}
+            onToast={notify}
+          />
+        )}
+
+        {/* ABA 6: CUPOM & ROLETA DE CUPONS */}
+        {storeSubTab === 'coupons' && (
+          <div className="space-y-4">
+            <OwnerCouponsSection
+              storeName={storeName}
+              storeId={user.uid}
+              coupons={storeCoupons}
+              maxCoupons={MAX_STORE_COUPONS}
+              onSaveStoreCoupon={(input) => void handleSaveStoreCoupon(input)}
+              onToast={notify}
+              mode="full"
+            />
+            <StoreRouletteSettings
+              storeId={user.uid}
+              storeName={storeName}
+              config={effectiveRouletteConfig}
+              onSaveConfig={handleSaveRouletteConfig}
+              onToast={notify}
+              masterWhatsApp={masterWhatsapp}
+            />
+          </div>
+        )}
+
+        {/* ABA 7: IMPRESSÃO AUTOMÁTICA NA COZINHA */}
+        {storeSubTab === 'kitchen' && (
+          <KitchenPrintSettings
+            config={effectiveKitchenConfig}
+            onSaveConfig={handleSaveKitchenPrintConfig}
+            onTestPrint={(draftConfig) => {
+              const sampleOrder: BranchOrder = mergedOrders[0] || {
+                id: '#TESTE-01',
+                customer: 'Cliente Teste Balcão',
+                phone: '(94) 99999-0000',
+                address: 'Rua Brasil, 120 · Centro',
+                items: '1x X-Burger Artesanal, 1x Refrigerante Lata 350ml',
+                total: 39.8,
+                payment: 'PIX Pago',
+                status: 'pix_recebido',
+                horario: new Date().toLocaleTimeString('pt-BR', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+                printCount: 0,
+              };
+              setPrintOrderTarget({
+                order: sampleOrder,
+                autoPrinted: false,
+              });
+              void draftConfig;
+            }}
+            onToast={notify}
+          />
+        )}
+
+        {/* ABA 8: TURBINAR */}
         {storeSubTab === 'turbinar' && (
           <OwnerTurbinarSection
             user={user}
@@ -1185,6 +1481,15 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         )}
         </div>
       </main>
+
+      <KitchenReceiptPrint
+        order={printOrderTarget?.order || null}
+        storeName={storeName}
+        config={effectiveKitchenConfig}
+        autoPrinted={Boolean(printOrderTarget?.autoPrinted)}
+        onClose={() => setPrintOrderTarget(null)}
+        onConfirmPrinted={handleConfirmOrderPrinted}
+      />
     </div>
   );
 };

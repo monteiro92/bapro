@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Camera, LogIn, LogOut, Trash2, X } from 'lucide-react';
+import { Bell, Camera, LogIn, LogOut, Sparkles, Trash2, X } from 'lucide-react';
 import { useCidadesAtendidas } from './hooks/useCidadesAtendidas';
 import type { User } from 'firebase/auth';
 import { AccountPhotoModal } from './components/AccountPhotoModal';
@@ -32,6 +32,7 @@ import { EntregaTurboModal } from './components/EntregaTurboModal';
 import { HeaderSaboro } from './components/HeaderSaboro';
 import { AvatarBadge } from './components/SeletorAvatarPerfil';
 import { SplashScreen } from './components/SplashScreen';
+import { SaboroIaModal } from './components/SaboroIaModal';
 import { StoriesBar } from './components/StoriesBar';
 import { StoryViewerModal } from './components/StoryViewerModal';
 import { TrackOrderPage, TrackOrderViewData } from './components/TrackOrderPage';
@@ -91,6 +92,8 @@ import {
   subscribePublicPromoCards,
   subscribePublicStories,
   subscribePublicStoreBoosts,
+  subscribePublicStoreFeatures,
+  subscribeAllPublicReviews,
   subscribeStoreStatus,
   subscribeTurbinarPricing,
   syncStoreTurboDelivery,
@@ -122,6 +125,10 @@ import {
   TurbinarAdDoc,
   TurbinarMasterPricing,
 } from './types/saboro';
+import type { OrderItem, PublicStoreFeaturesDoc } from './types/saboro-modules';
+import { computeStoreReputationSummary, type StoreReview } from './types/reputation';
+import { isDeliveredOrderStatus } from './utils/orderIntegrity';
+import { CustomerReviewModal } from './components/reputation/CustomerReviewModal';
 
 const STORAGE_KEYS = {
   CART: 'saboro_cart_v1',
@@ -312,6 +319,7 @@ export default function App() {
   const [homeSearch, setHomeSearch] = useState('');
   const [tabSearch, setTabSearch] = useState('');
   const [isTurboModalOpen, setIsTurboModalOpen] = useState(false);
+  const [isSaboroIaOpen, setIsSaboroIaOpen] = useState(false);
   const lojasSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -623,6 +631,11 @@ export default function App() {
   const [publicStoreBoosts, setPublicStoreBoosts] = useState<Record<string, PublicStoreBoostDoc>>(
     {}
   );
+  const [publicStoreFeatures, setPublicStoreFeatures] = useState<
+    Record<string, PublicStoreFeaturesDoc>
+  >({});
+  const [storeReviews, setStoreReviews] = useState<StoreReview[]>([]);
+  const [reviewOrderTarget, setReviewOrderTarget] = useState<OrderRecord | null>(null);
 
   const [masterPixKey, setMasterPixKey] = useState<string>(() => {
     try {
@@ -1097,10 +1110,20 @@ export default function App() {
       setPublicStoreBoosts(boostMap);
     });
 
+    const unsubPublicFeatures = subscribePublicStoreFeatures((featuresMap) => {
+      setPublicStoreFeatures(featuresMap);
+    });
+
+    const unsubAllReviews = subscribeAllPublicReviews((reviewsList) => {
+      setStoreReviews(reviewsList);
+    });
+
     return () => {
       unsubPricing();
       unsubStories();
       unsubPublicBoosts();
+      unsubPublicFeatures();
+      unsubAllReviews();
     };
   }, []);
 
@@ -1897,9 +1920,32 @@ export default function App() {
     }
   }, [isNeighborhoodModalOpen]);
 
+  const enrichedStores = useMemo(
+    () =>
+      stores.map((store) => {
+        const storeSpecificReviews = storeReviews.filter((r) => r.storeId === store.id);
+        const reputationSummary = computeStoreReputationSummary({
+          storeId: store.id,
+          reviews: storeSpecificReviews,
+          orders: store.liveOrders,
+        });
+        const publicRoulette = publicStoreFeatures[store.id]?.rouletteConfig;
+        return {
+          ...store,
+          rating: reputationSummary.totalReviews > 0 ? reputationSummary.averageRating : store.rating,
+          seloQualidade: reputationSummary.qualitySeal
+            ? 'Selo Qualidade Saborô'
+            : store.seloQualidade,
+          reputationSummary,
+          ...(publicRoulette ? { rouletteConfig: publicRoulette } : {}),
+        };
+      }),
+    [stores, storeReviews, publicStoreFeatures]
+  );
+
   const visibleStores = useMemo(
-    () => stores.filter((s) => !s.bloqueada),
-    [stores]
+    () => enrichedStores.filter((s) => !s.bloqueada),
+    [enrichedStores]
   );
 
   const activeCoupon = useMemo(
@@ -3364,6 +3410,16 @@ export default function App() {
       .map((it) => (it.notes ? `${it.qty}x ${it.name} (${it.notes})` : `${it.qty}x ${it.name}`))
       .join(', ');
     const fullAddress = `${newOrder.address} (${newOrder.neighborhood})`;
+    const checkoutSessionId = newOrder.checkoutSessionId || `sess-${newOrder.id}`;
+    const itemsDetail: OrderItem[] = newOrder.items.map((it) => ({
+      id: it.id,
+      productId: it.id,
+      name: it.name,
+      quantity: it.qty,
+      unitPrice: it.price,
+      totalPrice: Math.round(it.price * it.qty * 100) / 100,
+      ...(it.notes ? { notes: it.notes } : {}),
+    }));
 
     setOrders((prev) => [newOrder, ...prev]);
     setStores((prev) =>
@@ -3379,12 +3435,26 @@ export default function App() {
                   phone: `55${newOrder.customerPhone.replace(/\D/g, '')}`,
                   address: fullAddress,
                   items: resumoItens,
+                  itemsDetail,
                   total: newOrder.total,
                   payment: newOrder.paymentLabel,
                   status: 'aguardando_pix',
                   horario: horarioAtual,
                   restaurantId: newOrder.restaurantId,
                   lojaNome: newOrder.restaurantName,
+                  checkoutSessionId,
+                  createdAt: new Date().toISOString(),
+                  printCount: 0,
+                  autoPrinted: false,
+                  ...(newOrder.rouletteCouponCode
+                    ? { rouletteCouponCode: newOrder.rouletteCouponCode }
+                    : {}),
+                  ...(typeof newOrder.rouletteDiscount === 'number'
+                    ? { rouletteDiscount: newOrder.rouletteDiscount }
+                    : {}),
+                  ...(typeof newOrder.freeShippingApplied === 'boolean'
+                    ? { freeShippingApplied: newOrder.freeShippingApplied }
+                    : {}),
                 },
                 ...s.liveOrders,
               ],
@@ -3409,6 +3479,11 @@ export default function App() {
       formaPagamento: newOrder.paymentLabel,
       total: newOrder.total,
       horario: horarioAtual,
+      items: itemsDetail,
+      checkoutSessionId,
+      rouletteCouponCode: newOrder.rouletteCouponCode,
+      rouletteDiscount: newOrder.rouletteDiscount,
+      freeShippingApplied: newOrder.freeShippingApplied,
     }).catch((err) => {
       console.error('Erro ao gravar pedido no Firestore:', err);
     });
@@ -3528,7 +3603,7 @@ export default function App() {
             <PainelRestaurante
               user={usuario}
               onLogout={sair}
-              ownStore={stores.find((s) => s.id === usuario.uid) || null}
+              ownStore={enrichedStores.find((s) => s.id === usuario.uid) || null}
               onUpdateOwnStore={(patch) =>
                 setStores((prev) =>
                   prev.map((s) => (s.id === usuario.uid ? { ...s, ...patch } : s))
@@ -3574,6 +3649,10 @@ export default function App() {
               stories={stories.filter((st) => st.storeId === usuario.uid)}
               onPublishStoreStory={handlePublishStoreStory}
               onDeleteStory={(storyId) => handleDeleteStory(storyId, usuario.uid)}
+              reviews={storeReviews.filter((r) => r.storeId === usuario.uid)}
+              onLocalReviewUpdated={(rev) =>
+                setStoreReviews((prev) => prev.map((r) => (r.id === rev.id ? rev : r)))
+              }
               onSyncCustomerOrderStatus={handleSyncCustomerOrderStatus}
               onExitToClient={() => {
                 setIsPartnerAuthOpen(false);
@@ -3585,8 +3664,12 @@ export default function App() {
         </PainelRestauranteProtegido>
       ) : isAdminSessionActive ? (
         <AdminMasterPanel
-          stores={stores}
+          stores={enrichedStores}
           setStores={setStores}
+          reviews={storeReviews}
+          onLocalReviewUpdated={(rev) =>
+            setStoreReviews((prev) => prev.map((r) => (r.id === rev.id ? rev : r)))
+          }
           coupons={coupons}
           onAddPopupCoupon={handleAddMasterPopupCoupon}
           onCreateMasterCoupon={handleCreateMasterCoupon}
@@ -3701,13 +3784,33 @@ export default function App() {
             clearPanelRouteFromUrl();
           }}
         />
-      ) : trackedOrderId ? (
-        <TrackOrderPage
-          orderId={trackedOrderId}
-          localFallback={trackedLocalFallback}
-          onBackToApp={() => handleClearTracking(true)}
-        />
-      ) : activeMenuRestaurant ? (
+      ) : trackedOrderId ? (() => {
+        const cleanTrackedId = trackedOrderId.replace(/^#/, '');
+        const matchedLocalOrder = orders.find(
+          (o) => o.id.replace(/^#/, '').toLowerCase() === cleanTrackedId.toLowerCase()
+        );
+        const matchedStoreFromLive = enrichedStores.find((s) =>
+          s.liveOrders.some((lo) => lo.id.replace(/^#/, '').toLowerCase() === cleanTrackedId.toLowerCase())
+        );
+        const trackedStoreId = matchedLocalOrder?.restaurantId || matchedStoreFromLive?.id;
+        const existingTrackedReview = storeReviews.find(
+          (r) => r.id === `order-${cleanTrackedId}` || r.orderId === cleanTrackedId
+        );
+        return (
+          <TrackOrderPage
+            orderId={trackedOrderId}
+            storeId={trackedStoreId}
+            customerName={trackedLocalFallback?.clienteNome || authUser?.displayName || undefined}
+            existingReview={existingTrackedReview}
+            localFallback={trackedLocalFallback}
+            onReviewSubmitted={(rev) =>
+              setStoreReviews((prev) => [rev, ...prev.filter((r) => r.id !== rev.id)])
+            }
+            onToast={showToast}
+            onBackToApp={() => handleClearTracking(true)}
+          />
+        );
+      })() : activeMenuRestaurant ? (
         <StorePage
           restaurant={activeMenuRestaurant}
           cart={cart}
@@ -3883,6 +3986,32 @@ export default function App() {
                 )}
               </div>
             </div>
+            {/* Entrada rápida Saborô IA */}
+            <div className="px-4 pt-3">
+              <button
+                type="button"
+                onClick={() => setIsSaboroIaOpen(true)}
+                className="w-full min-h-[56px] rounded-2xl bg-white dark:bg-[var(--saboro-surface)] border border-[#E9E1DC] dark:border-[var(--saboro-border)] hover:border-[#D92027]/45 px-3.5 py-2.5 shadow-xs flex items-center justify-between gap-3 text-left transition active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#D92027] text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Sparkles className="w-[18px] h-[18px]" strokeWidth={2.2} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-black text-[#241B19] dark:text-[var(--saboro-text)] leading-tight truncate">
+                      Saborô IA · O que pedir hoje?
+                    </p>
+                    <p className="text-xs font-medium text-[#5C534F] dark:text-[var(--saboro-muted)] truncate mt-0.5">
+                      Diga seu desejo ou orçamento e compare cardápios abertos
+                    </p>
+                  </div>
+                </div>
+                <span className="shrink-0 px-3 py-1.5 rounded-full bg-[#FFF3E0] dark:bg-[#3A2924] text-[#B45309] dark:text-[#FBBF24] text-xs font-extrabold">
+                  Perguntar
+                </span>
+              </button>
+            </div>
+
             {/* Barra de Stories Promocionais */}
             <StoriesBar
               stories={stories}
@@ -4042,6 +4171,8 @@ export default function App() {
                     seloVerificado: rest.seloVerificado,
                     seloAte: rest.seloAte,
                     seloQualidade: rest.seloQualidade,
+                    seloQualidadeSaboro: rest.reputationSummary?.qualitySeal,
+                    totalAvaliacoes: rest.reputationSummary?.totalReviews,
                     emDestaque: rest.emDestaque,
                     tempo: isStoreTurboDelivery(rest) ? '15-20 min' : rest.eta,
                     aberta: rest.isOpen,
@@ -4090,7 +4221,7 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex flex-wrap gap-2 mb-5">
+            <div className="flex flex-wrap gap-2 mb-4">
               {[
                 { label: '🍔 Hambúrguer', query: 'Burger' },
                 { label: '🍕 Pizza', query: 'Pizza' },
@@ -4107,6 +4238,14 @@ export default function App() {
                   {tag.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setIsSaboroIaOpen(true)}
+                className="min-h-[36px] px-3.5 py-2 rounded-full bg-[#D92027] text-white text-xs font-extrabold inline-flex items-center gap-1.5 hover:bg-[#B8141A] transition active:scale-95"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Pedir dica da Saborô IA</span>
+              </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -4332,6 +4471,28 @@ export default function App() {
                           </span>
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
+                          {isDeliveredOrderStatus(order.status) && (() => {
+                            const cleanOrdId = order.id.replace(/^#/, '');
+                            const existingRev = storeReviews.find(
+                              (r) => r.id === `order-${cleanOrdId}` || r.orderId === cleanOrdId
+                            );
+                            if (existingRev) {
+                              return (
+                                <span className="px-2.5 py-1 rounded-xl bg-amber-50 text-amber-700 text-[11px] font-extrabold">
+                                  ★ Avaliado ({existingRev.rating.toFixed(1)})
+                                </span>
+                              );
+                            }
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setReviewOrderTarget(order)}
+                                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-extrabold transition"
+                              >
+                                ★ Avaliar pedido
+                              </button>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() => handleOpenTrackOrder(order.id)}
@@ -4833,6 +4994,22 @@ export default function App() {
         onClose={() => setIsTurboModalOpen(false)}
       />
 
+      {/* Assistente Gastronômico Saborô IA */}
+      <SaboroIaModal
+        isOpen={isSaboroIaOpen}
+        stores={visibleStores}
+        stories={stories}
+        promoCards={promoCards}
+        boostRequests={boostRequests}
+        currentNeighborhood={currentNeighborhood}
+        hasChosenNeighborhood={hasChosenNeighborhood}
+        onClose={() => setIsSaboroIaOpen(false)}
+        onOpenStore={(storeId) => {
+          setIsSaboroIaOpen(false);
+          openStorePage(storeId);
+        }}
+      />
+
       {/* Visualizador em Tela Cheia 9:16 de Stories Promocionais */}
       {activeStoryId && (
         <StoryViewerModal
@@ -4955,6 +5132,23 @@ export default function App() {
             />
           </div>
         </div>
+      )}
+
+      {reviewOrderTarget && (
+        <CustomerReviewModal
+          open={Boolean(reviewOrderTarget)}
+          storeId={reviewOrderTarget.restaurantId}
+          storeName={reviewOrderTarget.restaurantName}
+          orderId={reviewOrderTarget.id.replace(/^#/, '')}
+          orderCode={reviewOrderTarget.id.replace(/^#/, '')}
+          customerName={reviewOrderTarget.customerName || authUser?.displayName || 'Cliente Saborô'}
+          onClose={() => setReviewOrderTarget(null)}
+          onSubmitted={(rev) => {
+            setStoreReviews((prev) => [rev, ...prev.filter((r) => r.id !== rev.id)]);
+            setReviewOrderTarget(null);
+          }}
+          onToast={showToast}
+        />
       )}
     </>
   );

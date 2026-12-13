@@ -48,6 +48,8 @@ import { OwnerCouponInput } from './OwnerMenuAndCoupons';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
+import { MasterAdminRouletteControl } from './roulette/MasterAdminRouletteControl';
+import type { StoreReview } from '../types/reputation';
 
 interface AdminMasterPanelProps {
   stores: Restaurant[];
@@ -118,6 +120,8 @@ interface AdminMasterPanelProps {
     isPopup: boolean;
   }) => void;
   authUser: User | null;
+  reviews?: StoreReview[];
+  onLocalReviewUpdated?: (review: StoreReview) => void;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
   onExitAdmin: () => void;
@@ -190,6 +194,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onToggleStoreBlocked,
   onCreateMasterCoupon,
   authUser,
+  reviews = [],
+  onLocalReviewUpdated,
   onSignInGoogle,
   onSignOutGoogle,
   onExitAdmin,
@@ -565,6 +571,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         boostPackages={boostPackages}
         masterPixKey={masterPixKey}
         masterWhatsapp={masterWhatsapp}
+        reviews={reviews?.filter((r) => r.storeId === inspectedStore.id)}
+        onLocalReviewUpdated={onLocalReviewUpdated}
         masterBanner={{
           onBackToMaster: () => setInspectedStoreId(null),
         }}
@@ -698,6 +706,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             )
           );
           onToast(`Aparência de ${inspectedStore.name} atualizada no App Cliente!`);
+        }}
+        onUpdateStore={(patch) => {
+          setStores((prev) =>
+            prev.map((s) => (s.id === inspectedStore.id ? { ...s, ...patch } : s))
+          );
         }}
         onExitToClient={() => {
           setInspectedStoreId(null);
@@ -1087,6 +1100,20 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                           />
                         </button>
                       </div>
+
+                      <MasterAdminRouletteControl
+                        storeId={store.id}
+                        storeName={store.name}
+                        config={store.rouletteConfig}
+                        onChange={(nextConfig) =>
+                          setStores((prev) =>
+                            prev.map((s) =>
+                              s.id === store.id ? { ...s, rouletteConfig: nextConfig } : s
+                            )
+                          )
+                        }
+                        onToast={onToast}
+                      />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

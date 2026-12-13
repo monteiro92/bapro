@@ -19,6 +19,8 @@ export type LojaListaItem = {
   seloVerificado?: boolean;
   seloAte?: string;
   seloQualidade?: string;
+  seloQualidadeSaboro?: boolean;
+  totalAvaliacoes?: number;
   emDestaque?: boolean;
 };
 
@@ -118,10 +120,17 @@ export function ListaLojasSaboro({ lojas, onAbrirLoja }: ListaLojasSaboroProps) 
                       <span className="inline-flex items-center gap-0.5 font-extrabold text-[var(--saboro-text)] tabular-nums">
                         <Star className="w-3.5 h-3.5 fill-[var(--saboro-text)] text-[var(--saboro-text)]" />
                         {loja.nota.toFixed(1)}
+                        {(loja.totalAvaliacoes || 0) > 0 && (
+                          <span className="font-semibold text-[var(--saboro-muted)]">
+                            ({loja.totalAvaliacoes})
+                          </span>
+                        )}
                       </span>
-                      {(verificado || loja.seloQualidade) && (
+                      {(verificado || loja.seloQualidade || loja.seloQualidadeSaboro) && (
                         <span className="text-[#D97706] dark:text-[#FBBF24] font-bold truncate">
-                          {loja.seloQualidade || 'Super Experiência'}
+                          {loja.seloQualidadeSaboro
+                            ? 'Selo Qualidade Saborô'
+                            : loja.seloQualidade || 'Super Experiência'}
                         </span>
                       )}
                     </div>

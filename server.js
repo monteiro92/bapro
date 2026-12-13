@@ -14,6 +14,11 @@ import {
   validateIncomingScanImages,
 } from './server/menuScanAi.js';
 import {
+  callSaboroIaRecommendation,
+  createIpRateLimiter,
+  validateSaboroIaRequest,
+} from './server/saboroIa.js';
+import {
   AsaasServiceError,
   assertAsaasApiKey,
   createAsaasPixCharge,
@@ -25,6 +30,11 @@ import {
   todayBrazilDateStr,
   verifyAsaasWebhookToken,
 } from './server/asaasService.js';
+import {
+  generateBillingRequestId,
+  mapTurbinarErrorResponse,
+  resolveOwnerStoreForBilling,
+} from './server/turbinarBilling.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -213,34 +223,51 @@ async function requireAdmin(req, res, next) {
 }
 
 async function requireStoreOwner(req, res, next) {
+  const requestId = generateBillingRequestId();
+  req.billingRequestId = requestId;
   try {
     if (!req.user) {
-      return res.status(401).json({ error: 'Sessão não autenticada.' });
-    }
-    if (await isAdminUser(req.user)) {
-      return res.status(401).json({ error: 'Conta Admin Master não pode operar como Dono da Loja.' });
-    }
-    const storeSnap = await adminDb.collection('stores').doc(req.user.uid).get();
-    if (!storeSnap.exists || storeSnap.data().ownerId !== req.user.uid) {
-      return res.status(401).json({ error: 'Loja não encontrada para esta conta.' });
-    }
-    const storeData = storeSnap.data();
-    if (storeData.bloqueada === true) {
-      return res.status(422).json({ error: 'Loja bloqueada pelo Admin Master.' });
-    }
-    req.ownerStore = storeData;
-    return next();
-  } catch (err) {
-    if (isPermissionDeniedError(err)) {
-      console.warn('Firestore PERMISSION_DENIED em requireStoreOwner:', err?.message || 'permission-denied');
-      return res.status(500).json({
-        error: 'O servidor está sem permissão de acesso ao Firestore (PERMISSION_DENIED).',
+      return res.status(401).json({
+        errorCode: 'forbidden',
+        error: 'Sessão não autenticada.',
       });
     }
-    console.error('Erro em requireStoreOwner:', err?.code || err?.name || 'erro', err?.message || err);
-    const detail = err?.message ? ` (${err.code || err.name || 'erro'}: ${err.message})` : '';
-    return res.status(500).json({
-      error: `Falha ao validar permissão do Dono da Loja${detail}`,
+    if (await isAdminUser(req.user)) {
+      return res.status(401).json({
+        errorCode: 'forbidden',
+        error: 'Conta Admin Master não pode operar como Dono da Loja.',
+      });
+    }
+
+    const idToken = extractFirebaseIdToken(req);
+    const requestedStoreId = req.body?.storeId ?? req.query?.storeId;
+    const resolution = await resolveOwnerStoreForBilling({
+      adminDb,
+      uid: req.user.uid,
+      requestedStoreId,
+      projectId: firebaseProjectId,
+      databaseId: firestoreDatabaseId,
+      idToken,
+      restBaseUrl: firebaseProjectId ? getFirestoreRestBaseUrl() : '',
+      requestId,
+    });
+
+    if (!resolution.ok) {
+      return res.status(resolution.status).json({
+        errorCode: resolution.errorCode,
+        error: resolution.error,
+      });
+    }
+
+    req.ownerStore = resolution.store;
+    req.ownerStoreId = resolution.storeId;
+    req.ownerStoreRef = resolution.storeRef;
+    return next();
+  } catch (err) {
+    const mapped = mapTurbinarErrorResponse(err);
+    return res.status(mapped.status).json({
+      errorCode: mapped.errorCode,
+      error: mapped.error,
     });
   }
 }
@@ -1000,6 +1027,7 @@ async function cancelOrRefundTurbinarPaymentTransaction({ paymentId, verifiedPay
 
 
 const menuScanLimiter = createStoreHourlyRateLimiter();
+const saboroIaLimiter = createIpRateLimiter();
 
 function isPermissionDeniedError(err) {
   const code = err?.code;
@@ -1199,6 +1227,60 @@ app.post('/api/menu-scan-ai', async (req, res) => {
   }
 });
 
+app.post('/api/saboro-ia', async (req, res) => {
+  const startedAt = Date.now();
+  try {
+    const clientIp =
+      String(req.headers['x-forwarded-for'] || req.ip || 'anonymous')
+        .split(',')[0]
+        .trim() || 'anonymous';
+    const rateCheck = saboroIaLimiter.checkAndRecord(clientIp);
+    if (!rateCheck.allowed) {
+      return res.status(429).json({
+        errorCode: 'rate_limit',
+        error: 'Muitas consultas seguidas na Saborô IA. Aguarde alguns minutos e tente novamente.',
+      });
+    }
+
+    const validated = validateSaboroIaRequest(req.body);
+    if (!validated.ok) {
+      return res.status(validated.status).json({
+        errorCode: 'invalid_request',
+        error: validated.error,
+      });
+    }
+
+    const result = await callSaboroIaRecommendation(validated.data);
+    console.info(
+      '[saboro-ia]',
+      JSON.stringify({
+        cityName: validated.data.cityName,
+        sponsoredCount: validated.data.sponsoredStores.length,
+        organicCount: validated.data.organicStores.length,
+        recommendations: result.recommendations.length,
+        durationMs: Date.now() - startedAt,
+        errorCode: null,
+      })
+    );
+
+    return res.json(result);
+  } catch (err) {
+    const errorCode = err?.errorCode || 'provider_error';
+    const httpStatus = err?.httpStatus || 502;
+    console.info(
+      '[saboro-ia]',
+      JSON.stringify({
+        durationMs: Date.now() - startedAt,
+        errorCode,
+      })
+    );
+    return res.status(httpStatus).json({
+      errorCode,
+      error: err?.message || 'Não foi possível consultar a Saborô IA agora.',
+    });
+  }
+});
+
 app.get('/api/promo-boost-config', async (_req, res) => {
   const config = await getPromoBoostConfig();
   return res.json(config);
@@ -1329,10 +1411,11 @@ app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, re
       return res.status(400).json({ error: 'Este espaço ainda não possui preço configurado pelo Master.' });
     }
 
-    const storeRef = adminDb.collection('stores').doc(req.user.uid);
+    const storeId = req.ownerStoreId || req.user.uid;
+    const storeRef = req.ownerStoreRef || adminDb.collection('stores').doc(storeId);
     const store = req.ownerStore;
     const storeName = String(store.nome || 'Parceiro Saborô').trim().slice(0, 120) || 'Parceiro Saborô';
-    const adId = `tad-${req.user.uid.slice(0, 8)}-${Date.now()}`;
+    const adId = `tad-${storeId.slice(0, 8)}-${Date.now()}`;
     const nowIso = new Date().toISOString();
 
     let cleanStoryDraft = null;
@@ -1341,15 +1424,16 @@ app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, re
       const rawImageUrl = String(storyDraft?.imageUrl || '').trim();
       const imageUrl = sanitizeAdImageUrl(rawImageUrl);
       if (!title) {
-        return res.status(400).json({ error: 'Informe o título da oferta para o Story.' });
+        return res.status(400).json({ errorCode: 'invalid_payload', error: 'Informe o título da oferta para o Story.' });
       }
       if (!imageUrl) {
         if (rawImageUrl.startsWith('data:image/') && rawImageUrl.length > 850000) {
           return res.status(413).json({
+            errorCode: 'payload_too_large',
             error: 'A imagem do Story ultrapassa o tamanho máximo permitido para envio direto. Reduza a foto ou tente novamente.',
           });
         }
-        return res.status(400).json({ error: 'Informe uma imagem válida (URL HTTPS ou PNG/JPG/WebP) para o Story.' });
+        return res.status(400).json({ errorCode: 'invalid_payload', error: 'Informe uma imagem válida (URL HTTPS ou PNG/JPG/WebP) para o Story.' });
       }
       cleanStoryDraft = {
         title,
@@ -1365,7 +1449,7 @@ app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, re
     if (spaceId === 'card_142x188' || spaceId === 'pacote_completo') {
       preparedPromoCard = validatePromoCardInput(
         promoCard,
-        req.user.uid,
+        storeId,
         storeName,
         { durationDays: spaceId === 'pacote_completo' ? 7 : pricing.cardDurationDays }
       );
@@ -1387,7 +1471,7 @@ app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, re
         : undefined;
 
     if (spaceId === 'pacote_completo' && (!cleanBannerHeadline || !cleanVitrineText)) {
-      return res.status(400).json({ error: 'Preencha a chamada do Banner e a oferta da Vitrine.' });
+      return res.status(400).json({ errorCode: 'invalid_payload', error: 'Preencha a chamada do Banner e a oferta da Vitrine.' });
     }
 
     const { asaasCustomerId, cpfCnpj: savedCpfCnpj } = await ensureAsaasCustomer({
@@ -1421,7 +1505,7 @@ app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, re
 
     batch.set(adRef, {
       id: adId,
-      storeId: req.user.uid,
+      storeId,
       storeName,
       spaceId,
       spaceTitle: spaceInfo.spaceTitle,
@@ -1446,7 +1530,8 @@ app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, re
 
     batch.set(paymentRef, {
       paymentId: charge.chargeId,
-      lojaId: req.user.uid,
+      lojaId: storeId,
+      ownerUid: req.user.uid,
       planoId: spaceId,
       status: charge.status || 'PENDING',
       valor: spaceInfo.price,
@@ -1491,16 +1576,12 @@ app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, re
       cpfCnpjSaved: savedCpfCnpj,
     });
   } catch (error) {
-    console.error('Erro ao criar cobrança PIX Turbinar:', error?.message || error);
-    if (error instanceof AsaasServiceError) {
-      return res.status(error.statusCode).type('application/json').json({ error: error.message });
-    }
-    if (isPermissionDeniedError(error)) {
-      return res.status(500).type('application/json').json({
-        error: 'O servidor está sem permissão para gravar a cobrança no Firestore (PERMISSION_DENIED).',
-      });
-    }
-    return next(error);
+    console.error('[turbinar-billing] charge_error', JSON.stringify({ requestId: req.billingRequestId || null, code: error?.code || error?.name || 'error' }));
+    const mapped = mapTurbinarErrorResponse(error);
+    return res.status(mapped.status).type('application/json').json({
+      errorCode: mapped.errorCode,
+      error: mapped.error,
+    });
   }
 });
 
@@ -1509,8 +1590,12 @@ app.get('/api/turbinar/charges/:paymentId/status', requireUser, requireStoreOwne
     const paymentId = sanitizeSafeId(req.params.paymentId, '');
     if (!paymentId) return res.status(400).json({ error: 'Cobrança inválida.' });
 
+    const storeId = req.ownerStoreId || req.user.uid;
     const paymentSnap = await adminDb.collection('asaas_payments').doc(paymentId).get();
-    if (!paymentSnap.exists || paymentSnap.data().lojaId !== req.user.uid) {
+    if (
+      !paymentSnap.exists ||
+      (paymentSnap.data().lojaId !== storeId && paymentSnap.data().lojaId !== req.user.uid && paymentSnap.data().ownerUid !== req.user.uid)
+    ) {
       return res.status(404).json({ error: 'Cobrança não encontrada.' });
     }
     const paymentData = paymentSnap.data();
@@ -1616,8 +1701,12 @@ app.post('/api/turbinar/charges/:paymentId/renew', requireUser, requireStoreOwne
     const oldPaymentId = sanitizeSafeId(req.params.paymentId, '');
     if (!oldPaymentId) return res.status(400).json({ error: 'Cobrança inválida.' });
 
+    const storeId = req.ownerStoreId || req.user.uid;
     const oldPaymentSnap = await adminDb.collection('asaas_payments').doc(oldPaymentId).get();
-    if (!oldPaymentSnap.exists || oldPaymentSnap.data().lojaId !== req.user.uid) {
+    if (
+      !oldPaymentSnap.exists ||
+      (oldPaymentSnap.data().lojaId !== storeId && oldPaymentSnap.data().lojaId !== req.user.uid && oldPaymentSnap.data().ownerUid !== req.user.uid)
+    ) {
       return res.status(404).json({ error: 'Cobrança não encontrada.' });
     }
     const oldPaymentData = oldPaymentSnap.data();
@@ -1626,7 +1715,7 @@ app.post('/api/turbinar/charges/:paymentId/renew', requireUser, requireStoreOwne
 
     const adRef = adminDb.collection('turbinar_ads').doc(adId);
     const adSnap = await adRef.get();
-    if (!adSnap.exists || adSnap.data().storeId !== req.user.uid) {
+    if (!adSnap.exists || (adSnap.data().storeId !== storeId && adSnap.data().storeId !== req.user.uid)) {
       return res.status(404).json({ error: 'Anúncio não encontrado.' });
     }
     const adData = adSnap.data();
@@ -1669,7 +1758,7 @@ app.post('/api/turbinar/charges/:paymentId/renew', requireUser, requireStoreOwne
       }
     }
 
-    const storeRef = adminDb.collection('stores').doc(req.user.uid);
+    const storeRef = req.ownerStoreRef || adminDb.collection('stores').doc(storeId);
     const { asaasCustomerId } = await ensureAsaasCustomer({
       storeRef,
       store: req.ownerStore,
@@ -1701,7 +1790,8 @@ app.post('/api/turbinar/charges/:paymentId/renew', requireUser, requireStoreOwne
     );
     batch.set(adminDb.collection('asaas_payments').doc(charge.chargeId), {
       paymentId: charge.chargeId,
-      lojaId: req.user.uid,
+      lojaId: storeId,
+      ownerUid: req.user.uid,
       planoId: adData.spaceId,
       status: charge.status || 'PENDING',
       valor: amount,
@@ -1753,9 +1843,10 @@ app.post('/api/turbinar/charges/:paymentId/renew', requireUser, requireStoreOwne
     });
   } catch (error) {
     console.error('Erro ao renovar QR Code PIX:', error?.message || error);
-    const errStatus = error?.statusCode && error.statusCode !== 403 && error.statusCode !== 502 ? error.statusCode : 500;
-    return res.status(errStatus).type('application/json').json({
-      error: error.message || 'Não foi possível gerar novo QR Code.',
+    const mapped = mapTurbinarErrorResponse(error);
+    return res.status(mapped.status).type('application/json').json({
+      errorCode: mapped.errorCode,
+      error: mapped.error,
     });
   }
 });
@@ -1765,8 +1856,12 @@ app.post('/api/turbinar/charges/:paymentId/cancel', requireUser, requireStoreOwn
     const paymentId = sanitizeSafeId(req.params.paymentId, '');
     if (!paymentId) return res.status(400).json({ error: 'Cobrança inválida.' });
 
+    const storeId = req.ownerStoreId || req.user.uid;
     const paymentSnap = await adminDb.collection('asaas_payments').doc(paymentId).get();
-    if (!paymentSnap.exists || paymentSnap.data().lojaId !== req.user.uid) {
+    if (
+      !paymentSnap.exists ||
+      (paymentSnap.data().lojaId !== storeId && paymentSnap.data().lojaId !== req.user.uid && paymentSnap.data().ownerUid !== req.user.uid)
+    ) {
       return res.status(404).json({ error: 'Cobrança não encontrada.' });
     }
     const paymentData = paymentSnap.data();
@@ -1868,12 +1963,20 @@ app.get('/api/auth/role', requireUser, async (req, res) => {
     if (await isAdminUser(req.user)) {
       return res.json({ uid: req.user.uid, role: 'master', bloqueada: false });
     }
-    const storeSnap = await adminDb.collection('stores').doc(req.user.uid).get();
-    if (storeSnap.exists && storeSnap.data().ownerId === req.user.uid) {
+    const resolution = await resolveOwnerStoreForBilling({
+      adminDb,
+      uid: req.user.uid,
+      projectId: firebaseProjectId,
+      databaseId: firestoreDatabaseId,
+      idToken: extractFirebaseIdToken(req),
+      restBaseUrl: firebaseProjectId ? getFirestoreRestBaseUrl() : '',
+    });
+    if (resolution.ok) {
       return res.json({
         uid: req.user.uid,
+        storeId: resolution.storeId,
         role: 'owner',
-        bloqueada: storeSnap.data().bloqueada === true,
+        bloqueada: resolution.store.bloqueada === true,
       });
     }
     return res.json({ uid: req.user.uid, role: 'customer', bloqueada: false });

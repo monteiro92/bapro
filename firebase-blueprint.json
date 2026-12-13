@@ -26,7 +26,15 @@
         "updatedAt": { "type": "string", "format": "date-time" },
         "pixConfirmedAt": { "type": "string", "format": "date-time" },
         "dispatchedAt": { "type": "string", "format": "date-time" },
-        "completedAt": { "type": "string", "format": "date-time" }
+        "completedAt": { "type": "string", "format": "date-time" },
+        "items": { "type": "array", "description": "Lista estruturada de itens do pedido para análise e impressão." },
+        "checkoutSessionId": { "type": "string", "maxLength": 128 },
+        "rouletteCouponCode": { "type": "string", "maxLength": 64 },
+        "rouletteDiscount": { "type": "number" },
+        "freeShippingApplied": { "type": "boolean" },
+        "printCount": { "type": "integer" },
+        "lastPrintedAt": { "type": "string", "format": "date-time" },
+        "autoPrinted": { "type": "boolean" }
       },
       "required": [
         "id",
@@ -118,6 +126,8 @@
         "seloQualidade": { "type": "string", "maxLength": 64 },
         "cidade": { "type": "string", "maxLength": 100 },
         "neighborhoodFees": { "type": "array", "description": "Taxas de entrega personalizadas por bairro." },
+        "rouletteConfig": { "type": "object", "description": "Configuração da roleta de cupons e permissão administrativa." },
+        "kitchenPrintConfig": { "type": "object", "description": "Preferências de impressão térmica na cozinha." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -383,6 +393,41 @@
         "items": { "type": "integer", "minimum": 1, "maximum": 150 }
       },
       "required": ["store_id", "user_id", "created_at", "images", "items"]
+    },
+    "StorePublicFeatures": {
+      "title": "StorePublicFeatures",
+      "description": "Configuração pública não sensível da roleta de cupons por loja (adminAccess + storeSettings).",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rouletteConfig": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["storeId", "rouletteConfig", "updatedAt"]
+    },
+    "StoreReview": {
+      "title": "StoreReview",
+      "description": "Avaliação verificada e imutável do cliente para pedido entregue, com resposta opcional da loja.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "maxLength": 64 },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "integer" },
+        "tags": { "type": "array" },
+        "comment": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "storeReply": { "type": "string", "maxLength": 500 },
+        "storeRepliedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "flaggedForModeration": { "type": "boolean" },
+        "flaggedReason": { "type": "string", "maxLength": 240 },
+        "flaggedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "storeId", "orderId", "customerUid", "customerName", "rating", "tags", "comment", "createdAt"]
     }
   },
   "firestore": {
@@ -453,6 +498,14 @@
     "/ai_scans/{scanId}": {
       "schema": { "$ref": "#/entities/AiScan" },
       "description": "Registro mensal de usos bem-sucedidos de Melhorar com IA no escaneamento de cardápio."
+    },
+    "/store_public_features/{storeId}": {
+      "schema": { "$ref": "#/entities/StorePublicFeatures" },
+      "description": "Espelho público não sensível da roleta de cupons por loja."
+    },
+    "/store_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/StoreReview" },
+      "description": "Avaliações verificadas de pedidos entregues (1 por pedido, imutáveis pelo restaurante)."
     }
   }
 }

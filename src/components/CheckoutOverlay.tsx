@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   Check,
@@ -6,6 +6,7 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Gift,
   Minus,
   Plus,
   QrCode,
@@ -31,6 +32,12 @@ import {
   PaymentMethod,
   Restaurant,
 } from '../types/saboro';
+import type { WonCoupon } from '../types/saboro-modules';
+import {
+  calculateCartWithRouletteCoupon,
+  getSavedWonCoupon,
+  markWonCouponUsed,
+} from '../utils/rouletteCheckout';
 
 interface CheckoutOverlayProps {
   isOpen: boolean;
@@ -102,6 +109,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
   const [changeForInput, setChangeForInput] = useState('');
   const [cardSubType, setCardSubType] = useState<CardSubType>('Crédito');
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+  const [useRouletteCoupon, setUseRouletteCoupon] = useState(true);
 
   const effectiveCoupon = activeCoupon ?? localCouponOverride;
 
@@ -109,6 +117,15 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
     () => stores.find((r) => r.id === cart.restaurantId) || stores[0],
     [stores, cart.restaurantId]
   );
+
+  const savedWonCoupon: WonCoupon | null = useMemo(
+    () => (isOpen ? getSavedWonCoupon(restaurant.id) : null),
+    [isOpen, restaurant.id]
+  );
+
+  useEffect(() => {
+    setUseRouletteCoupon(true);
+  }, [restaurant.id, savedWonCoupon?.id]);
 
   const subtotal = useMemo(
     () => cart.items.reduce((sum, item) => sum + item.price * item.qty, 0),
@@ -168,9 +185,26 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
     return { applied: true, discount, reason: '' };
   }, [effectiveCoupon, cart.items.length, restaurant.id, subtotal]);
 
+  const rouletteCalc = useMemo(
+    () =>
+      calculateCartWithRouletteCoupon({
+        subtotal: Math.max(0, subtotal - couponEligibility.discount),
+        deliveryFee,
+        coupon: useRouletteCoupon ? savedWonCoupon : null,
+      }),
+    [subtotal, couponEligibility.discount, deliveryFee, useRouletteCoupon, savedWonCoupon]
+  );
+
+  const effectiveDeliveryFee = rouletteCalc.applied
+    ? rouletteCalc.finalDeliveryFee
+    : deliveryFee;
+
   const total = Math.max(
     0,
-    Math.round((subtotal - couponEligibility.discount + deliveryFee) * 100) / 100
+    Math.round(
+      (subtotal - couponEligibility.discount - rouletteCalc.itemDiscount + effectiveDeliveryFee) *
+        100
+    ) / 100
   );
 
   const changeForValue = parseCurrencyBRL(changeForInput);
@@ -236,11 +270,15 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
       );
     }
 
+    if (rouletteCalc.applied && rouletteCalc.whatsappDiscountLine) {
+      lines.push(rouletteCalc.whatsappDiscountLine);
+    }
+
     lines.push(
       deliveryMode === 'retirada'
         ? `🛍️ *Recebimento:* Retirar na loja (Taxa Grátis)`
         : `🛵 *Entrega (${neighborhood.label}):* ${
-            deliveryFee === 0 ? 'Grátis' : formatBRL(deliveryFee)
+            effectiveDeliveryFee === 0 ? 'Grátis' : formatBRL(effectiveDeliveryFee)
           }`,
       `✅ *Total a Pagar:* ${formatBRL(total)}`,
       ``,
@@ -263,9 +301,10 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
     subtotal,
     couponEligibility,
     effectiveCoupon,
+    rouletteCalc,
     deliveryMode,
     neighborhood,
-    deliveryFee,
+    effectiveDeliveryFee,
     total,
     customerName,
     customerPhone,
@@ -367,14 +406,16 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
     }
 
     const orderNum = `SB-${Math.floor(1000 + Math.random() * 9000)}`;
+    const combinedDiscount =
+      Math.round((couponEligibility.discount + rouletteCalc.itemDiscount) * 100) / 100;
     const newOrder: OrderRecord = {
       id: orderNum,
       restaurantId: restaurant.id,
       restaurantName: restaurant.name,
       items: [...cart.items],
       subtotal,
-      discount: couponEligibility.discount,
-      deliveryFee,
+      discount: combinedDiscount,
+      deliveryFee: effectiveDeliveryFee,
       total,
       neighborhood:
         deliveryMode === 'retirada' ? 'Retirar na loja' : neighborhood.label,
@@ -387,7 +428,19 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
       createdAt: 'Agora mesmo',
       status: 'recebido',
       couponCode: couponEligibility.applied ? effectiveCoupon?.code : undefined,
+      checkoutSessionId: `sess-${orderNum}`,
+      ...(rouletteCalc.applied && savedWonCoupon
+        ? {
+            rouletteCouponCode: savedWonCoupon.code,
+            rouletteDiscount: rouletteCalc.discountAmount,
+            freeShippingApplied: rouletteCalc.shippingDiscount > 0,
+          }
+        : {}),
     };
+
+    if (rouletteCalc.applied) {
+      markWonCouponUsed(restaurant.id);
+    }
 
     onOrderConfirmed(newOrder);
     setConfirmedOrder(newOrder);
@@ -725,6 +778,40 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
                     </div>
                   </>
                 )}
+
+                {savedWonCoupon && (
+                  <div
+                    className={`rounded-2xl px-3 py-2.5 border flex items-center justify-between gap-2 ${
+                      useRouletteCoupon && rouletteCalc.applied
+                        ? 'bg-[#ECFDF3] dark:bg-emerald-950/35 border-[#BCECD0] dark:border-emerald-800/60'
+                        : 'bg-[#FFF7EC] dark:bg-[var(--saboro-surface-alt)] border-[#EADFCF] dark:border-[var(--saboro-border)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Gift className="w-4 h-4 text-[#D71920] shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#1F1713] dark:text-[var(--saboro-text)] truncate">
+                          Roleta {savedWonCoupon.code} · {savedWonCoupon.label}
+                        </p>
+                        <p className="text-[11px] font-medium text-[#6F6259] dark:text-[var(--saboro-muted)]">
+                          {!useRouletteCoupon
+                            ? 'Cupom da roleta desmarcado neste pedido'
+                            : rouletteCalc.applied
+                              ? `Economia aplicada de ${formatBRL(rouletteCalc.discountAmount)}`
+                              : rouletteCalc.reasonIfNotApplied ||
+                                'Disponível para este pedido'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setUseRouletteCoupon((prev) => !prev)}
+                      className="shrink-0 min-h-[36px] px-3 py-1 rounded-full bg-white dark:bg-[var(--saboro-surface)] border border-[#EADFCF] dark:border-[var(--saboro-border)] text-[11px] font-bold text-[#1F1713] dark:text-[var(--saboro-text)]"
+                    >
+                      {useRouletteCoupon ? 'Remover' : 'Aplicar'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Resumo de Valores ao Vivo */}
@@ -743,6 +830,13 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
                   </div>
                 )}
 
+                {rouletteCalc.applied && savedWonCoupon && (
+                  <div className="flex justify-between text-[#1E9E55] font-bold">
+                    <span>Roleta ({savedWonCoupon.code})</span>
+                    <span>-{formatBRL(rouletteCalc.discountAmount)}</span>
+                  </div>
+                )}
+
                 <div className="flex justify-between text-[#6F6259] dark:text-[var(--saboro-muted)]">
                   <span>
                     {deliveryMode === 'retirada'
@@ -751,12 +845,12 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
                   </span>
                   <span
                     className={`font-bold ${
-                      deliveryFee === 0
+                      effectiveDeliveryFee === 0
                         ? 'text-[#1E9E55]'
                         : 'text-[#1F1713] dark:text-[var(--saboro-text)]'
                     }`}
                   >
-                    {deliveryFee === 0 ? 'Grátis' : formatBRL(deliveryFee)}
+                    {effectiveDeliveryFee === 0 ? 'Grátis' : formatBRL(effectiveDeliveryFee)}
                   </span>
                 </div>
 

@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Award,
   CheckCircle2,
   Clock,
   CupSoda,
   Flame,
+  Gift,
   IceCreamBowl,
   Minus,
   Pizza,
@@ -20,7 +22,25 @@ import {
 } from 'lucide-react';
 import { formatBRL, isStoreTurboDelivery } from '../data/saboroData';
 import { CartState, Coupon, MenuItem, Restaurant } from '../types/saboro';
+import {
+  isStoreRouletteEligibleForCustomers,
+  WonCoupon,
+} from '../types/saboro-modules';
+import { getSavedWonCoupon } from '../utils/rouletteCheckout';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
+import { CustomerRouletteModal } from './roulette/CustomerRouletteModal';
+
+function getEffectiveMenuPrice(item: MenuItem): number {
+  if (
+    item.isOfferActive &&
+    typeof item.offerPrice === 'number' &&
+    item.offerPrice > 0 &&
+    item.offerPrice < item.price
+  ) {
+    return item.offerPrice;
+  }
+  return item.price;
+}
 
 interface StorePageProps {
   restaurant: Restaurant;
@@ -272,6 +292,10 @@ export const StorePage: React.FC<StorePageProps> = ({
   const [selectedProduct, setSelectedProduct] = useState<MenuItem | null>(null);
   const [detailQty, setDetailQty] = useState(1);
   const [detailNotes, setDetailNotes] = useState('');
+  const [isRouletteOpen, setIsRouletteOpen] = useState(false);
+  const [wonCoupon, setWonCoupon] = useState<WonCoupon | null>(() =>
+    getSavedWonCoupon(restaurant.id)
+  );
 
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -282,6 +306,8 @@ export const StorePage: React.FC<StorePageProps> = ({
     setFailedImages({});
     setSelectedProduct(null);
     setPendingReplace(null);
+    setIsRouletteOpen(false);
+    setWonCoupon(getSavedWonCoupon(restaurant.id));
   }, [restaurant.id]);
 
   useEffect(() => {
@@ -387,12 +413,15 @@ export const StorePage: React.FC<StorePageProps> = ({
   };
 
   const handleAddClick = (item: MenuItem, qty = 1, notes = '') => {
+    const effectivePrice = getEffectiveMenuPrice(item);
+    const cartReadyItem =
+      effectivePrice !== item.price ? { ...item, price: effectivePrice } : item;
     if (isDifferentRestaurant) {
-      setPendingReplace({ item, qty, notes });
+      setPendingReplace({ item: cartReadyItem, qty, notes });
       setSelectedProduct(null);
       return;
     }
-    onAddItem(restaurant, item, false, qty, notes);
+    onAddItem(restaurant, cartReadyItem, false, qty, notes);
     setSelectedProduct(null);
   };
 
@@ -532,7 +561,21 @@ export const StorePage: React.FC<StorePageProps> = ({
               <span className="inline-flex items-center gap-1">
                 <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
                 <span>{restaurant.rating.toFixed(1)}</span>
+                {(restaurant.reputationSummary?.totalReviews || 0) > 0 && (
+                  <span className="text-[var(--saboro-muted)] font-semibold">
+                    ({restaurant.reputationSummary?.totalReviews})
+                  </span>
+                )}
               </span>
+              {restaurant.reputationSummary?.qualitySeal && (
+                <>
+                  <span className="text-[var(--saboro-muted)]" aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-extrabold">
+                    <Award className="w-3.5 h-3.5 shrink-0" />
+                    <span>Selo Qualidade Saborô</span>
+                  </span>
+                </>
+              )}
               <span className="text-[var(--saboro-muted)]" aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 text-[var(--saboro-muted)] font-semibold">
                 <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -667,6 +710,35 @@ export const StorePage: React.FC<StorePageProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+          {/* Roleta de Cupons da Loja (quando liberada pelo Master e ativada pelo lojista) */}
+          {isStoreRouletteEligibleForCustomers(restaurant.rouletteConfig) && (
+            <div className="mt-4 rounded-2xl p-3.5 bg-gradient-to-r from-[#FFF7EC] to-[#FEF2F2] dark:from-[var(--saboro-surface)] dark:to-[var(--saboro-surface)] border border-[#F6C8CA] dark:border-[var(--saboro-border)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#D71920] text-white flex items-center justify-center shrink-0">
+                  <Gift className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[var(--saboro-text)] truncate">
+                    {wonCoupon
+                      ? `Prêmio ganho: ${wonCoupon.label} (${wonCoupon.code})`
+                      : 'Roleta de Cupons da Loja'}
+                  </p>
+                  <p className="text-[11px] font-semibold text-[var(--saboro-muted)] truncate">
+                    {wonCoupon
+                      ? 'Válido no checkout desta loja em seu próximo pedido'
+                      : 'Gire grátis hoje e ganhe descontos ou frete grátis'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRouletteOpen(true)}
+                className="min-h-[44px] px-4 py-2 rounded-full bg-[#D71920] hover:bg-[#AE2724] text-white text-xs font-extrabold shrink-0 whitespace-nowrap active:scale-95 transition"
+              >
+                {wonCoupon ? 'Ver prêmio' : 'Girar Roleta'}
+              </button>
             </div>
           )}
         </div>
@@ -816,9 +888,35 @@ export const StorePage: React.FC<StorePageProps> = ({
                           </div>
 
                           <div className="flex items-center justify-between gap-2 pt-1">
-                            <span className="text-[15px] font-black text-[var(--saboro-text)] tabular-nums">
-                              {formatBRL(item.price)}
-                            </span>
+                            {(() => {
+                              const effectivePrice = getEffectiveMenuPrice(item);
+                              const hasPromo = effectivePrice < item.price;
+                              return (
+                                <div className="flex items-baseline gap-1.5 flex-wrap tabular-nums">
+                                  <span
+                                    className={`text-[15px] font-black ${
+                                      hasPromo
+                                        ? 'text-[#D92027]'
+                                        : 'text-[var(--saboro-text)]'
+                                    }`}
+                                  >
+                                    {formatBRL(effectivePrice)}
+                                  </span>
+                                  {hasPromo && (
+                                    <>
+                                      <span className="text-[11px] line-through text-[var(--saboro-muted)]">
+                                        {formatBRL(item.price)}
+                                      </span>
+                                      {item.offerLabel && (
+                                        <span className="text-[10px] font-extrabold text-emerald-700 dark:text-emerald-400">
+                                          {item.offerLabel}
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             {!isAvailable && (
                               <span className="text-[11px] font-extrabold text-[var(--saboro-muted)]">
@@ -987,9 +1085,27 @@ export const StorePage: React.FC<StorePageProps> = ({
                 <h3 className="text-xl font-extrabold text-[var(--saboro-text)] leading-snug">
                   {selectedProduct.name}
                 </h3>
-                <p className="text-lg font-black text-[#D92027] tabular-nums">
-                  {formatBRL(selectedProduct.price)}
-                </p>
+                {(() => {
+                  const effectiveSelectedPrice = getEffectiveMenuPrice(selectedProduct);
+                  const hasPromo = effectiveSelectedPrice < selectedProduct.price;
+                  return (
+                    <div className="flex items-baseline gap-2 tabular-nums">
+                      <p className="text-lg font-black text-[#D92027]">
+                        {formatBRL(effectiveSelectedPrice)}
+                      </p>
+                      {hasPromo && (
+                        <span className="text-xs line-through text-[var(--saboro-muted)]">
+                          {formatBRL(selectedProduct.price)}
+                        </span>
+                      )}
+                      {hasPromo && selectedProduct.offerLabel && (
+                        <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                          {selectedProduct.offerLabel}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
                 <p className="text-sm text-[var(--saboro-muted)] leading-relaxed">
                   {selectedProduct.description}
                 </p>
@@ -1046,7 +1162,9 @@ export const StorePage: React.FC<StorePageProps> = ({
                 className="flex-1 min-h-[50px] py-3 px-4 rounded-2xl bg-[#D92027] hover:bg-[#B91C1C] disabled:bg-gray-300 disabled:text-gray-600 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-red-600/20 active:scale-[0.98] transition tabular-nums"
               >
                 {selectedCanOrder ? (
-                  <span>Adicionar · {formatBRL(selectedProduct.price * detailQty)}</span>
+                  <span>
+                    Adicionar · {formatBRL(getEffectiveMenuPrice(selectedProduct) * detailQty)}
+                  </span>
                 ) : (
                   <span>{!restaurant.isOpen ? 'Loja fechada' : 'Item esgotado'}</span>
                 )}
@@ -1054,6 +1172,26 @@ export const StorePage: React.FC<StorePageProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {restaurant.rouletteConfig && (
+        <CustomerRouletteModal
+          open={isRouletteOpen}
+          storeId={restaurant.id}
+          storeName={restaurant.name}
+          config={restaurant.rouletteConfig}
+          onClose={() => setIsRouletteOpen(false)}
+          onCouponWon={(coupon) => setWonCoupon(coupon)}
+          onUseCouponInOrder={(coupon) => {
+            setWonCoupon(coupon);
+            setIsRouletteOpen(false);
+            if (totalQty > 0) {
+              onOpenCheckout();
+            } else {
+              onToast?.(`Cupom ${coupon.code} pronto! Adicione seus itens para usar na sacola.`);
+            }
+          }}
+        />
       )}
     </div>
   );

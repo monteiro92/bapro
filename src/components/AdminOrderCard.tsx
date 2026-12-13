@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bike, CheckCircle2, Clock, MessageCircle, XCircle } from 'lucide-react';
+import { Bike, CheckCircle2, Clock, MessageCircle, Printer, XCircle } from 'lucide-react';
 import { formatBRL } from '../data/saboroData';
 import { updateFirestoreOrderStatus } from '../firebase';
 import { AdminOrderLifecycleStatus, BranchOrderStatus } from '../types/saboro';
@@ -16,12 +16,14 @@ export interface AdminOrderCardPedido {
   horario?: string;
   total?: number;
   status: BranchOrderStatus;
+  printCount?: number;
 }
 
 interface AdminOrderCardProps {
   pedido: AdminOrderCardPedido;
   lojaNome: string;
   onStatusChange: (orderId: string, novoStatus: AdminOrderLifecycleStatus) => void;
+  onPrintOrder?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -40,6 +42,7 @@ export const AdminOrderCard: React.FC<AdminOrderCardProps> = ({
   pedido,
   lojaNome,
   onStatusChange,
+  onPrintOrder,
   onToast,
 }) => {
   const [loading, setLoading] = useState(false);
@@ -124,13 +127,28 @@ export const AdminOrderCard: React.FC<AdminOrderCardProps> = ({
           </h3>
           <p className="text-xs text-[#6E5C52] tabular-nums">
             Pedido #{cleanCodigo} • {pedido.horario || 'Agora mesmo'}
+            {(pedido.printCount ?? 0) > 0 && ` · Impresso ${pedido.printCount}x`}
           </p>
         </div>
-        <span
-          className={`text-[11px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${badgeAtual.cor}`}
-        >
-          {badgeAtual.texto}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onPrintOrder && (
+            <button
+              type="button"
+              onClick={onPrintOrder}
+              title={(pedido.printCount ?? 0) > 0 ? 'Reimprimir comanda (2ª via)' : 'Imprimir comanda'}
+              aria-label={`Imprimir comanda do pedido ${cleanCodigo}`}
+              className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[#FAF7F2] border border-[#E2D4BF] hover:border-[#C62F2B] text-[#1F1A17] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 text-[#C62F2B]" />
+              <span>{(pedido.printCount ?? 0) > 0 ? '2ª via' : 'Imprimir'}</span>
+            </button>
+          )}
+          <span
+            className={`text-[11px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${badgeAtual.cor}`}
+          >
+            {badgeAtual.texto}
+          </span>
+        </div>
       </div>
 
       {/* Resumo dos Itens e Pagamento */}

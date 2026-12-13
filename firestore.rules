@@ -17,8 +17,8 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && request.auth.token.email_verified == true && (
-        request.auth.token.email == 'kaciodev@gmail.com' ||
+      return isSignedIn() && request.auth.token.get('email_verified', false) == true && (
+        request.auth.token.get('email', '') == 'kaciodev@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -36,6 +36,44 @@ service cloud.firestore {
 
     function isNonEmptyString(val, maxLen) {
       return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isValidRouletteConfig(cfg) {
+      return cfg is map &&
+        cfg.keys().hasAll(['adminAccess', 'storeSettings']) &&
+        cfg.keys().hasOnly(['adminAccess', 'storeSettings']) &&
+        cfg.adminAccess is map &&
+        cfg.adminAccess.keys().hasAll(['isAllowed', 'expiresAt']) &&
+        cfg.adminAccess.keys().hasOnly(['isAllowed', 'expiresAt', 'updatedAt', 'updatedBy']) &&
+        cfg.adminAccess.isAllowed is bool &&
+        (cfg.adminAccess.expiresAt == null || (cfg.adminAccess.expiresAt is string && cfg.adminAccess.expiresAt.size() <= 64)) &&
+        (!('updatedAt' in cfg.adminAccess) || (cfg.adminAccess.updatedAt is string && cfg.adminAccess.updatedAt.size() <= 64)) &&
+        (!('updatedBy' in cfg.adminAccess) || (cfg.adminAccess.updatedBy is string && cfg.adminAccess.updatedBy.size() <= 160)) &&
+        cfg.storeSettings is map &&
+        cfg.storeSettings.keys().hasAll(['enabled', 'slices']) &&
+        cfg.storeSettings.keys().hasOnly(['enabled', 'slices', 'updatedAt']) &&
+        cfg.storeSettings.enabled is bool &&
+        cfg.storeSettings.slices is list &&
+        cfg.storeSettings.slices.size() >= 2 &&
+        cfg.storeSettings.slices.size() <= 12 &&
+        (
+          cfg.storeSettings.slices[0] is map &&
+          isNonEmptyString(cfg.storeSettings.slices[0].id, 64) &&
+          isNonEmptyString(cfg.storeSettings.slices[0].label, 60) &&
+          cfg.storeSettings.slices[0].type in ['free_shipping', 'percent_discount', 'fixed_discount', 'try_again']
+        ) &&
+        (!('updatedAt' in cfg.storeSettings) || (cfg.storeSettings.updatedAt is string && cfg.storeSettings.updatedAt.size() <= 64));
+    }
+
+    function isValidKitchenPrintConfig(cfg) {
+      return cfg is map &&
+        cfg.keys().hasAll(['enabled', 'paperWidth', 'defaultTemplate', 'soundEnabled']) &&
+        cfg.keys().hasOnly(['enabled', 'paperWidth', 'defaultTemplate', 'soundEnabled', 'updatedAt']) &&
+        cfg.enabled is bool &&
+        cfg.paperWidth in ['80mm', '58mm'] &&
+        cfg.defaultTemplate in ['kitchen_only', 'full_receipt'] &&
+        cfg.soundEnabled is bool &&
+        (!('updatedAt' in cfg) || (cfg.updatedAt is string && cfg.updatedAt.size() <= 64));
     }
 
     // 3. Admins Collection (Read-only self lookup; never client-writable)
@@ -109,12 +147,14 @@ service cloud.firestore {
               )
             )
           )) &&
+          (!('rouletteConfig' in data) || isValidRouletteConfig(data.rouletteConfig)) &&
+          (!('kitchenPrintConfig' in data) || isValidKitchenPrintConfig(data.kitchenPrintConfig)) &&
           data.createdAt is timestamp &&
           (!('updatedAt' in data) || data.updatedAt is timestamp);
       }
 
       allow get: if isSignedIn() && isValidId(storeId) && (
-        isAdmin() || storeId == request.auth.uid || resource.data.ownerId == request.auth.uid
+        storeId == request.auth.uid || isAdmin() || resource.data.ownerId == request.auth.uid
       );
 
       allow list: if isSignedIn() && (
@@ -131,7 +171,7 @@ service cloud.firestore {
         (
           request.auth.token.firebase.sign_in_provider == 'anonymous' ||
           !('email' in request.auth.token) ||
-          request.resource.data.email == request.auth.token.email
+          request.resource.data.email.lower() == request.auth.token.email.lower()
         ) &&
         request.resource.data.ownerId == request.auth.uid &&
         request.resource.data.createdAt == request.time;
@@ -146,7 +186,8 @@ service cloud.firestore {
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'nome', 'whatsapp', 'aberta', 'bloqueada', 'adsTabEnabled',
               'categoria', 'icone', 'logoUrl', 'neighborhoodFees', 'turboDelivery',
-              'emDestaque', 'seloVerificado', 'seloAte', 'seloQualidade', 'cidade', 'updatedAt'
+              'emDestaque', 'seloVerificado', 'seloAte', 'seloQualidade', 'cidade',
+              'rouletteConfig', 'updatedAt'
             ])
           ) ||
           (
@@ -155,8 +196,22 @@ service cloud.firestore {
             resource.data.ownerId == request.auth.uid &&
             resource.data.get('bloqueada', false) == false &&
             request.resource.data.get('bloqueada', false) == resource.data.get('bloqueada', false) &&
+            (
+              !('rouletteConfig' in request.resource.data) ||
+              (
+                ('rouletteConfig' in resource.data) &&
+                request.resource.data.rouletteConfig.adminAccess == resource.data.rouletteConfig.adminAccess
+              ) ||
+              (
+                !('rouletteConfig' in resource.data) &&
+                request.resource.data.rouletteConfig.adminAccess.isAllowed == false &&
+                request.resource.data.rouletteConfig.adminAccess.expiresAt == null
+              )
+            ) &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl', 'cidade', 'cpfCnpj', 'neighborhoodFees', 'updatedAt'
+              'nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl',
+              'cidade', 'cpfCnpj', 'neighborhoodFees', 'rouletteConfig',
+              'kitchenPrintConfig', 'updatedAt'
             ])
           )
         );
@@ -198,6 +253,41 @@ service cloud.firestore {
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aberta', 'updatedAt'])
           )
         );
+      allow delete: if isAdmin() && isValidId(storeId);
+    }
+
+    // Public non-PII store roulette mirror (Master controls adminAccess; store owner can only edit storeSettings)
+    match /store_public_features/{storeId} {
+      function isValidStorePublicFeatures(data) {
+        return isValidId(storeId) &&
+          data.keys().hasAll(['storeId', 'rouletteConfig', 'updatedAt']) &&
+          data.keys().hasOnly(['storeId', 'rouletteConfig', 'updatedAt']) &&
+          data.storeId == storeId &&
+          isValidRouletteConfig(data.rouletteConfig) &&
+          isNonEmptyString(data.updatedAt, 64);
+      }
+
+      allow get: if isValidId(storeId);
+      allow list: if true;
+      allow create: if isValidStorePublicFeatures(request.resource.data) && (
+        isAdmin() ||
+        (
+          isOwnStore(storeId) &&
+          !isAdmin() &&
+          request.resource.data.rouletteConfig.adminAccess.isAllowed == false &&
+          request.resource.data.rouletteConfig.adminAccess.expiresAt == null
+        )
+      );
+      allow update: if isValidStorePublicFeatures(request.resource.data) &&
+        request.resource.data.storeId == resource.data.storeId && (
+        isAdmin() ||
+        (
+          isOwnStore(storeId) &&
+          !isAdmin() &&
+          request.resource.data.rouletteConfig.adminAccess == resource.data.rouletteConfig.adminAccess &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rouletteConfig', 'updatedAt'])
+        )
+      );
       allow delete: if isAdmin() && isValidId(storeId);
     }
 
@@ -316,7 +406,22 @@ service cloud.firestore {
           data.updatedAt is timestamp &&
           (!('pixConfirmedAt' in data) || data.pixConfirmedAt is timestamp) &&
           (!('dispatchedAt' in data) || data.dispatchedAt is timestamp) &&
-          (!('completedAt' in data) || data.completedAt is timestamp);
+          (!('completedAt' in data) || data.completedAt is timestamp) &&
+          (!('items' in data) || (
+            data.items is list &&
+            data.items.size() <= 60 &&
+            (data.items.size() == 0 || (
+              data.items[0] is map &&
+              isNonEmptyString(data.items[0].name, 140)
+            ))
+          )) &&
+          (!('checkoutSessionId' in data) || (data.checkoutSessionId is string && data.checkoutSessionId.size() <= 128)) &&
+          (!('rouletteCouponCode' in data) || (data.rouletteCouponCode is string && data.rouletteCouponCode.size() <= 64)) &&
+          (!('rouletteDiscount' in data) || ((data.rouletteDiscount is int || data.rouletteDiscount is float) && data.rouletteDiscount >= 0 && data.rouletteDiscount <= 10000)) &&
+          (!('freeShippingApplied' in data) || data.freeShippingApplied is bool) &&
+          (!('printCount' in data) || (data.printCount is int && data.printCount >= 0 && data.printCount <= 999)) &&
+          (!('lastPrintedAt' in data) || (data.lastPrintedAt is string && data.lastPrintedAt.size() <= 64)) &&
+          (!('autoPrinted' in data) || data.autoPrinted is bool);
       }
 
       allow get: if isSignedIn() && isValidId(orderId) && (
@@ -341,9 +446,12 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly([
           'id', 'codigo', 'restaurantId', 'lojaNome', 'lojaWhatsapp', 'clienteNome',
           'clienteTelefone', 'endereco', 'resumoItens', 'formaPagamento',
-          'total', 'status', 'horario', 'ownerUid', 'createdAt', 'updatedAt'
+          'total', 'status', 'horario', 'ownerUid', 'createdAt', 'updatedAt',
+          'items', 'checkoutSessionId', 'rouletteCouponCode', 'rouletteDiscount',
+          'freeShippingApplied', 'printCount', 'autoPrinted'
         ]) &&
         isValidOrder(request.resource.data) &&
+        request.resource.data.get('printCount', 0) == 0 &&
         request.resource.data.ownerUid == request.auth.uid &&
         request.resource.data.status == 'aguardando_pix' &&
         request.resource.data.createdAt == request.time &&
@@ -354,30 +462,40 @@ service cloud.firestore {
         request.resource.data.ownerUid == resource.data.ownerUid &&
         request.resource.data.createdAt == resource.data.createdAt &&
         request.resource.data.updatedAt == request.time &&
-        !(resource.data.status in ['concluido', 'recusado']) &&
         (
           (
-            resource.data.status == 'aguardando_pix' &&
-            request.resource.data.status == 'pix_recebido' &&
-            request.resource.data.pixConfirmedAt == request.time &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'pixConfirmedAt'])
+            resource.data.status != 'recusado' &&
+            request.resource.data.status == resource.data.status &&
+            request.resource.data.get('printCount', 0) >= resource.data.get('printCount', 0) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['printCount', 'lastPrintedAt', 'autoPrinted', 'updatedAt'])
           ) ||
           (
-            resource.data.status == 'aguardando_pix' &&
-            request.resource.data.status == 'recusado' &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-          ) ||
-          (
-            resource.data.status == 'pix_recebido' &&
-            request.resource.data.status == 'em_rota' &&
-            request.resource.data.dispatchedAt == request.time &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'dispatchedAt'])
-          ) ||
-          (
-            resource.data.status == 'em_rota' &&
-            request.resource.data.status == 'concluido' &&
-            request.resource.data.completedAt == request.time &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'completedAt'])
+            !(resource.data.status in ['concluido', 'recusado']) &&
+            (
+              (
+                resource.data.status == 'aguardando_pix' &&
+                request.resource.data.status == 'pix_recebido' &&
+                request.resource.data.pixConfirmedAt == request.time &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'pixConfirmedAt'])
+              ) ||
+              (
+                resource.data.status == 'aguardando_pix' &&
+                request.resource.data.status == 'recusado' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+              ) ||
+              (
+                resource.data.status == 'pix_recebido' &&
+                request.resource.data.status == 'em_rota' &&
+                request.resource.data.dispatchedAt == request.time &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'dispatchedAt'])
+              ) ||
+              (
+                resource.data.status == 'em_rota' &&
+                request.resource.data.status == 'concluido' &&
+                request.resource.data.completedAt == request.time &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'completedAt'])
+              )
+            )
           )
         );
 
@@ -436,6 +554,89 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status == request.resource.data.status;
 
       allow delete: if false;
+    }
+
+    // Verified Customer Reviews (1 immutable customer review per delivered order; owner can only reply/flag)
+    match /store_reviews/{reviewId} {
+      function isValidStoreReview(data) {
+        return isValidId(reviewId) &&
+          data.keys().hasAll([
+            'id', 'storeId', 'orderId', 'customerUid',
+            'customerName', 'rating', 'tags', 'comment', 'createdAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'storeId', 'orderId', 'orderCode', 'customerUid',
+            'customerName', 'rating', 'tags', 'comment', 'createdAt',
+            'storeReply', 'storeRepliedAt', 'flaggedForModeration',
+            'flaggedReason', 'flaggedAt', 'updatedAt'
+          ]) &&
+          data.id == reviewId &&
+          isValidId(data.storeId) &&
+          isValidId(data.orderId) &&
+          (!('orderCode' in data) || (data.orderCode is string && data.orderCode.size() <= 64)) &&
+          isNonEmptyString(data.customerUid, 128) &&
+          isNonEmptyString(data.customerName, 80) &&
+          data.rating is int &&
+          data.rating >= 1 &&
+          data.rating <= 5 &&
+          data.tags is list &&
+          data.tags.size() <= 4 &&
+          (
+            data.tags.size() == 0 ||
+            data.tags[0] in ['Comida', 'Entrega', 'Atendimento', 'Embalagem']
+          ) &&
+          data.comment is string &&
+          data.comment.size() <= 600 &&
+          isNonEmptyString(data.createdAt, 64) &&
+          (!('storeReply' in data) || (data.storeReply is string && data.storeReply.size() <= 500)) &&
+          (!('storeRepliedAt' in data) || (data.storeRepliedAt is string && data.storeRepliedAt.size() <= 64)) &&
+          (!('flaggedForModeration' in data) || data.flaggedForModeration is bool) &&
+          (!('flaggedReason' in data) || (data.flaggedReason is string && data.flaggedReason.size() <= 240)) &&
+          (!('flaggedAt' in data) || (data.flaggedAt is string && data.flaggedAt.size() <= 64)) &&
+          (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+      }
+
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+
+      allow create: if isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        isValidStoreReview(request.resource.data) &&
+        reviewId == ('order-' + request.resource.data.orderId) &&
+        request.resource.data.customerUid == request.auth.uid &&
+        !('storeReply' in request.resource.data) &&
+        !('storeRepliedAt' in request.resource.data) &&
+        !('flaggedForModeration' in request.resource.data) &&
+        !('flaggedReason' in request.resource.data) &&
+        !('flaggedAt' in request.resource.data) &&
+        exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId)) &&
+        get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.ownerUid == request.auth.uid &&
+        get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.restaurantId == request.resource.data.storeId &&
+        get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.status in ['concluido', 'entregue'];
+
+      allow update: if isSignedIn() &&
+        isValidStoreReview(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.storeId == resource.data.storeId &&
+        request.resource.data.orderId == resource.data.orderId &&
+        request.resource.data.customerUid == resource.data.customerUid &&
+        request.resource.data.customerName == resource.data.customerName &&
+        request.resource.data.rating == resource.data.rating &&
+        request.resource.data.tags == resource.data.tags &&
+        request.resource.data.comment == resource.data.comment &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        (
+          isAdmin() ||
+          (
+            isOwnStore(resource.data.storeId) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'storeReply', 'storeRepliedAt', 'flaggedForModeration',
+              'flaggedReason', 'flaggedAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(reviewId);
     }
 
     // Public carousel: reads only non-sensitive active highlight cards.

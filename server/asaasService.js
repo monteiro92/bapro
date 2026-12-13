@@ -192,9 +192,9 @@ export async function ensureAsaasCustomer({ storeRef, store, user, cpfCnpjInput,
   const candidateDigits = digitsOnly(cpfCnpjInput || store?.cpfCnpj || '');
   if (!isValidCpfCnpj(candidateDigits)) {
     throw new AsaasServiceError(
-      'Informe um CPF ou CNPJ válido antes de gerar a cobrança PIX.',
+      'CPF ou CNPJ inválido. Confira os números.',
       400,
-      'INVALID_CPF_CNPJ'
+      'invalid_document'
     );
   }
 

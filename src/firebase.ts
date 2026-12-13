@@ -15,6 +15,7 @@ import {
   getDoc,
   getDocFromServer,
   getFirestore,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -22,6 +23,7 @@ import {
   serverTimestamp,
   setDoc,
   Unsubscribe,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -37,6 +39,16 @@ import {
   StoreNeighborhoodFee,
   TurbinarAdDoc,
 } from './types/saboro';
+import {
+  createDefaultRouletteConfig,
+  KitchenPrintConfig,
+  OrderItem,
+  PublicStoreFeaturesDoc,
+  RouletteAdminAccess,
+  RouletteSlice,
+  StoreRouletteConfig,
+} from './types/saboro-modules';
+import type { ReviewCategoryTag, StoreReview } from './types/reputation';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -147,6 +159,19 @@ export interface FirestoreOrderDoc {
   status: AdminOrderLifecycleStatus;
   horario: string;
   ownerUid: string;
+  items?: OrderItem[];
+  checkoutSessionId?: string;
+  rouletteCouponCode?: string;
+  rouletteDiscount?: number;
+  freeShippingApplied?: boolean;
+  printCount?: number;
+  lastPrintedAt?: string;
+  autoPrinted?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  pixConfirmedAt?: unknown;
+  dispatchedAt?: unknown;
+  completedAt?: unknown;
 }
 
 export interface FirestoreTrackingDoc {
@@ -185,6 +210,11 @@ export async function createFirestoreOrder(input: {
   formaPagamento: string;
   total: number;
   horario: string;
+  items?: OrderItem[];
+  checkoutSessionId?: string;
+  rouletteCouponCode?: string;
+  rouletteDiscount?: number;
+  freeShippingApplied?: boolean;
 }): Promise<boolean> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return false;
@@ -223,10 +253,36 @@ export async function createFirestoreOrder(input: {
       status: 'aguardando_pix' as AdminOrderLifecycleStatus,
       horario,
       ownerUid: user.uid,
+      printCount: 0,
+      autoPrinted: false,
       createdAt: now,
       updatedAt: now,
     };
     if (lojaWhatsapp) orderPayload.lojaWhatsapp = lojaWhatsapp;
+    if (Array.isArray(input.items) && input.items.length > 0) {
+      orderPayload.items = input.items.slice(0, 60).map((it) => ({
+        ...(it.id ? { id: String(it.id).slice(0, 64) } : {}),
+        ...(it.productId ? { productId: String(it.productId).slice(0, 64) } : {}),
+        name: clampStr(it.name || 'Item', 'Item', 1, 140),
+        quantity: Math.max(1, Math.round(Number(it.quantity) || 1)),
+        unitPrice: Math.max(0, Number(it.unitPrice) || 0),
+        totalPrice: Math.max(0, Number(it.totalPrice) || 0),
+        ...(it.notes ? { notes: String(it.notes).slice(0, 160) } : {}),
+        ...(it.category ? { category: String(it.category).slice(0, 60) } : {}),
+      }));
+    }
+    if (input.checkoutSessionId) {
+      orderPayload.checkoutSessionId = String(input.checkoutSessionId).slice(0, 128);
+    }
+    if (input.rouletteCouponCode) {
+      orderPayload.rouletteCouponCode = String(input.rouletteCouponCode).slice(0, 64);
+    }
+    if (typeof input.rouletteDiscount === 'number' && Number.isFinite(input.rouletteDiscount) && input.rouletteDiscount > 0) {
+      orderPayload.rouletteDiscount = Math.min(10000, Math.round(input.rouletteDiscount * 100) / 100);
+    }
+    if (typeof input.freeShippingApplied === 'boolean') {
+      orderPayload.freeShippingApplied = input.freeShippingApplied;
+    }
 
     const trackingPayload: Record<string, unknown> = {
       id: orderId,
@@ -268,6 +324,8 @@ export interface PartnerStoreDoc {
   asaasCustomerId?: string;
   turboDelivery?: boolean;
   neighborhoodFees?: StoreNeighborhoodFee[];
+  rouletteConfig?: StoreRouletteConfig;
+  kitchenPrintConfig?: KitchenPrintConfig;
 }
 
 export async function getPartnerStoreByUid(uid: string): Promise<PartnerStoreDoc | null> {
@@ -1180,4 +1238,358 @@ export function subscribeMonthlyAiScans(
     }
   );
 }
+
+// ---------- Kitchen Print Count Tracking ----------
+
+export async function incrementOrderPrintCountFirestore(
+  orderId: string,
+  options: { autoPrinted?: boolean } = {}
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const cleanId = sanitizeId(orderId, '');
+  if (!cleanId) return false;
+  try {
+    await updateDoc(doc(db, 'orders', cleanId), {
+      printCount: increment(1),
+      lastPrintedAt: new Date().toISOString(),
+      autoPrinted: Boolean(options.autoPrinted),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível incrementar printCount no Firestore:', error);
+    return false;
+  }
+}
+
+export async function saveKitchenPrintConfigFirestore(
+  storeId: string,
+  config: KitchenPrintConfig
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || isVerifiedAdminUser(user) || user.uid !== storeId) return false;
+  const cleanId = sanitizeId(storeId, '');
+  if (!cleanId) return false;
+  try {
+    const cleanConfig: KitchenPrintConfig = {
+      enabled: Boolean(config.enabled),
+      paperWidth: config.paperWidth === '58mm' ? '58mm' : '80mm',
+      defaultTemplate: config.defaultTemplate === 'full_receipt' ? 'full_receipt' : 'kitchen_only',
+      soundEnabled: config.soundEnabled !== false,
+      updatedAt: new Date().toISOString(),
+    };
+    await setDoc(
+      doc(db, 'stores', cleanId),
+      {
+        kitchenPrintConfig: cleanConfig,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar configurações de impressão da cozinha:', error);
+    return false;
+  }
+}
+
+// ---------- Roulette Config (Master Admin + Store Owner + Public Features) ----------
+
+function sanitizeRouletteSlices(slices: RouletteSlice[]): RouletteSlice[] {
+  const base = Array.isArray(slices) && slices.length >= 2
+    ? slices.slice(0, 12)
+    : createDefaultRouletteConfig().storeSettings.slices;
+
+  return base.map((s, idx) => ({
+    id: sanitizeId(s.id || `slice-${idx + 1}`, `slice-${idx + 1}`),
+    label: clampStr(s.label || 'Prêmio', 'Prêmio', 1, 60),
+    type:
+      s.type === 'free_shipping' ||
+      s.type === 'percent_discount' ||
+      s.type === 'fixed_discount' ||
+      s.type === 'try_again'
+        ? s.type
+        : 'try_again',
+    value: Math.max(0, Math.min(1000, Number(s.value) || 0)),
+    color: clampStr(s.color || '#D71920', '#D71920', 4, 24),
+    probabilityWeight: Math.max(0, Math.min(100, Number(s.probabilityWeight) || 0)),
+    minOrderValue: Math.max(0, Math.min(10000, Number(s.minOrderValue) || 0)),
+    maxDiscount: Math.max(0, Math.min(10000, Number(s.maxDiscount) || 0)),
+  }));
+}
+
+export function subscribePublicStoreFeatures(
+  onData: (featuresByStoreId: Record<string, PublicStoreFeaturesDoc>) => void
+): Unsubscribe {
+  const q = query(collection(db, 'store_public_features'), limit(120));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Record<string, PublicStoreFeaturesDoc> = {};
+      snapshot.docs.forEach((documento) => {
+        const d = documento.data() as PublicStoreFeaturesDoc;
+        if (d.storeId) map[d.storeId] = d;
+      });
+      onData(map);
+    },
+    (error) => {
+      console.warn('Recursos públicos de roleta indisponíveis no momento:', error);
+    }
+  );
+}
+
+export async function saveStoreRouletteAdminAccessFirestore(
+  storeId: string,
+  adminAccess: RouletteAdminAccess,
+  existingConfig?: StoreRouletteConfig
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  const cleanId = sanitizeId(storeId, '');
+  if (!cleanId) return false;
+  const nowIso = new Date().toISOString();
+
+  try {
+    const publicSnap = await getDoc(doc(db, 'store_public_features', cleanId)).catch(() => null);
+    const storeSnap = await getDoc(doc(db, 'stores', cleanId)).catch(() => null);
+    const currentFromPublic = publicSnap?.exists()
+      ? (publicSnap.data() as PublicStoreFeaturesDoc).rouletteConfig
+      : undefined;
+    const currentFromStore = storeSnap?.exists()
+      ? (storeSnap.data() as PartnerStoreDoc).rouletteConfig
+      : undefined;
+    const baseConfig =
+      existingConfig || currentFromStore || currentFromPublic || createDefaultRouletteConfig();
+
+    const nextConfig: StoreRouletteConfig = {
+      adminAccess: {
+        isAllowed: Boolean(adminAccess.isAllowed),
+        expiresAt: adminAccess.expiresAt ? String(adminAccess.expiresAt).slice(0, 64) : null,
+        updatedAt: nowIso,
+        updatedBy: (user.email || user.uid).slice(0, 160),
+      },
+      storeSettings: {
+        enabled: Boolean(baseConfig.storeSettings?.enabled),
+        slices: sanitizeRouletteSlices(baseConfig.storeSettings?.slices || []),
+        ...(baseConfig.storeSettings?.updatedAt ? { updatedAt: baseConfig.storeSettings.updatedAt } : {}),
+      },
+    };
+
+    await setDoc(
+      doc(db, 'store_public_features', cleanId),
+      {
+        storeId: cleanId,
+        rouletteConfig: nextConfig,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+
+    if (storeSnap?.exists()) {
+      await setDoc(
+        doc(db, 'stores', cleanId),
+        {
+          rouletteConfig: nextConfig,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar acesso da roleta no Master:', error);
+    return false;
+  }
+}
+
+export async function saveStoreRouletteSettingsFirestore(
+  storeId: string,
+  storeSettings: { enabled: boolean; slices: RouletteSlice[] },
+  currentAdminAccess?: RouletteAdminAccess
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || isVerifiedAdminUser(user) || user.uid !== storeId) return false;
+  const cleanId = sanitizeId(storeId, '');
+  if (!cleanId) return false;
+  const nowIso = new Date().toISOString();
+
+  try {
+    const [publicSnap, storeSnap] = await Promise.all([
+      getDoc(doc(db, 'store_public_features', cleanId)).catch(() => null),
+      getDoc(doc(db, 'stores', cleanId)).catch(() => null),
+    ]);
+    const publicCfg = publicSnap?.exists()
+      ? (publicSnap.data() as PublicStoreFeaturesDoc).rouletteConfig
+      : undefined;
+    const storeCfg = storeSnap?.exists()
+      ? (storeSnap.data() as PartnerStoreDoc).rouletteConfig
+      : undefined;
+
+    const preservedAdminAccess: RouletteAdminAccess =
+      publicCfg?.adminAccess ||
+      storeCfg?.adminAccess ||
+      currentAdminAccess || { isAllowed: false, expiresAt: null };
+
+    const nextConfig: StoreRouletteConfig = {
+      adminAccess: preservedAdminAccess,
+      storeSettings: {
+        enabled: Boolean(storeSettings.enabled),
+        slices: sanitizeRouletteSlices(storeSettings.slices),
+        updatedAt: nowIso,
+      },
+    };
+
+    await setDoc(
+      doc(db, 'store_public_features', cleanId),
+      {
+        storeId: cleanId,
+        rouletteConfig: nextConfig,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+
+    if (storeSnap?.exists()) {
+      await setDoc(
+        doc(db, 'stores', cleanId),
+        {
+          rouletteConfig: nextConfig,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar configurações da roleta da loja:', error);
+    return false;
+  }
+}
+
+// ---------- Store Reputation & Reviews ----------
+
+export function subscribeStoreReviews(
+  storeId: string,
+  onData: (reviews: StoreReview[]) => void
+): Unsubscribe {
+  if (!storeId) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'store_reviews'),
+    where('storeId', '==', storeId),
+    limit(150)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs
+        .map((d) => d.data() as StoreReview)
+        .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+      onData(rows);
+    },
+    (error) => {
+      console.warn('Avaliações da loja indisponíveis no momento:', error);
+    }
+  );
+}
+
+export function subscribeAllPublicReviews(
+  onData: (reviews: StoreReview[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'store_reviews'), limit(300));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs
+        .map((d) => d.data() as StoreReview)
+        .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+      onData(rows);
+    },
+    (error) => {
+      console.warn('Avaliações públicas indisponíveis no momento:', error);
+    }
+  );
+}
+
+export async function createStoreReviewFirestore(input: {
+  storeId: string;
+  orderId: string;
+  orderCode?: string;
+  customerName: string;
+  rating: number;
+  tags: ReviewCategoryTag[];
+  comment: string;
+}): Promise<StoreReview | null> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return null;
+
+  const cleanOrderId = sanitizeId(input.orderId, '');
+  const cleanStoreId = sanitizeId(input.storeId, '');
+  if (!cleanOrderId || !cleanStoreId) return null;
+
+  const reviewId = `order-${cleanOrderId}`;
+  const clampedRating = Math.min(5, Math.max(1, Math.round(Number(input.rating) || 5)));
+  const cleanTags = (Array.isArray(input.tags) ? input.tags : []).slice(0, 4);
+  const cleanComment = String(input.comment || '').trim().slice(0, 600);
+  const cleanName = clampStr(input.customerName || 'Cliente Saborô', 'Cliente Saborô', 1, 80);
+  const createdAt = new Date().toISOString();
+
+  const payload: StoreReview = {
+    id: reviewId,
+    storeId: cleanStoreId,
+    orderId: cleanOrderId,
+    ...(input.orderCode ? { orderCode: String(input.orderCode).slice(0, 64) } : {}),
+    customerUid: user.uid,
+    customerName: cleanName,
+    rating: clampedRating,
+    tags: cleanTags,
+    comment: cleanComment,
+    createdAt,
+  };
+
+  await setDoc(doc(db, 'store_reviews', reviewId), payload);
+  return payload;
+}
+
+export async function replyToStoreReviewFirestore(
+  reviewId: string,
+  storeReply: string
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const cleanId = sanitizeId(reviewId, '');
+  const cleanReply = String(storeReply || '').trim().slice(0, 500);
+  if (!cleanId || !cleanReply) return false;
+
+  const nowIso = new Date().toISOString();
+  await updateDoc(doc(db, 'store_reviews', cleanId), {
+    storeReply: cleanReply,
+    storeRepliedAt: nowIso,
+    updatedAt: nowIso,
+  });
+  return true;
+}
+
+export async function flagStoreReviewFirestore(
+  reviewId: string,
+  reason: string
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const cleanId = sanitizeId(reviewId, '');
+  if (!cleanId) return false;
+
+  const nowIso = new Date().toISOString();
+  await updateDoc(doc(db, 'store_reviews', cleanId), {
+    flaggedForModeration: true,
+    flaggedReason: clampStr(reason || 'Revisão solicitada pela loja', 'Revisão solicitada pela loja', 1, 240),
+    flaggedAt: nowIso,
+    updatedAt: nowIso,
+  });
+  return true;
+}
+
 

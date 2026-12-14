@@ -9,6 +9,7 @@ import {
 } from '../data/saboroData';
 import { auth, storage } from '../firebase';
 import { Coupon, MenuItem } from '../types/saboro';
+import { isDemoStoreId } from '../utils/demoMode';
 import { MenuScanSheet } from './MenuScanSheet';
 
 export interface OwnerMenuSectionProps {
@@ -193,7 +194,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     setPhotoError('');
     try {
       const currentUid = auth.currentUser?.uid;
-      if (currentUid) {
+      if (currentUid && !isDemoStoreId(storeId)) {
         try {
           const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
           const storageRef = ref(storage, `destaques/${currentUid}/prod_${Date.now()}_${safeName}`);

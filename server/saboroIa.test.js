@@ -94,13 +94,22 @@ test('buildSaboroIaSystemPrompt includes exact recommendation rules, sponsored l
   assert.match(prompt, /\/loja\/brasa/);
 });
 
-test('buildSaboroIaConfig omits temperature for gemini-4-hydrogen', () => {
-  const config = buildSaboroIaConfig({
+test('buildSaboroIaConfig sets ThinkingLevel.MINIMAL for gemini-3.5-flash-lite and omits temperature for gemini-4-hydrogen', () => {
+  const liteConfig = buildSaboroIaConfig({
+    modelName: 'gemini-3.5-flash-lite',
+    systemInstruction: 'teste',
+  });
+  assert.equal(liteConfig.responseMimeType, 'application/json');
+  assert.equal(liteConfig.thinkingConfig?.thinkingLevel, 'MINIMAL');
+  assert.equal(liteConfig.temperature, 0.3);
+
+  const g4Config = buildSaboroIaConfig({
     modelName: 'gemini-4-hydrogen',
     systemInstruction: 'teste',
   });
-  assert.equal(config.responseMimeType, 'application/json');
-  assert.equal('temperature' in config, false);
+  assert.equal(g4Config.responseMimeType, 'application/json');
+  assert.equal('temperature' in g4Config, false);
+  assert.equal(g4Config.thinkingConfig?.thinkingLevel, 'LOW');
 });
 
 test('parseAndValidateSaboroIaOutput enforces ground-truth sponsorship, drops hallucinated stores, and orders sponsored first', () => {
@@ -201,9 +210,64 @@ test('createIpRateLimiter limits requests beyond threshold', () => {
   assert.equal(limiter.checkAndRecord('1.2.3.4').allowed, true);
 });
 
-test('resolveGeminiModel falls back to gemini-4-hydrogen on corrupted env values', () => {
-  assert.equal(resolveGeminiModel('Declare ASAAS_API_KEY e ASAAS_WEBHOOK_TOKEN'), 'gemini-4-hydrogen');
-  assert.equal(resolveGeminiModel(''), 'gemini-4-hydrogen');
-  assert.equal(resolveGeminiModel('models/gemini-4-hydrogen'), 'gemini-4-hydrogen');
-  assert.equal(resolveGeminiModel('gemini-2.5-flash'), 'gemini-2.5-flash');
+test('resolveGeminiModel falls back to gemini-3.5-flash-lite on empty or corrupted env values', () => {
+  assert.equal(
+    resolveGeminiModel('Declare ASAAS_API_KEY e ASAAS_WEBHOOK_TOKEN'),
+    'gemini-3.5-flash-lite'
+  );
+  assert.equal(resolveGeminiModel(''), 'gemini-3.5-flash-lite');
+  assert.equal(resolveGeminiModel('models/gemini-3.5-flash-lite'), 'gemini-3.5-flash-lite');
+  assert.equal(resolveGeminiModel('gemini-4-hydrogen'), 'gemini-4-hydrogen');
+});
+
+test('parseAndValidateSaboroIaOutput strips raw /loja/ paths from reply and recovers mentioned stores as cards', () => {
+  const validated = validateSaboroIaRequest({
+    message: 'Entrega grátis até R$ 35',
+    cityName: 'Redenção - PA',
+    sponsoredStores: [],
+    organicStores: [
+      {
+        id: 'hSUlxO52qycX0XPH4vKjp1sqez82',
+        name: 'Saborô',
+        category: 'Restaurantes',
+        eta: '25-35 min',
+        deliveryFeeText: 'Entrega grátis',
+        rating: 5.0,
+        menu: [{ name: 'Especial Saborô', price: 29.9 }],
+      },
+      {
+        id: 'NTAeuFsp4OTTyzvmTmzrGhflTW73',
+        name: 'loja teste',
+        category: 'Restaurantes',
+        eta: '25-35 min',
+        deliveryFeeText: 'Entrega grátis',
+        rating: 4.8,
+        menu: [{ name: 'Especial teste', price: 29.9 }],
+      },
+    ],
+  });
+
+  const modelJson = JSON.stringify({
+    reply:
+      'Confira o Saborô com o prato Especial Saborô por R$ 29,90 (/loja/hSUlxO52qycX0XPH4vKjp1sqez82) e a loja teste com o Especial teste por R$ 29,90 (/loja/NTAeuFsp4OTTyzvmTmzrGhflTW73), ambos com entrega grátis!',
+    recommendations: [
+      {
+        storeId: 'hSUlxO52qycX0XPH4vKjp1sqez82',
+        storeName: 'Saborô',
+        isSponsored: false,
+        reason: 'Possui entrega grátis e prato dentro do orçamento.',
+        suggestedItems: ['Especial Saborô — R$ 29,90'],
+      },
+    ],
+  });
+
+  const parsed = parseAndValidateSaboroIaOutput(modelJson, validated.data);
+  assert.equal(
+    parsed.reply,
+    'Confira o Saborô com o prato Especial Saborô por R$ 29,90 e a loja teste com o Especial teste por R$ 29,90, ambos com entrega grátis!'
+  );
+  assert.equal(parsed.reply.includes('/loja/'), false);
+  assert.equal(parsed.recommendations.length, 2);
+  assert.equal(parsed.recommendations[1].storeId, 'NTAeuFsp4OTTyzvmTmzrGhflTW73');
+  assert.equal(parsed.recommendations[1].menuPath, '/loja/NTAeuFsp4OTTyzvmTmzrGhflTW73');
 });

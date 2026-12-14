@@ -35,6 +35,34 @@ type ChatMessage = {
   isError?: boolean;
 };
 
+function cleanAssistantReplyText(rawText: string): string {
+  return rawText
+    .replace(
+      /\[([^\]]+)\]\(\s*(?:https?:\/\/[^\s)]+)?\/loja\/[A-Za-z0-9_%-]+\/?(?:\?[^\s)]*)?\s*\)/gi,
+      (_full, label: string) => {
+        const trimmed = String(label || '').trim();
+        if (/^(?:abrir|ver|acessar)?\s*(?:o\s*)?(?:card[aá]pio|loja|link|menu|aqui)$/i.test(trimmed)) {
+          return '';
+        }
+        return trimmed;
+      }
+    )
+    .replace(
+      /\s*[\(\[]\s*(?:https?:\/\/[^\s\)\]]+)?\/loja\/[A-Za-z0-9_%-]+\/?(?:\?[^\s\)\]]*)?\s*[\)\]]/gi,
+      ''
+    )
+    .replace(/\s*\[id:\s*[^\]]+\]/gi, '')
+    .replace(
+      /\s*(?:https?:\/\/[^\s,;!?)]+)?\/loja\/[A-Za-z0-9_%-]+\/?(?:\?[^\s,;!?)]*)?/gi,
+      ''
+    )
+    .replace(/\(\s*\)|\[\s*\]/g, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([,;])(?=[A-Za-zÀ-ÿ])/g, '$1 ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const QUICK_PROMPTS = [
   'Quero um hambúrguer caprichado',
   'Pizza grande para dividir',
@@ -195,8 +223,12 @@ export function SaboroIaModal({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="w-9 h-9 rounded-2xl bg-[#D92027] text-white flex items-center justify-center shadow-xs shrink-0">
-                  <Sparkles className="w-[18px] h-[18px]" strokeWidth={2.2} />
+                <span className="w-10 h-10 rounded-full overflow-hidden bg-[radial-gradient(circle_at_50%_42%,#FFFBEB_0%,#FDE68A_100%)] border border-[#F59E0B]/45 flex items-end justify-center shadow-xs shrink-0">
+                  <img
+                    src="/assets/aistudio/IMG_3189_6f9e44b6.png"
+                    alt="Saborô IA"
+                    className="w-full h-full object-contain object-bottom pt-0.5"
+                  />
                 </span>
                 <div className="min-w-0">
                   <h2
@@ -336,7 +368,7 @@ export function SaboroIaModal({
                 ) : (
                   <div className="w-full space-y-3">
                     <div className="rounded-2xl rounded-bl-md bg-white dark:bg-[#221815] border border-[#E9E1DC] dark:border-[#3A2924] px-4 py-3 text-sm leading-relaxed text-[#241B19] dark:text-[#FFF7F2] shadow-xs">
-                      {msg.text}
+                      {cleanAssistantReplyText(msg.text)}
                     </div>
 
                     {msg.recommendations && msg.recommendations.length > 0 && (

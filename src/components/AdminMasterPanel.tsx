@@ -50,6 +50,7 @@ import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 import { MasterAdminRouletteControl } from './roulette/MasterAdminRouletteControl';
 import type { StoreReview } from '../types/reputation';
+import { isDemoStoreId } from '../utils/demoMode';
 
 interface AdminMasterPanelProps {
   stores: Restaurant[];
@@ -148,9 +149,9 @@ const CATEGORY_ICONS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
 const KNOWN_PLATFORM_CITIES = ['Redenção - PA', 'Balsas - MA', 'Riachão - MA'];
 
 export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
-  stores,
+  stores: rawStores,
   setStores,
-  coupons,
+  coupons: rawCoupons,
   onAddPopupCoupon,
   onToggleCouponActive,
   onAddStoreCoupon,
@@ -163,7 +164,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onToggleCityActive,
   boostPackages = DEFAULT_BOOST_PACKAGES,
   onUpdateBoostPackagePrice,
-  boostRequests = [],
+  boostRequests: rawBoostRequests = [],
   onApproveBoostRequest,
   onRejectBoostRequest,
   onMasterSetStoreBoost,
@@ -172,18 +173,18 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onUpdateMasterPixKey,
   masterWhatsapp = DEFAULT_MASTER_WHATSAPP,
   onUpdateMasterWhatsapp,
-  stories = [],
+  stories: rawStories = [],
   onPublishOfficialStory,
   onPublishStoreStory,
   onToggleStoryActive,
   onDeleteStory,
-  promoCards = [],
+  promoCards: rawPromoCards = [],
   promoBoostConfig = DEFAULT_PROMO_BOOST_CONFIG,
   onSavePromoCard,
   onDeletePromoCard,
   onMovePromoCardPriority,
   onSavePromoBoostConfig,
-  turbinarAds = [],
+  turbinarAds: rawTurbinarAds = [],
   onTogglePauseTurbinarAd,
   turbinarMasterPricing,
   onUpdateTurbinarMasterPricing,
@@ -194,7 +195,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onToggleStoreBlocked,
   onCreateMasterCoupon,
   authUser,
-  reviews = [],
+  reviews: rawReviews = [],
   onLocalReviewUpdated,
   onSignInGoogle,
   onSignOutGoogle,
@@ -202,6 +203,37 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onSignOutMaster,
   onToast,
 }) => {
+  const stores = useMemo(
+    () => rawStores.filter((s) => !s.isDemo && !isDemoStoreId(s.id)),
+    [rawStores]
+  );
+  const coupons = useMemo(
+    () => rawCoupons.filter((c) => !c.isDemo && !isDemoStoreId(c.restaurantId)),
+    [rawCoupons]
+  );
+  const stories = useMemo(
+    () => rawStories.filter((st) => !st.isDemo && !isDemoStoreId(st.storeId)),
+    [rawStories]
+  );
+  const promoCards = useMemo(
+    () =>
+      rawPromoCards.filter(
+        (card) => !card.isDemo && !isDemoStoreId(card.storeId) && !isDemoStoreId(card.targetStoreId)
+      ),
+    [rawPromoCards]
+  );
+  const turbinarAds = useMemo(
+    () => rawTurbinarAds.filter((ad) => !ad.isDemo && !isDemoStoreId(ad.storeId)),
+    [rawTurbinarAds]
+  );
+  const boostRequests = useMemo(
+    () => rawBoostRequests.filter((req) => !isDemoStoreId(req.storeId)),
+    [rawBoostRequests]
+  );
+  const reviews = useMemo(
+    () => rawReviews.filter((rev) => !isDemoStoreId(rev.storeId)),
+    [rawReviews]
+  );
   const [masterSubTab, setMasterSubTab] = useState<MasterSubTab>('stores');
   const [inspectedStoreId, setInspectedStoreId] = useState<string | null>(null);
   const [confirmVitrineTarget, setConfirmVitrineTarget] = useState<boolean | null>(null);

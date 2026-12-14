@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { ArrowLeft, Phone, Store } from 'lucide-react';
+import { ArrowLeft, Phone, Sparkles, Store } from 'lucide-react';
 import {
   auth,
   db,
@@ -20,6 +20,7 @@ interface AuthRestauranteProps {
   cityContext?: string;
   onLoginSuccess?: (user: User, storeData: PartnerStoreDoc | null) => void;
   onAdminMasterDetected?: (user: User) => void;
+  onEnterDemoMode?: () => void;
   onCancel?: () => void;
 }
 
@@ -28,6 +29,7 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
   cityContext,
   onLoginSuccess,
   onAdminMasterDetected,
+  onEnterDemoMode,
   onCancel,
 }) => {
   const [modoCadastro, setModoCadastro] = useState(defaultCadastro);
@@ -411,6 +413,22 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
                     : 'Ainda não tem painel? Cadastrar restaurante'}
               </button>
             </div>
+
+            {onEnterDemoMode && (
+              <div className="pt-3 border-t border-[#EADFCF] space-y-2">
+                <button
+                  type="button"
+                  onClick={onEnterDemoMode}
+                  className="w-full min-h-[46px] rounded-2xl bg-[#FFF7EC] hover:bg-[#F7EBDC] border border-[#E5CFA9] active:scale-[0.98] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#7A3E00] inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0 text-[#B45309]" />
+                  <span>Entrar no Modo Demo (Gelaê Demo)</span>
+                </button>
+                <p className="text-[11px] font-semibold text-[#6E5C52] text-center leading-snug">
+                  Teste o painel completo sem login Google, cartão ou IAM.
+                </p>
+              </div>
+            )}
           </form>
         </div>
       </div>

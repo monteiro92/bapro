@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { auth, isVerifiedAdminUser, PartnerStoreDoc } from '../firebase';
+import { createDemoFirebaseUser } from '../utils/demoMode';
 import { AuthRestaurante } from './AuthRestaurante';
 
 interface PainelRestauranteProtegidoRenderProps {
@@ -10,6 +11,9 @@ interface PainelRestauranteProtegidoRenderProps {
 
 interface PainelRestauranteProtegidoProps {
   children: (props: PainelRestauranteProtegidoRenderProps) => React.ReactNode;
+  isDemoMode?: boolean;
+  onExitDemoMode?: () => Promise<void> | void;
+  onEnterDemoMode?: () => void;
   isRoleResolved?: boolean;
   isStoreOwner?: boolean;
   onUnauthorized?: () => void;
@@ -22,6 +26,9 @@ export const PainelRestauranteProtegido: React.FC<
   PainelRestauranteProtegidoProps
 > = ({
   children,
+  isDemoMode = false,
+  onExitDemoMode,
+  onEnterDemoMode,
   isRoleResolved = true,
   isStoreOwner,
   onUnauthorized,
@@ -33,16 +40,21 @@ export const PainelRestauranteProtegido: React.FC<
   const [verificando, setVerificando] = useState(true);
 
   useEffect(() => {
+    if (isDemoMode) {
+      setVerificando(false);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, (user) => {
       setUsuario(user);
       setVerificando(false);
     });
     return () => unsub();
-  }, []);
+  }, [isDemoMode]);
 
-  const aguardandoPermissao = verificando || !isRoleResolved;
+  const aguardandoPermissao = !isDemoMode && (verificando || !isRoleResolved);
   const isAdminAccount = Boolean(usuario && isVerifiedAdminUser(usuario));
   const acessoLojistaNegado =
+    !isDemoMode &&
     !aguardandoPermissao &&
     !(isAdminAccount && Boolean(onOpenMasterPanel)) &&
     (isStoreOwner === false || (isAdminAccount && Boolean(onUnauthorized)));
@@ -74,6 +86,19 @@ export const PainelRestauranteProtegido: React.FC<
     };
   }, []);
 
+  if (isDemoMode) {
+    return (
+      <>
+        {children({
+          usuario: createDemoFirebaseUser(),
+          sair: async () => {
+            await onExitDemoMode?.();
+          },
+        })}
+      </>
+    );
+  }
+
   if (aguardandoPermissao) {
     return (
       <div className="min-h-dvh bg-[#FFF7EC] flex items-center justify-center px-6 pt-[calc(env(safe-area-inset-top,0px)+24px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)]">
@@ -95,6 +120,7 @@ export const PainelRestauranteProtegido: React.FC<
           setUsuario(u);
           if (onLoginSuccess) onLoginSuccess(u, storeData);
         }}
+        onEnterDemoMode={onEnterDemoMode}
         onCancel={onCancel}
       />
     );

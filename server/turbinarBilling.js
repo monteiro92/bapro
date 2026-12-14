@@ -143,6 +143,19 @@ async function safeGetDoc({ adminDb, collectionName, docId, restBaseUrl, idToken
   }
 }
 
+export const DEMO_STORE_ID = 'gelae-demo-store';
+
+export const DEMO_STORE_DOC = {
+  ownerId: DEMO_STORE_ID,
+  nome: 'Gelaê Demo',
+  whatsapp: '94999990000',
+  email: 'demo@gelae.app',
+  aberta: true,
+  bloqueada: false,
+  cidade: 'Redenção - PA',
+  isDemo: true,
+};
+
 export async function resolveOwnerStoreForBilling({
   adminDb,
   uid,
@@ -173,6 +186,40 @@ export async function resolveOwnerStoreForBilling({
       status: 400,
       errorCode: 'store_not_found',
       error: 'Não encontramos sua loja. Saia e entre de novo.',
+      requestId,
+    };
+  }
+
+  if (uid === DEMO_STORE_ID) {
+    if (cleanRequestedId && cleanRequestedId !== DEMO_STORE_ID) {
+      return {
+        ok: false,
+        status: 401,
+        errorCode: 'forbidden',
+        error: 'Você não tem permissão para comprar anúncios desta loja.',
+        requestId,
+      };
+    }
+    return {
+      ok: true,
+      storeId: DEMO_STORE_ID,
+      store: { ...DEMO_STORE_DOC },
+      storeRef: {
+        id: DEMO_STORE_ID,
+        path: `stores/${DEMO_STORE_ID}`,
+        async set() {},
+      },
+      isDemo: true,
+      requestId,
+    };
+  }
+
+  if (cleanRequestedId === DEMO_STORE_ID) {
+    return {
+      ok: false,
+      status: 401,
+      errorCode: 'forbidden',
+      error: 'Você não tem permissão para comprar anúncios desta loja.',
       requestId,
     };
   }

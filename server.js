@@ -1194,12 +1194,12 @@ app.post('/api/menu-scan-ai', async (req, res) => {
     console.info(
       '[menu-scan-ai]',
       JSON.stringify({
+        status: 'ok',
         storeId,
         userId,
         images: imagesCount,
         items: result.items.length,
         durationMs: Date.now() - startedAt,
-        errorCode: null,
       })
     );
 
@@ -1254,12 +1254,12 @@ app.post('/api/saboro-ia', async (req, res) => {
     console.info(
       '[saboro-ia]',
       JSON.stringify({
+        status: 'ok',
         cityName: validated.data.cityName,
         sponsoredCount: validated.data.sponsoredStores.length,
         organicCount: validated.data.organicStores.length,
         recommendations: result.recommendations.length,
         durationMs: Date.now() - startedAt,
-        errorCode: null,
       })
     );
 
@@ -1392,8 +1392,8 @@ app.put('/api/admin/turbinar-pricing', requireUser, requireAdmin, async (req, re
 
 app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, res, next) => {
   try {
-    if (req.user.firebase?.sign_in_provider === 'anonymous') {
-      return res.status(422).json({ error: 'O modo demo não pode gerar cobranças PIX reais.' });
+    if (req.user.firebase?.sign_in_provider === 'anonymous' || req.ownerStore?.isDemo || req.user?.uid === 'gelae-demo-store') {
+      return res.status(422).json({ error: 'O modo demo simula anúncios localmente e não gera cobranças PIX reais.' });
     }
 
     assertAsaasApiKey();

@@ -1,8 +1,10 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
-export function resolveGeminiModel(rawModel = process.env.GEMINI_MODEL) {
+export function resolveGeminiModel(
+  rawModel = process.env.SABORO_IA_MODEL || process.env.GEMINI_MODEL
+) {
   const cleaned = String(rawModel || '')
     .trim()
     .replace(/^models\//i, '');
@@ -14,7 +16,7 @@ export function resolveGeminiModel(rawModel = process.env.GEMINI_MODEL) {
 
 export const GEMINI_MODEL = resolveGeminiModel();
 
-export const SABORO_IA_TIMEOUT_MS = 25_000;
+export const SABORO_IA_TIMEOUT_MS = 30_000;
 export const MAX_MESSAGE_LENGTH = 500;
 export const MAX_HISTORY_TURNS = 6;
 export const MAX_SPONSORED_STORES = 25;
@@ -231,7 +233,49 @@ REGRAS ESTRITAS DE RESPOSTA:
 - Para lojas orgânicas, defina "isSponsored": false e nunca adicione "(⭐ Destaque)" a elas.
 - Quando houver opções orgânicas compatíveis disponíveis, sempre inclua 1 ou 2 opções orgânicas reais em "recommendations".
 - Em "suggestedItems", liste até 3 pratos reais da loja no formato "Nome do prato — R$ XX,XX".
+- No texto de "reply", escreva em português natural citando apenas os nomes das lojas e pratos; NUNCA escreva caminhos ou URLs como "/loja/...", links markdown nem códigos "[id: ...]" dentro de "reply" (os botões clicáveis para abrir o cardápio são exibidos automaticamente pelos itens de "recommendations").
 - Se nenhuma loja aberta tiver o que foi pedido, informe com sinceridade e sugira apenas alternativas reais disponíveis na cidade, sem forçar lojas sem relação com o pedido.`;
+}
+
+export function sanitizeSaboroIaReply(rawReply) {
+  if (typeof rawReply !== 'string' || !rawReply.trim()) return '';
+
+  let cleaned = rawReply;
+
+  // Converte links markdown [texto](/loja/id) removendo o caminho técnico
+  cleaned = cleaned.replace(
+    /\[([^\]]+)\]\(\s*(?:https?:\/\/[^\s)]+)?\/loja\/[A-Za-z0-9_%-]+\/?(?:\?[^\s)]*)?\s*\)/gi,
+    (_full, label) => {
+      const trimmedLabel = String(label || '').trim();
+      if (/^(?:abrir|ver|acessar)?\s*(?:o\s*)?(?:card[aá]pio|loja|link|menu|aqui)$/i.test(trimmedLabel)) {
+        return '';
+      }
+      return trimmedLabel;
+    }
+  );
+
+  // Remove caminhos entre parênteses ou colchetes: (/loja/id), (https://.../loja/id), [/loja/id]
+  cleaned = cleaned.replace(
+    /\s*[\(\[]\s*(?:https?:\/\/[^\s\)\]]+)?\/loja\/[A-Za-z0-9_%-]+\/?(?:\?[^\s\)\]]*)?\s*[\)\]]/gi,
+    ''
+  );
+
+  // Remove tags técnicas [id: ...] caso o modelo repita do prompt
+  cleaned = cleaned.replace(/\s*\[id:\s*[^\]]+\]/gi, '');
+
+  // Remove URLs ou caminhos /loja/id soltos no texto
+  cleaned = cleaned.replace(
+    /\s*(?:https?:\/\/[^\s,;!?)]+)?\/loja\/[A-Za-z0-9_%-]+\/?(?:\?[^\s,;!?)]*)?/gi,
+    ''
+  );
+
+  return cleaned
+    .replace(/\(\s*\)|\[\s*\]/g, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([,;])(?=[A-Za-zÀ-ÿ])/g, '$1 ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1800);
 }
 
 export function buildSaboroIaConfig({ modelName = GEMINI_MODEL, systemInstruction }) {
@@ -264,7 +308,13 @@ export function buildSaboroIaConfig({ modelName = GEMINI_MODEL, systemInstructio
     },
   };
 
-  if (!/^gemini-4-/i.test(String(modelName || ''))) {
+  const normalizedModel = String(modelName || '');
+  if (/^gemini-4-/i.test(normalizedModel)) {
+    config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+  } else if (/^gemini-3\.5-flash-lite/i.test(normalizedModel)) {
+    config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
+    config.temperature = 0.3;
+  } else {
     config.temperature = 0.3;
   }
 
@@ -293,10 +343,8 @@ export function parseAndValidateSaboroIaOutput(rawText, { sponsoredStores, organ
     throw err;
   }
 
-  const reply = String(parsed.reply || '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 1800);
+  const rawReplyText = String(parsed.reply || '');
+  const reply = sanitizeSaboroIaReply(rawReplyText);
 
   const sponsoredMap = new Map(sponsoredStores.map((s) => [s.id, s]));
   const organicMap = new Map(organicStores.map((s) => [s.id, s]));
@@ -342,6 +390,37 @@ export function parseAndValidateSaboroIaOutput(rawText, { sponsoredStores, organ
       rating: matchedStore.rating,
       reason,
       suggestedItems,
+      menuPath: `/loja/${encodeURIComponent(matchedStore.id)}`,
+    });
+  }
+
+  // Caso o modelo tenha citado /loja/<id> no texto sem incluir no array recommendations, garante o card clicável
+  const mentionedPathRegex = /\/loja\/([A-Za-z0-9_%-]+)/gi;
+  let pathMatch;
+  while ((pathMatch = mentionedPathRegex.exec(rawReplyText)) !== null) {
+    let decodedId = pathMatch[1];
+    try {
+      decodedId = decodeURIComponent(pathMatch[1]);
+    } catch {
+      // mantém literal
+    }
+    const matchedStore = sponsoredMap.get(decodedId) || organicMap.get(decodedId);
+    if (!matchedStore || seenStoreIds.has(matchedStore.id)) continue;
+    seenStoreIds.add(matchedStore.id);
+    const trueIsSponsored = sponsoredMap.has(matchedStore.id);
+    validatedRecs.push({
+      storeId: matchedStore.id,
+      storeName: matchedStore.name,
+      isSponsored: trueIsSponsored,
+      highlightLabel: trueIsSponsored ? '(⭐ Destaque)' : null,
+      category: matchedStore.category,
+      eta: matchedStore.eta,
+      deliveryFeeText: matchedStore.deliveryFeeText,
+      rating: matchedStore.rating,
+      reason: matchedStore.promoBadge || matchedStore.subtitle || 'Opção disponível no Saborô.',
+      suggestedItems: (matchedStore.menu || [])
+        .slice(0, 2)
+        .map((item) => `${item.name} — ${formatBRLServer(item.price)}`),
       menuPath: `/loja/${encodeURIComponent(matchedStore.id)}`,
     });
   }

@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowLeft, ArrowRight, LogOut, ShieldCheck, Store } from 'lucide-react';
+import { ArrowLeft, ArrowRight, LogOut, ShieldCheck, Sparkles, Store } from 'lucide-react';
 import { isVerifiedAdminUser } from '../firebase';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 
@@ -9,6 +9,7 @@ export type PortalInitialFocus = 'choice' | 'dono' | 'master';
 interface ManagementPortalProps {
   authUser: User | null;
   onOpenPartnerEmailAuth: () => void;
+  onEnterDemoMode?: () => void;
   onEnterAdmin: () => Promise<void> | void;
   onSignInGoogle: () => Promise<void> | void;
   onSignOutGoogle: () => Promise<void> | void;
@@ -18,6 +19,7 @@ interface ManagementPortalProps {
 export const ManagementPortal: React.FC<ManagementPortalProps> = ({
   authUser,
   onOpenPartnerEmailAuth,
+  onEnterDemoMode,
   onEnterAdmin,
   onSignInGoogle,
   onSignOutGoogle,
@@ -167,6 +169,17 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
                     />
                   </svg>
                   <span>Entrar com Google</span>
+                </button>
+              )}
+
+              {onEnterDemoMode && (
+                <button
+                  type="button"
+                  onClick={onEnterDemoMode}
+                  className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-[#FFF7EC] border border-[#E5CFA9] hover:bg-[#F7EBDC] active:scale-[0.99] text-xs sm:text-sm font-extrabold text-[#7A3E00] inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0 text-[#B45309]" />
+                  <span>Entrar no Modo Demo (Gelaê Demo)</span>
                 </button>
               )}
             </div>

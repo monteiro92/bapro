@@ -235,3 +235,43 @@ test('7) REST 403 when adminDb has PERMISSION_DENIED surfaces permission error i
   }
 });
 
+test('8) Demo user resolves Gelaê Demo without Firestore/Admin SDK and never returns store_not_found', async () => {
+  const brokenDb = {
+    collection() {
+      throw new Error('Firestore should not be called in Demo Mode');
+    },
+  };
+  const res = await resolveOwnerStoreForBilling({
+    adminDb: brokenDb,
+    uid: 'gelae-demo-store',
+    requestedStoreId: 'gelae-demo-store',
+    projectId: 'proj-1',
+    databaseId: 'db-1',
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.isDemo, true);
+  assert.equal(res.storeId, 'gelae-demo-store');
+  assert.equal(res.store.nome, 'Gelaê Demo');
+});
+
+test('9) Non-demo user requesting gelae-demo-store returns forbidden cleanly', async () => {
+  const brokenDb = {
+    collection() {
+      throw new Error('Firestore should not be called for cross-tenant demo request');
+    },
+  };
+  const res = await resolveOwnerStoreForBilling({
+    adminDb: brokenDb,
+    uid: 'other-real-user',
+    requestedStoreId: 'gelae-demo-store',
+    projectId: 'proj-1',
+    databaseId: 'db-1',
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 401);
+  assert.equal(res.errorCode, 'forbidden');
+});
+
+

@@ -7,7 +7,25 @@ interface StoriesBarProps {
   stores: Restaurant[];
   viewedStoryIds: string[];
   onOpenStory: (storyId: string) => void;
+  onOpenSaboroIa?: () => void;
 }
+
+const OFFICIAL_SABORO_IA_STORY: PromoStory = {
+  id: 'story-oficial-saboro',
+  storeId: 'saboro-oficial',
+  storeName: 'Saborô IA',
+  shortLabel: 'Saborô IA',
+  avatarIcon: '👑',
+  avatarBgHex: '#FEF08A',
+  avatarUrl: '/assets/aistudio/IMG_3189_6f9e44b6.png',
+  badgeText: 'IA',
+  title: 'Assistente Saborô IA',
+  imageUrl: '/assets/aistudio/IMG_3189_6f9e44b6.png',
+  isOfficial: true,
+  createdAt: '2025-01-01T00:00:00.000Z',
+  expiresAt: '2028-12-31T23:59:59.000Z',
+  active: true,
+};
 
 function getStoryBadgeStyle(badgeText?: string): string {
   const normalized = (badgeText || '').toLowerCase();
@@ -32,6 +50,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
   stores,
   viewedStoryIds,
   onOpenStory,
+  onOpenSaboroIa,
 }) => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -40,7 +59,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
-  const activeStories = stories
+  const filteredStories = stories
     .filter((story) => {
       if (story.active === false) return false;
       const exp = Date.parse(story.expiresAt);
@@ -54,6 +73,14 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
       return Date.parse(b.createdAt) - Date.parse(a.createdAt);
     });
 
+  const hasOfficialStory = filteredStories.some(
+    (s) => s.id === 'story-oficial-saboro' || s.storeId === 'saboro-oficial'
+  );
+  const activeStories =
+    onOpenSaboroIa && !hasOfficialStory
+      ? [OFFICIAL_SABORO_IA_STORY, ...filteredStories]
+      : filteredStories;
+
   if (activeStories.length === 0) return null;
 
   return (
@@ -64,7 +91,10 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
         }`}
       >
         {activeStories.map((story) => {
-          const isViewed = viewedStoryIds.includes(story.id);
+          const isSaboroIaCircle =
+            Boolean(onOpenSaboroIa) &&
+            (story.id === 'story-oficial-saboro' || story.storeId === 'saboro-oficial');
+          const isViewed = isSaboroIaCircle ? false : viewedStoryIds.includes(story.id);
           const matchedStore = stores.find((s) => s.id === story.storeId);
           const theme = matchedStore
             ? getStoreAvatarTheme(matchedStore)
@@ -75,13 +105,18 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
               };
           const useMascotAvatar = Boolean(story.avatarUrl);
           const thumbUrl = story.avatarUrl || story.imageUrl || matchedStore?.logoUrl;
+          const badgeLabel = isSaboroIaCircle ? 'IA' : story.badgeText;
 
           return (
             <button
               key={story.id}
               type="button"
-              onClick={() => onOpenStory(story.id)}
-              aria-label={`Ver story de ${story.storeName}: ${story.title}`}
+              onClick={() => (isSaboroIaCircle ? onOpenSaboroIa?.() : onOpenStory(story.id))}
+              aria-label={
+                isSaboroIaCircle
+                  ? 'Abrir assistente Saborô IA'
+                  : `Ver story de ${story.storeName}: ${story.title}`
+              }
               className="flex flex-col items-center shrink-0 w-[63px] sm:w-[76px] group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB52E] rounded-2xl py-0.5"
             >
               <div className="relative flex flex-col items-center">
@@ -127,20 +162,20 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
                 </div>
 
                 {/* Selo inferior sobreposto */}
-                {story.badgeText && (
+                {badgeLabel && (
                   <span
                     className={`-mt-2.5 z-10 px-1.5 sm:px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold leading-tight shadow-sm whitespace-nowrap ${getStoryBadgeStyle(
-                      story.badgeText
+                      badgeLabel
                     )}`}
                   >
-                    {story.badgeText}
+                    {badgeLabel}
                   </span>
                 )}
               </div>
 
               {/* Nome do restaurante */}
               <span className="mt-1.5 text-[10.5px] sm:text-[12px] font-medium text-[var(--saboro-text)] truncate w-full text-center leading-tight">
-                {story.shortLabel || story.storeName}
+                {isSaboroIaCircle ? 'Saborô' : story.shortLabel || story.storeName}
               </span>
             </button>
           );

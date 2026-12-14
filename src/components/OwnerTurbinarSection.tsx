@@ -88,6 +88,21 @@ interface MyAdDisplayItem {
   turbinarAd?: TurbinarAdDoc;
 }
 
+export interface DemoAdArtifactsPayload {
+  storyDraft?: {
+    title: string;
+    subtitle?: string;
+    badgeText: string;
+    priceLabel?: string;
+    couponCode?: string;
+    imageUrl: string;
+  };
+  promoCard?: Record<string, unknown>;
+  bannerHeadline?: string;
+  fomeDeliveryNote?: string;
+  vitrineComboText?: string;
+}
+
 export interface OwnerTurbinarSectionProps {
   user?: User | null;
   store: Restaurant;
@@ -99,6 +114,11 @@ export interface OwnerTurbinarSectionProps {
   boostRequests?: BoostRequest[];
   promoBoostConfig?: PromoBoostConfig;
   turbinarMasterPricing?: TurbinarMasterPricing;
+  isDemoMode?: boolean;
+  onDemoCreateAd?: (ad: TurbinarAdDoc, artifacts?: DemoAdArtifactsPayload) => void;
+  onDemoConfirmAd?: (adId: string) => void;
+  onDemoCancelAd?: (adId: string) => void;
+  onDemoRenewAd?: (adId: string, nextQrExpiresAt: string) => void;
   onCpfCnpjSaved?: (cpfCnpj: string) => void;
   onEnsureNotBlocked?: () => boolean;
   onToast: (msg: string) => void;
@@ -190,6 +210,11 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
   boostRequests = [],
   promoBoostConfig = DEFAULT_PROMO_BOOST_CONFIG,
   turbinarMasterPricing = DEFAULT_TURBINAR_MASTER_PRICING,
+  isDemoMode = false,
+  onDemoCreateAd,
+  onDemoConfirmAd,
+  onDemoCancelAd,
+  onDemoRenewAd,
   onCpfCnpjSaved,
   onEnsureNotBlocked,
   onToast,
@@ -579,6 +604,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
 
   const checkChargeStatus = useCallback(
     async (paymentId: string, silent = true) => {
+      if (isDemoMode) return;
       const activeUser = getAuthUser();
       if (!activeUser) return;
       if (!silent) setCheckingPayment(true);
@@ -655,13 +681,14 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
 
   // Gentle 5s polling backup while QR payment sheet is open and awaiting payment
   useEffect(() => {
+    if (isDemoMode) return;
     if (!activeSpaceKey || sheetStep !== 'payment' || !activeCharge?.paymentId) return;
     if (activeCharge.status !== 'aguardando_pagamento') return;
     const timer = window.setInterval(() => {
       void checkChargeStatus(activeCharge.paymentId, true);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [activeSpaceKey, sheetStep, activeCharge?.paymentId, activeCharge?.status, checkChargeStatus]);
+  }, [isDemoMode, activeSpaceKey, sheetStep, activeCharge?.paymentId, activeCharge?.status, checkChargeStatus]);
 
   const openSpaceSheet = (spaceKey: TurbinarSpaceKey) => {
     if (onEnsureNotBlocked && !onEnsureNotBlocked()) return;
@@ -740,7 +767,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
     setUploadingStoryImg(true);
     try {
       const currentUser = getAuthUser();
-      if (currentUser && !currentUser.isAnonymous) {
+      if (!isDemoMode && currentUser && !currentUser.isAnonymous) {
         const storagePath = `destaques/${store.id}/story-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
         const imageRef = ref(storage, storagePath);
         await uploadBytes(imageRef, file, { contentType: file.type });
@@ -777,7 +804,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
     setUploadingCardImg(true);
     try {
       const currentUser = getAuthUser();
-      if (currentUser && !currentUser.isAnonymous) {
+      if (!isDemoMode && currentUser && !currentUser.isAnonymous) {
         const storagePath = `destaques/${store.id}/card-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
         const imageRef = ref(storage, storagePath);
         await uploadBytes(imageRef, file, { contentType: file.type });
@@ -856,23 +883,25 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
       return;
     }
 
-    const activeUser = getAuthUser();
-    if (!activeUser) {
-      setFormError('Faça login com sua conta de loja para gerar cobranças PIX.');
-      return;
-    }
-    if (activeUser.isAnonymous) {
-      setFormError('No modo demonstração não é possível emitir cobranças PIX reais.');
-      return;
+    if (!isDemoMode) {
+      const activeUser = getAuthUser();
+      if (!activeUser) {
+        setFormError('Faça login com sua conta de loja para gerar cobranças PIX.');
+        return;
+      }
+      if (activeUser.isAnonymous) {
+        setFormError('No modo demonstração não é possível emitir cobranças PIX reais.');
+        return;
+      }
     }
 
     const cpfCnpjDigits = storedValidCpfCnpj || digitsOnly(cpfCnpjInput);
-    if (!isValidCpfCnpj(cpfCnpjDigits)) {
+    if (!isDemoMode && !isValidCpfCnpj(cpfCnpjDigits)) {
       setFormError('Informe um CPF ou CNPJ válido para emissão do PIX.');
       return;
     }
 
-    let storyDraftPayload: Record<string, string | undefined> | undefined;
+    let storyDraftPayload: DemoAdArtifactsPayload['storyDraft'] | undefined;
     let promoCardPayload: Record<string, unknown> | undefined;
 
     if (activeSpaceKey === 'story_48h') {
@@ -907,6 +936,68 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
       }
     }
 
+    if (isDemoMode) {
+      const now = Date.now();
+      const adId = `demo-ad-${now}`;
+      const paymentId = `demo-pix-${now}`;
+      const durationHours = activeSpaceKey === 'story_48h' ? 48 : 168;
+      const qrExpiresAt = new Date(now + 30 * 60000).toISOString();
+      const simulatedPayload = `00020126580014BR.GOV.BCB.PIX0136gelae-demo-${adId}5204000053039865802BR5910GELAE DEMO6009REDENCAO6304DEMO`;
+      const subtitle =
+        storyDraftPayload?.title ||
+        (typeof promoCardPayload?.title === 'string' ? promoCardPayload.title : '') ||
+        bannerHeadline.trim() ||
+        vitrineComboText.trim() ||
+        fomeDeliveryNote.trim() ||
+        activeCatalogItem.name;
+
+      const demoAd: TurbinarAdDoc = {
+        id: adId,
+        storeId: store.id,
+        storeName: store.name,
+        spaceId: activeSpaceKey,
+        spaceTitle: activeCatalogItem.name,
+        subtitle,
+        amount: activeCatalogItem.price,
+        durationHours,
+        status: 'aguardando_pagamento',
+        paymentId,
+        paymentStatus: 'PENDING',
+        pixPayload: simulatedPayload,
+        qrExpiresAt,
+        createdAt: new Date(now).toISOString(),
+        isDemo: true,
+      };
+
+      onDemoCreateAd?.(demoAd, {
+        storyDraft: storyDraftPayload,
+        promoCard: promoCardPayload,
+        bannerHeadline: bannerHeadline.trim() || undefined,
+        fomeDeliveryNote: fomeDeliveryNote.trim() || undefined,
+        vitrineComboText: vitrineComboText.trim() || undefined,
+      });
+
+      setActiveCharge({
+        adId,
+        paymentId,
+        spaceId: activeSpaceKey,
+        spaceName: activeCatalogItem.name,
+        amount: activeCatalogItem.price,
+        durationHours,
+        payload: simulatedPayload,
+        encodedImage: null,
+        qrExpiresAt,
+        status: 'aguardando_pagamento',
+      });
+      setPixCopied(false);
+      setPaymentError('');
+      setSheetStep('payment');
+      onToast('MODO DEMO: simulação de PIX criada sem cobrança real.');
+      return;
+    }
+
+    const activeUser = getAuthUser();
+    if (!activeUser) return;
     setCreatingCharge(true);
     try {
       const token = await activeUser.getIdToken();
@@ -987,6 +1078,22 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
 
   const handleRenewQrCode = async () => {
     if (!activeCharge?.paymentId) return;
+    if (isDemoMode) {
+      const nextQrExpiresAt = new Date(Date.now() + 30 * 60000).toISOString();
+      onDemoRenewAd?.(activeCharge.adId, nextQrExpiresAt);
+      setActiveCharge((prev) =>
+        prev
+          ? {
+              ...prev,
+              qrExpiresAt: nextQrExpiresAt,
+              status: 'aguardando_pagamento',
+            }
+          : prev
+      );
+      setPixCopied(false);
+      onToast('Novo código simulado gerado (MODO DEMO).');
+      return;
+    }
     const activeUser = getAuthUser();
     if (!activeUser) return;
     setRenewingQr(true);
@@ -1038,6 +1145,12 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
       closeSheet();
       return;
     }
+    if (isDemoMode) {
+      onDemoCancelAd?.(activeCharge.adId);
+      onToast('Simulação de anúncio cancelada.');
+      closeSheet();
+      return;
+    }
     const activeUser = getAuthUser();
     if (!activeUser) {
       closeSheet();
@@ -1057,6 +1170,14 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
     } finally {
       setCancellingCharge(false);
     }
+  };
+
+  const handleDemoSimulatePayment = () => {
+    if (!activeCharge) return;
+    onDemoConfirmAd?.(activeCharge.adId);
+    setActiveCharge((prev) => (prev ? { ...prev, status: 'no_ar' } : prev));
+    setSheetStep('confirmation');
+    onToast('MODO DEMO: anúncio ativado gratuitamente para testes!');
   };
 
   const handleGoToMyAds = () => {
@@ -1081,6 +1202,15 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
       aria-label="Turbinar sua loja"
       className="space-y-5 font-['Inter',sans-serif] text-[#1F1A17]"
     >
+      {isDemoMode && (
+        <div className="rounded-[24px] bg-[#FFF4DC] border border-[#E5CFA9] px-4 py-3 text-xs text-[#7A3E00] space-y-1">
+          <p className="font-extrabold">MODO DEMO · Simulação gratuita sem pagamento real</p>
+          <p className="leading-relaxed">
+            Teste a criação de anúncios sem CPF/CNPJ, cartão ou cobrança PIX real. Tudo fica salvo apenas na sessão de demonstração.
+          </p>
+        </div>
+      )}
+
       {/* a) RESUMO */}
       <div className="space-y-2.5">
         <h2 className="text-base font-bold text-[#1F1A17] px-0.5">Resumo</h2>
@@ -1881,8 +2011,8 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                   </div>
                 )}
 
-              {/* CPF/CNPJ da loja antes da primeira compra */}
-              {sheetStep === 'config' && !storedValidCpfCnpj && (
+              {/* CPF/CNPJ da loja antes da primeira compra (oculto no MODO DEMO) */}
+              {sheetStep === 'config' && !isDemoMode && !storedValidCpfCnpj && (
                 <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 space-y-2">
                   <label
                     htmlFor="turbinar-cpf-cnpj"
@@ -1963,8 +2093,12 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                     )}
 
                     {/* Status line updating by itself */}
-                    <div className="flex items-center justify-center gap-2 text-xs font-semibold">
-                      {isPaymentExpired ? (
+                    <div className="flex items-center justify-center gap-2 text-xs font-semibold text-center">
+                      {isDemoMode ? (
+                        <span className="text-[#7A3E00] font-bold">
+                          MODO DEMO: nenhuma cobrança real será feita. Toque em confirmar abaixo para testar.
+                        </span>
+                      ) : isPaymentExpired ? (
                         <span className="text-[#C62F2B]">Expirado</span>
                       ) : activeCharge.status === 'cancelado' ? (
                         <span className="text-[#C62F2B]">Cancelado</span>
@@ -2079,7 +2213,11 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                       <span>Gerando PIX...</span>
                     </>
                   ) : activeCatalogItem.price !== null && activeCatalogItem.price > 0 ? (
-                    <span>Pagar {formatBRL(activeCatalogItem.price)} via PIX</span>
+                    <span>
+                      {isDemoMode
+                        ? 'Simular PIX Grátis (MODO DEMO)'
+                        : `Pagar ${formatBRL(activeCatalogItem.price)} via PIX`}
+                    </span>
                   ) : (
                     <span>Valor a definir pelo Master</span>
                   )}
@@ -2097,7 +2235,16 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                     {cancellingCharge ? 'Cancelando...' : 'Cancelar'}
                   </button>
 
-                  {isPaymentExpired ? (
+                  {isDemoMode ? (
+                    <button
+                      type="button"
+                      onClick={handleDemoSimulatePayment}
+                      className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#1E7A3E] hover:bg-[#166030] text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2.2} />
+                      <span>Simular Pagamento Confirmado</span>
+                    </button>
+                  ) : isPaymentExpired ? (
                     <button
                       type="button"
                       disabled={renewingQr}

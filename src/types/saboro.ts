@@ -67,6 +67,7 @@ export interface BranchOrder {
   rouletteCouponCode?: string;
   rouletteDiscount?: number;
   freeShippingApplied?: boolean;
+  isDemo?: boolean;
 }
 
 export interface StoreNeighborhoodFee {
@@ -137,6 +138,7 @@ export interface TurbinarAdDoc {
   };
   cardDraft?: Partial<PromoCarouselCard>;
   updatedAt?: string;
+  isDemo?: boolean;
 }
 
 export interface PublicStoreBoostDoc {
@@ -218,6 +220,7 @@ export interface PromoCarouselCard {
   pausedRemainingMs?: number;
   createdAt: string;
   updatedAt?: string;
+  isDemo?: boolean;
 }
 
 export interface PromoBoostConfig {
@@ -292,6 +295,7 @@ export interface PromoStory {
   active?: boolean;
   pausedRemainingMs?: number;
   turbinarAdId?: string;
+  isDemo?: boolean;
 }
 
 export interface Restaurant {
@@ -331,6 +335,7 @@ export interface Restaurant {
   rouletteConfig?: StoreRouletteConfig;
   kitchenPrintConfig?: KitchenPrintConfig;
   reputationSummary?: StoreReputationSummary;
+  isDemo?: boolean;
 }
 
 export interface Coupon {
@@ -352,6 +357,7 @@ export interface Coupon {
   active?: boolean;
   isPopup?: boolean;
   expiresAt?: string;
+  isDemo?: boolean;
 }
 
 export interface Neighborhood {

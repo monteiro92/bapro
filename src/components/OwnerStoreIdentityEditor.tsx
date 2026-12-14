@@ -4,6 +4,7 @@ import { Check, Image as ImageIcon, Palette, Upload, X } from 'lucide-react';
 import { STORE_ICON_OPTIONS } from '../data/saboroData';
 import { auth, storage } from '../firebase';
 import { CategoryKey } from '../types/saboro';
+import { isDemoStoreId } from '../utils/demoMode';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 
 const CATEGORIES: Exclude<CategoryKey, 'Todos'>[] = [
@@ -54,7 +55,8 @@ function readAndCompressLogoFile(file: File, maxSizePx = 320): Promise<string> {
 }
 
 export async function uploadStoreLogoPhoto(
-  file: File
+  file: File,
+  options?: { skipRemote?: boolean }
 ): Promise<{ url: string; storedRemotely: boolean }> {
   if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
     throw new Error('Envie uma imagem JPG, PNG, WebP ou GIF.');
@@ -65,7 +67,7 @@ export async function uploadStoreLogoPhoto(
 
   const localPreview = await readAndCompressLogoFile(file);
   const currentUid = auth.currentUser?.uid;
-  if (!currentUid) {
+  if (options?.skipRemote || !currentUid) {
     return { url: localPreview, storedRemotely: false };
   }
 
@@ -133,7 +135,9 @@ export const OwnerStoreIdentityEditor: React.FC<OwnerStoreIdentityEditorProps> =
 
     setUploading(true);
     try {
-      const { url } = await uploadStoreLogoPhoto(file);
+      const { url } = await uploadStoreLogoPhoto(file, {
+        skipRemote: isDemoStoreId(storeId),
+      });
       setDraftLogoUrl(url);
       onToast('Foto da logo carregada!');
     } catch (error) {

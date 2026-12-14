@@ -11,7 +11,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { ArrowLeft, Camera, Check, LogOut, ShieldAlert, Store } from 'lucide-react';
+import { ArrowLeft, Camera, Check, LogOut, RotateCcw, ShieldAlert, Sparkles, Store } from 'lucide-react';
 import {
   OwnerCouponsSection,
   OwnerMenuSection,
@@ -19,7 +19,7 @@ import {
 } from './OwnerMenuAndCoupons';
 import { OwnerStoreIdentityEditor, uploadStoreLogoPhoto } from './OwnerStoreIdentityEditor';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
-import { OwnerTurbinarSection } from './OwnerTurbinarSection';
+import { DemoAdArtifactsPayload, OwnerTurbinarSection } from './OwnerTurbinarSection';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 import {
@@ -121,6 +121,13 @@ export interface PainelRestauranteProps {
   onSyncCustomerOrderStatus?: (orderId: string, status: OrderStatus) => void;
   reviews?: StoreReview[];
   onLocalReviewUpdated?: (review: StoreReview) => void;
+  isDemoMode?: boolean;
+  onResetDemoData?: () => void;
+  demoTurbinarAds?: TurbinarAdDoc[];
+  onDemoCreateAd?: (ad: TurbinarAdDoc, artifacts?: DemoAdArtifactsPayload) => void;
+  onDemoConfirmAd?: (adId: string) => void;
+  onDemoCancelAd?: (adId: string) => void;
+  onDemoRenewAd?: (adId: string, nextQrExpiresAt: string) => void;
   onExitToClient?: () => void;
   onToast?: (msg: string) => void;
 }
@@ -175,6 +182,13 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   onSyncCustomerOrderStatus,
   reviews: externalReviews = [],
   onLocalReviewUpdated,
+  isDemoMode = false,
+  onResetDemoData,
+  demoTurbinarAds = [],
+  onDemoCreateAd,
+  onDemoConfirmAd,
+  onDemoCancelAd,
+  onDemoRenewAd,
   onExitToClient,
   onToast,
 }) => {
@@ -261,6 +275,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
   // Escuta documento exclusivo da própria loja: stores/{user.uid}
   useEffect(() => {
+    if (isDemoMode) {
+      setRemoteStore(null);
+      setLoadingStore(false);
+      return;
+    }
     const unsub = onSnapshot(
       doc(db, 'stores', user.uid),
       (snap) => {
@@ -277,10 +296,14 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       }
     );
     return () => unsub();
-  }, [user.uid]);
+  }, [isDemoMode, user.uid]);
 
   // Escuta status público (inclui bloqueada e adsTabEnabled definidos pelo Master)
   useEffect(() => {
+    if (isDemoMode) {
+      setStoreStatusDoc(null);
+      return;
+    }
     const unsub = onSnapshot(
       doc(db, 'store_status', user.uid),
       (snap) => {
@@ -303,10 +326,14 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       }
     );
     return () => unsub();
-  }, [user.uid]);
+  }, [isDemoMode, user.uid]);
 
   // Escuta pedidos ao vivo exclusivamente desta loja: orders where restaurantId == user.uid
   useEffect(() => {
+    if (isDemoMode) {
+      setRemoteOrders([]);
+      return;
+    }
     const q = query(
       collection(db, 'orders'),
       where('restaurantId', '==', user.uid),
@@ -323,26 +350,38 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       }
     );
     return () => unsub();
-  }, [user.uid]);
+  }, [isDemoMode, user.uid]);
 
   // Escuta cupom próprio da loja no Firestore
   useEffect(() => {
+    if (isDemoMode) {
+      setFirestoreCoupons(null);
+      return;
+    }
     const unsub = subscribeOwnStoreCoupons(user.uid, (docs) => {
       setFirestoreCoupons(docs);
     });
     return () => unsub();
-  }, [user.uid]);
+  }, [isDemoMode, user.uid]);
 
   // Escuta anúncios pagos via PIX Asaas da loja em tempo real
   useEffect(() => {
+    if (isDemoMode) {
+      setTurbinarAds([]);
+      return;
+    }
     const unsub = subscribeStoreTurbinarAds(user.uid, (ads) => {
       setTurbinarAds(ads);
     });
     return () => unsub();
-  }, [user.uid]);
+  }, [isDemoMode, user.uid]);
 
   // Escuta recursos públicos da loja (acesso à roleta liberado pelo Master)
   useEffect(() => {
+    if (isDemoMode) {
+      setPublicStoreRouletteConfig(ownStore?.rouletteConfig);
+      return;
+    }
     const unsub = onSnapshot(
       doc(db, 'store_public_features', user.uid),
       (snap) => {
@@ -358,15 +397,19 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       }
     );
     return () => unsub();
-  }, [user.uid]);
+  }, [isDemoMode, user.uid, ownStore?.rouletteConfig]);
 
   // Escuta avaliações verificadas da loja
   useEffect(() => {
+    if (isDemoMode) {
+      setRemoteReviews([]);
+      return;
+    }
     const unsub = subscribeStoreReviews(user.uid, (docs) => {
       setRemoteReviews(docs);
     });
     return () => unsub();
-  }, [user.uid]);
+  }, [isDemoMode, user.uid]);
 
   const remoteStoreExtended = remoteStore as (PartnerStoreDoc & { cidade?: string }) | null;
 
@@ -594,6 +637,16 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
     onUpdateOwnStore?.({ isOpen: nextOpen });
 
+    if (isDemoMode) {
+      notify(
+        nextOpen
+          ? `${storeName} aberta no App Cliente (Demo)!`
+          : `${storeName} pausada no App Cliente (Demo).`
+      );
+      setTogglingOpen(false);
+      return;
+    }
+
     try {
       if (remoteStore) {
         await updateDoc(doc(db, 'stores', user.uid), {
@@ -785,12 +838,14 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       isPopup: false,
     };
 
-    try {
-      await saveOwnStoreCouponFirestore(user.uid, savedCoupon);
-    } catch {
-      if (remoteStore) {
-        notify('Não foi possível salvar o cupom na nuvem. Verifique o status da sua loja.');
-        return;
+    if (!isDemoMode) {
+      try {
+        await saveOwnStoreCouponFirestore(user.uid, savedCoupon);
+      } catch {
+        if (remoteStore) {
+          notify('Não foi possível salvar o cupom na nuvem. Verifique o status da sua loja.');
+          return;
+        }
       }
     }
 
@@ -860,7 +915,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       cleanLogo === '' ||
       (/^https?:\/\//.test(cleanLogo) || cleanLogo.startsWith('/')) && cleanLogo.length <= 500;
 
-    if (remoteStore) {
+    if (!isDemoMode && remoteStore) {
       try {
         await updateDoc(doc(db, 'stores', user.uid), {
           categoria: patch.category,
@@ -885,7 +940,9 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
     setUploadingLogo(true);
     try {
-      const { url } = await uploadStoreLogoPhoto(file);
+      const { url } = await uploadStoreLogoPhoto(file, {
+        skipRemote: isDemoMode || user.uid === 'gelae-demo-store',
+      });
       await handleUpdateStoreIdentity({
         category: currentRestaurantObj.category,
         icon: getStoreAvatarTheme(currentRestaurantObj).icon,
@@ -934,7 +991,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       });
     }
 
-    if (remoteOrders.some((ro) => ro.id.replace(/^#/, '').toLowerCase() === key)) {
+    if (!isDemoMode && remoteOrders.some((ro) => ro.id.replace(/^#/, '').toLowerCase() === key)) {
       await incrementOrderPrintCountFirestore(cleanId, meta);
     }
   };
@@ -942,6 +999,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   const handleSaveKitchenPrintConfig = async (nextConfig: KitchenPrintConfig) => {
     if (!ensureNotBlocked()) return;
     onUpdateOwnStore?.({ kitchenPrintConfig: nextConfig });
+    if (isDemoMode) return;
     const ok = await saveKitchenPrintConfigFirestore(user.uid, nextConfig);
     if (!ok && remoteStore) {
       notify('Configuração salva localmente; verifique sua conexão com a nuvem.');
@@ -952,6 +1010,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     if (!ensureNotBlocked()) return;
     setPublicStoreRouletteConfig(nextConfig);
     onUpdateOwnStore?.({ rouletteConfig: nextConfig });
+    if (isDemoMode) return;
     const ok = await saveStoreRouletteSettingsFirestore(
       user.uid,
       nextConfig.storeSettings,
@@ -971,10 +1030,12 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
   const handleSaveQuickPromotionCoupon = async (coupon: Coupon) => {
     if (!ensureNotBlocked()) return;
-    try {
-      await saveOwnStoreCouponFirestore(user.uid, coupon);
-    } catch {
-      // fallback local
+    if (!isDemoMode) {
+      try {
+        await saveOwnStoreCouponFirestore(user.uid, coupon);
+      } catch {
+        // fallback local
+      }
     }
     setLocalCoupons([coupon]);
     if (onSaveOwnCoupon) {
@@ -1037,6 +1098,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             <span className="px-2.5 py-0.5 rounded-full bg-[#1F1A17] text-white text-[10px] font-bold whitespace-nowrap">
               Dono
             </span>
+            {isDemoMode && (
+              <span className="px-2.5 py-0.5 rounded-full bg-[#F2B632] text-[#2B0F10] text-[10px] font-black tracking-wide whitespace-nowrap">
+                MODO DEMO
+              </span>
+            )}
           </div>
 
           <div className="shrink-0">
@@ -1054,6 +1120,50 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
       <main className="flex-1 w-full overflow-y-auto overscroll-contain">
         <div className="max-w-3xl mx-auto px-3.5 sm:px-4 pt-4 sm:pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-4">
+        {isDemoMode && (
+          <div
+            role="region"
+            aria-label="Aviso de Modo Demonstração"
+            className="rounded-[24px] p-4 sm:p-5 bg-[#FFF4DC] border-2 border-[#E5B85C] text-[#5C3000] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-xs"
+          >
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F2B632] text-[#2B0F10] text-[11px] font-black tracking-wide">
+                  <Sparkles className="w-3 h-3 shrink-0" />
+                  <span>MODO DEMO</span>
+                </span>
+                <h2 className="text-sm font-extrabold text-[#3E2000]">
+                  Loja fictícia Gelaê Demo ativa
+                </h2>
+              </div>
+              <p className="text-xs leading-relaxed text-[#6E4008]">
+                Ambiente isolado para testes sem Firebase Admin, cartão ou IAM. Os pedidos e faturamento aqui são fictícios e não alteram nem contam como vendas reais.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {onResetDemoData && (
+                <button
+                  type="button"
+                  onClick={onResetDemoData}
+                  className="min-h-[40px] px-3.5 py-2 rounded-full bg-white hover:bg-[#FFF9ED] border border-[#DFB974] text-[#5C3000] text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  <span>Restaurar demo</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void onLogout()}
+                className="min-h-[40px] px-3.5 py-2 rounded-full bg-[#2B0F10] hover:bg-[#43181A] text-[#FFF6E6] text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span>Sair do Demo</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {isBlocked && (
           <div
             role="alert"
@@ -1072,7 +1182,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         )}
 
         {/* Card de Cadastro Inicial (exibe sempre que stores/{uid} não existe no Firestore) */}
-        {!loadingStore && !remoteStore && (
+        {!loadingStore && !remoteStore && !isDemoMode && (
           <form
             onSubmit={handleCreateQuickStore}
             className="bg-white rounded-[24px] p-4 sm:p-5 border border-[#E9DCC8] shadow-xs space-y-3.5"
@@ -1397,6 +1507,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             storeName={storeName}
             reviews={mergedReviews}
             orders={mergedOrders}
+            isDemoMode={isDemoMode}
             onLocalReviewUpdated={(updatedReview) => {
               setRemoteReviews((prev) =>
                 prev.map((r) => (r.id === updatedReview.id ? updatedReview : r))
@@ -1469,11 +1580,16 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             storeCoupons={storeCoupons}
             storePromoCards={storePromoCards}
             storeStories={storeStories}
-            turbinarAds={turbinarAds}
+            turbinarAds={isDemoMode ? demoTurbinarAds : turbinarAds}
             boostPackages={boostPackages}
             boostRequests={boostRequests}
             promoBoostConfig={promoBoostConfig}
             turbinarMasterPricing={turbinarMasterPricing}
+            isDemoMode={isDemoMode}
+            onDemoCreateAd={onDemoCreateAd}
+            onDemoConfirmAd={onDemoConfirmAd}
+            onDemoCancelAd={onDemoCancelAd}
+            onDemoRenewAd={onDemoRenewAd}
             onCpfCnpjSaved={(cpfCnpj) => onUpdateOwnStore?.({ cpfCnpj })}
             onEnsureNotBlocked={ensureNotBlocked}
             onToast={notify}

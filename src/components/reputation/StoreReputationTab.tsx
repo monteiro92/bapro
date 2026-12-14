@@ -13,6 +13,7 @@ interface StoreReputationTabProps {
   storeName: string;
   reviews: StoreReview[];
   orders: BranchOrder[];
+  isDemoMode?: boolean;
   onLocalReviewUpdated?: (review: StoreReview) => void;
   onToast: (message: string) => void;
 }
@@ -22,6 +23,7 @@ export const StoreReputationTab: React.FC<StoreReputationTabProps> = ({
   storeName,
   reviews,
   orders,
+  isDemoMode = false,
   onLocalReviewUpdated,
   onToast,
 }) => {
@@ -60,7 +62,9 @@ export const StoreReputationTab: React.FC<StoreReputationTabProps> = ({
     }
     setBusyId(review.id);
     try {
-      await replyToStoreReviewFirestore(review.id, text).catch(() => false);
+      if (!isDemoMode) {
+        await replyToStoreReviewFirestore(review.id, text).catch(() => false);
+      }
       onLocalReviewUpdated?.({
         ...review,
         storeReply: text,
@@ -77,7 +81,9 @@ export const StoreReputationTab: React.FC<StoreReputationTabProps> = ({
     if (review.flaggedForModeration) return;
     setBusyId(review.id);
     try {
-      await flagStoreReviewFirestore(review.id, 'Solicitação de revisão pelo lojista').catch(() => false);
+      if (!isDemoMode) {
+        await flagStoreReviewFirestore(review.id, 'Solicitação de revisão pelo lojista').catch(() => false);
+      }
       onLocalReviewUpdated?.({
         ...review,
         flaggedForModeration: true,

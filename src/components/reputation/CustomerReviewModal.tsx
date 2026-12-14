@@ -6,6 +6,7 @@ import {
   StoreReview,
 } from '../../types/reputation';
 import { createStoreReviewFirestore } from '../../firebase';
+import { isDemoStoreId } from '../../utils/demoMode';
 
 interface CustomerReviewModalProps {
   open: boolean;
@@ -48,15 +49,17 @@ export const CustomerReviewModal: React.FC<CustomerReviewModalProps> = ({
     if (submitting) return;
     setSubmitting(true);
     try {
-      const saved = await createStoreReviewFirestore({
-        storeId,
-        orderId,
-        orderCode,
-        customerName,
-        rating,
-        tags: selectedTags,
-        comment,
-      });
+      const saved = isDemoStoreId(storeId)
+        ? null
+        : await createStoreReviewFirestore({
+            storeId,
+            orderId,
+            orderCode,
+            customerName,
+            rating,
+            tags: selectedTags,
+            comment,
+          });
 
       const finalReview: StoreReview = saved || {
         id: `order-${orderId}`,

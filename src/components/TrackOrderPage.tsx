@@ -16,6 +16,7 @@ import {
 import { AdminOrderLifecycleStatus } from '../types/saboro';
 import type { StoreReview } from '../types/reputation';
 import { formatarTelefoneDDI } from '../utils/whatsappOrder';
+import { isDemoStoreId } from '../utils/demoMode';
 import { CustomerReviewModal } from './reputation/CustomerReviewModal';
 
 export interface TrackOrderViewData {
@@ -58,7 +59,7 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
   const [submittedReview, setSubmittedReview] = useState<StoreReview | null>(null);
 
   useEffect(() => {
-    if (!orderId) {
+    if (!orderId || isDemoStoreId(storeId) || /^DM-/i.test(orderId.replace(/^#/, ''))) {
       setCarregando(false);
       return;
     }
@@ -79,7 +80,7 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
       active = false;
       if (unsub) unsub();
     };
-  }, [orderId]);
+  }, [orderId, storeId]);
 
   useEffect(() => {
     const prevHtmlBg = document.documentElement.style.backgroundColor;

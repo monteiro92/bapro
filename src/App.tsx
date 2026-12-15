@@ -5340,25 +5340,6 @@ export default function App() {
                 </div>
                 <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
               </button>
-
-              <button
-                type="button"
-                onClick={handleEnterDemoMode}
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[#FFF8E8] transition"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-lg">🍨</span>
-                  <div>
-                    <p className="text-sm font-bold text-[var(--saboro-text)]">
-                      {isDemoMode ? 'Painel Gelaê Demo (MODO DEMO)' : 'Testar Modo Demo (Gelaê Demo)'}
-                    </p>
-                    <p className="text-xs text-[var(--saboro-muted)]">
-                      Painel fictício para testes sem cartão ou IAM
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
-              </button>
             </div>
 
             {(isStoreOwner || isMasterAdmin) && (

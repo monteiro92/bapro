@@ -17,7 +17,7 @@ import {
   OwnerMenuSection,
   OwnerSaveStoreCouponInput,
 } from './OwnerMenuAndCoupons';
-import { OwnerStoreIdentityEditor, uploadStoreLogoPhoto } from './OwnerStoreIdentityEditor';
+import { uploadStoreLogoPhoto } from './OwnerStoreIdentityEditor';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
 import { DemoAdArtifactsPayload, OwnerTurbinarSection } from './OwnerTurbinarSection';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
@@ -1328,18 +1328,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             </button>
           </div>
 
-          {!isBlocked && (
-            <OwnerStoreIdentityEditor
-              storeId={user.uid}
-              storeName={storeName}
-              category={currentRestaurantObj.category}
-              icon={getStoreAvatarTheme(currentRestaurantObj).icon}
-              logoUrl={currentRestaurantObj.logoUrl}
-              embedded
-              onSave={handleUpdateStoreIdentity}
-              onToast={notify}
-            />
-          )}
         </section>
 
         {/* Abas Exclusivas do Dono da Loja */}

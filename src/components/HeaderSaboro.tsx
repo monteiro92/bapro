@@ -99,8 +99,8 @@ export function HeaderSaboro({
 
   return (
     <>
-      <header className="sticky top-0 z-40 w-full bg-[#D92027] shadow-[0_4px_14px_rgba(127,29,29,0.16)] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))] before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:-top-24 before:h-24 before:bg-[#D92027]">
-        <div className="mx-auto w-full max-w-[480px] md:max-w-3xl lg:max-w-5xl px-4 pt-2 pb-3.5">
+      <header className="relative w-full bg-[#C63631] pt-[calc(env(safe-area-inset-top)_+_8px)]">
+        <div className="mx-auto w-full max-w-[480px] md:max-w-3xl lg:max-w-5xl px-4 pb-3.5">
           {/* Linha superior: Menu hambúrguer · Logotipo Saborô. · Carrinho */}
           <div className="grid grid-cols-[1fr_auto_1fr] items-center min-h-[52px]">
             <div className="justify-self-start flex items-center">
@@ -215,8 +215,8 @@ export function HeaderSaboro({
             className="fixed inset-0 bg-black/45 backdrop-blur-[2px] cursor-pointer"
           />
 
-          <aside className="relative z-10 w-[296px] max-w-[84vw] h-full bg-white text-[#241B19] shadow-2xl flex flex-col pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))] pb-[env(safe-area-inset-bottom,0px)]">
-            <div className="bg-[#D92027] px-4 py-4 flex items-center justify-between gap-3">
+          <aside className="relative z-10 w-[296px] max-w-[84vw] h-full bg-white text-[#241B19] shadow-2xl flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom,0px)]">
+            <div className="bg-[#C63631] px-4 py-4 flex items-center justify-between gap-3">
               <div className="inline-flex flex-col items-start leading-none select-none">
                 <span className="font-['Nunito',system-ui,sans-serif] text-[26px] font-[1000] tracking-[-0.045em] text-white leading-none">
                   Saborô.

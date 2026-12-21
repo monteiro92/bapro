@@ -1309,11 +1309,11 @@ export default function App() {
         window.location.hash.toLowerCase().startsWith('#/bairros')
       );
     if (!isShowingVitrine) return;
-    document.documentElement.style.backgroundColor = '#FAF7F2';
+    document.documentElement.style.backgroundColor = '#C63631';
     document.body.style.backgroundColor = '#FAF7F2';
     const metaTheme = document.getElementById('saboro-theme-color');
     if (metaTheme) {
-      metaTheme.setAttribute('content', activeTab === 'inicio' ? '#D92027' : '#FAF7F2');
+      metaTheme.setAttribute('content', '#C63631');
     }
   }, [
     activeTab,
@@ -4756,7 +4756,7 @@ export default function App() {
             </div>
 
             {/* Seção: Lojas */}
-            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+136px)]">
+            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-4">
               {(activePromoFilter || activePromoCard) && (
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <span className="font-bold text-[var(--saboro-muted)]">

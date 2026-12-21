@@ -1,126 +1,409 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, ChevronDown, MapPin } from 'lucide-react';
+import {
+  Bell,
+  ChevronRight,
+  LogOut,
+  MapPin,
+  Menu,
+  Search,
+  ShoppingBag,
+  ShoppingCart,
+  Shield,
+  Sparkles,
+  Store,
+  Ticket,
+  X,
+} from 'lucide-react';
+
+type DrawerTab = 'inicio' | 'buscar' | 'cupons' | 'pedidos' | 'perfil';
 
 type HeaderSaboroProps = {
   bairroSelecionado?: string | null;
+  cidadeSelecionada?: string | null;
   notificacoesNaoLidas: number;
+  cartQty: number;
+  searchQuery: string;
+  onSearchChange: (value: string) => void;
   avatarInicial?: string;
   avatarPhotoUrl?: string | null;
+  userName?: string | null;
+  userEmail?: string | null;
+  isDemoMode?: boolean;
+  isStoreOwner?: boolean;
+  isMasterAdmin?: boolean;
   onAbrirSeletorBairro: () => void;
   onAbrirNotificacoes: () => void;
-  onAbrirPainelAdmin: () => void;
+  onAbrirPerfilFoto: () => void;
+  onAbrirSacola: () => void;
+  onAbrirSaboroIa: () => void;
+  onIrParaAba?: (tab: DrawerTab) => void;
+  onAbrirPainelDemo?: () => void;
+  onSairDemo?: () => void;
+  onAbrirPainelLoja?: () => void;
+  onAbrirAdmin?: () => void;
+  onLogoClick?: () => void;
 };
 
 export function HeaderSaboro({
   bairroSelecionado,
+  cidadeSelecionada,
   notificacoesNaoLidas,
+  cartQty,
+  searchQuery,
+  onSearchChange,
   avatarInicial = 'K',
   avatarPhotoUrl = null,
+  userName = null,
+  userEmail = null,
+  isDemoMode = false,
+  isStoreOwner = false,
+  isMasterAdmin = false,
   onAbrirSeletorBairro,
   onAbrirNotificacoes,
-  onAbrirPainelAdmin,
+  onAbrirPerfilFoto,
+  onAbrirSacola,
+  onAbrirSaboroIa,
+  onIrParaAba,
+  onAbrirPainelDemo,
+  onSairDemo,
+  onAbrirPainelLoja,
+  onAbrirAdmin,
+  onLogoClick,
 }: HeaderSaboroProps) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [photoError, setPhotoError] = useState(false);
 
   useEffect(() => {
     setPhotoError(false);
   }, [avatarPhotoUrl]);
 
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen]);
+
   const textoBairro = bairroSelecionado?.trim() || 'Selecionar bairro';
   const inicialLimpa = (avatarInicial?.trim()[0] || 'K').toUpperCase();
   const mostrarFoto = Boolean(avatarPhotoUrl && !photoError);
+  const displayTitle = userName?.trim() || userEmail?.split('@')[0] || 'Cliente Saborô';
+  const displaySubtitle = userEmail?.trim() || cidadeSelecionada?.trim() || 'Conta e foto de perfil';
+
+  const runAndClose = (action: () => void) => {
+    setDrawerOpen(false);
+    action();
+  };
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 backdrop-blur-md border-b border-gray-100 dark:border-[var(--saboro-border)] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))] before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:-top-24 before:h-24 before:bg-white dark:before:bg-[var(--saboro-surface)]">
-      <div className="mx-auto grid max-w-[480px] md:max-w-3xl lg:max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-3">
-        {/* Esquerda: Pílula compacta Entregar em / Selecionar bairro v */}
-        <button
-          type="button"
-          onClick={onAbrirSeletorBairro}
-          aria-label={`Entregar em ${textoBairro}. Alterar bairro`}
-          className="justify-self-start px-2 sm:px-2.5 py-1.5 text-xs rounded-full bg-[#FAF7F2] dark:bg-[var(--saboro-surface-alt)] border border-[#E9E1DC] dark:border-[var(--saboro-border)] flex items-center gap-1 sm:gap-1.5 text-left hover:border-[#D92027]/40 transition active:scale-95 min-w-0 max-w-full"
-        >
-          <MapPin className="w-3.5 h-3.5 text-[#D92027] shrink-0" strokeWidth={2.3} />
-          <div className="min-w-0 flex flex-col justify-center">
-            <span className="text-[10px] font-bold text-gray-500 dark:text-[var(--saboro-muted)] leading-none whitespace-nowrap">
-              Entregar em
-            </span>
-            <span className="flex items-center gap-0.5 min-w-0 mt-0.5">
-              <span className="truncate text-xs font-extrabold text-[#1E293B] dark:text-[var(--saboro-text)] leading-none">
-                {textoBairro}
-              </span>
-              <ChevronDown className="w-3.5 h-3.5 text-[#D92027] shrink-0" strokeWidth={2.6} />
-            </span>
-          </div>
-        </button>
+    <>
+      <header className="sticky top-0 z-40 w-full bg-[#D92027] shadow-[0_4px_14px_rgba(127,29,29,0.16)] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))] before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:-top-24 before:h-24 before:bg-[#D92027]">
+        <div className="mx-auto w-full max-w-[480px] md:max-w-3xl lg:max-w-5xl px-4 pt-2 pb-3.5">
+          {/* Linha superior: Menu hambúrguer · Logotipo Saborô. · Carrinho */}
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center min-h-[52px]">
+            <div className="justify-self-start flex items-center">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                aria-label={
+                  notificacoesNaoLidas > 0
+                    ? `Abrir menu, ${notificacoesNaoLidas} notificações não lidas`
+                    : 'Abrir menu'
+                }
+                aria-expanded={drawerOpen}
+                className="-ml-2 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-white hover:bg-white/15 active:scale-95 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FFC64A]"
+              >
+                <Menu className="w-6 h-6" strokeWidth={2.2} />
+              </button>
+            </div>
 
-        {/* Centro: Logótipo oficial Saborô. (mesmo estilo da Splash Screen) */}
-        <div className="justify-self-center shrink-0 flex items-center select-none">
-          <div className="inline-flex flex-col items-center justify-center leading-none">
-            <span className="font-['Nunito',system-ui,sans-serif] text-[25px] sm:text-[28px] font-[1000] tracking-[-0.075em] text-[#D3171E] dark:text-[#FF4A43] leading-none">
-              Saborô<span className="text-[#F2A20C]">.</span>
-            </span>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 180 28"
-              className="w-[56px] sm:w-[62px] h-[10px] mt-[2px] text-[#F2A20C] overflow-visible"
-              fill="none"
+            <button
+              type="button"
+              onClick={() => {
+                if (onLogoClick) {
+                  onLogoClick();
+                } else {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              }}
+              aria-label="Saborô - voltar ao topo"
+              className="justify-self-center inline-flex flex-col items-center justify-center leading-none select-none cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FFC64A] rounded-xl px-2 py-1 active:scale-[0.98] transition"
             >
-              <path
-                d="M10 5Q90 45 170 5"
-                stroke="currentColor"
-                strokeWidth="8.5"
-                strokeLinecap="round"
+              <span className="font-['Nunito',system-ui,sans-serif] text-[30px] sm:text-[32px] font-[1000] tracking-[-0.045em] text-white leading-none">
+                Saborô.
+              </span>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 180 26"
+                className="w-[74px] sm:w-[80px] h-[11px] -mt-[1px] text-[#FFC64A] overflow-visible"
+                fill="none"
+              >
+                <path
+                  d="M14 5Q90 36 166 5"
+                  stroke="currentColor"
+                  strokeWidth="10"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+
+            <div className="justify-self-end flex items-center">
+              <button
+                type="button"
+                onClick={onAbrirSacola}
+                aria-label={
+                  cartQty > 0
+                    ? `Abrir sacola com ${cartQty} ${cartQty === 1 ? 'item' : 'itens'}`
+                    : 'Abrir pedidos e sacola'
+                }
+                className="relative -mr-2 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-white hover:bg-white/15 active:scale-95 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FFC64A]"
+              >
+                <ShoppingCart className="w-[24px] h-[24px]" strokeWidth={2.15} />
+                {cartQty > 0 && (
+                  <span className="absolute top-1 right-0.5 min-w-[20px] h-[20px] px-1 rounded-full bg-[#FFC64A] text-[#241B19] text-[11px] font-black leading-none flex items-center justify-center shadow-xs tabular-nums">
+                    {cartQty > 99 ? '99+' : cartQty}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Barra de busca integrada no topo vermelho */}
+          <div className="mt-2">
+            <label className="sr-only" htmlFor="saboro-home-search">
+              Qual comida ou restaurante você procura?
+            </label>
+            <div className="relative flex items-center h-[46px] bg-white rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.08)] px-4 gap-2.5 focus-within:ring-2 focus-within:ring-[#FFC64A] transition">
+              <Search className="w-5 h-5 text-[#756B67] shrink-0" strokeWidth={2.1} />
+              <input
+                id="saboro-home-search"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Qual comida ou restaurante?"
+                className="w-full min-w-0 bg-transparent text-base sm:text-[15px] text-[#241B19] placeholder:text-[#756B67] focus:outline-none font-medium"
               />
-            </svg>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="Limpar busca"
+                  className="-mr-2 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-[#756B67] hover:text-[#241B19] hover:bg-neutral-100 transition cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" strokeWidth={2.4} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
+      </header>
 
-        {/* Direita: Notificações + Avatar / Foto Google */}
-        <div className="justify-self-end flex items-center gap-1.5 shrink-0">
+      {/* Gaveta lateral do menu hambúrguer */}
+      {drawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu principal"
+        >
           <button
             type="button"
-            aria-label={
-              notificacoesNaoLidas > 0
-                ? `Notificações, ${notificacoesNaoLidas} não lidas`
-                : 'Notificações'
-            }
-            onClick={onAbrirNotificacoes}
-            className="relative flex w-9 h-9 items-center justify-center rounded-full border border-[#E5E0DA] dark:border-[var(--saboro-border)] bg-white dark:bg-[var(--saboro-surface)] text-[#1E293B] dark:text-[var(--saboro-text)] hover:bg-gray-50 dark:hover:bg-[var(--saboro-surface-alt)] transition active:scale-95 shrink-0"
-          >
-            <Bell className="h-[17px] w-[17px]" strokeWidth={2.1} />
-            {notificacoesNaoLidas > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#D92027] px-1 text-[9px] font-extrabold text-white shadow-xs tabular-nums">
-                {notificacoesNaoLidas > 99 ? '99+' : notificacoesNaoLidas}
-              </span>
-            )}
-          </button>
+            aria-label="Fechar menu"
+            onClick={() => setDrawerOpen(false)}
+            className="fixed inset-0 bg-black/45 backdrop-blur-[2px] cursor-pointer"
+          />
 
-          <button
-            type="button"
-            aria-label="Conta Google e foto de perfil"
-            title="Conta Google e foto"
-            onClick={onAbrirPainelAdmin}
-            className={`relative flex w-9 h-9 items-center justify-center rounded-full overflow-hidden text-xs font-black shadow-xs transition active:scale-95 shrink-0 ${
-              mostrarFoto
-                ? 'bg-[var(--saboro-surface-alt)] ring-2 ring-[#7F1D1D]/20'
-                : 'bg-[#7F1D1D] hover:bg-[#6B1616] text-white'
-            }`}
-          >
-            {mostrarFoto ? (
-              <img
-                src={avatarPhotoUrl || ''}
-                alt="Foto do perfil"
-                referrerPolicy="no-referrer"
-                onError={() => setPhotoError(true)}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              inicialLimpa
-            )}
-          </button>
+          <aside className="relative z-10 w-[296px] max-w-[84vw] h-full bg-white text-[#241B19] shadow-2xl flex flex-col pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))] pb-[env(safe-area-inset-bottom,0px)]">
+            <div className="bg-[#D92027] px-4 py-4 flex items-center justify-between gap-3">
+              <div className="inline-flex flex-col items-start leading-none select-none">
+                <span className="font-['Nunito',system-ui,sans-serif] text-[26px] font-[1000] tracking-[-0.045em] text-white leading-none">
+                  Saborô.
+                </span>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 180 26"
+                  className="w-[64px] h-[9px] -mt-[1px] text-[#FFC64A] overflow-visible"
+                  fill="none"
+                >
+                  <path
+                    d="M14 5Q90 36 166 5"
+                    stroke="currentColor"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Fechar menu"
+                className="min-w-[44px] min-h-[44px] -mr-2 rounded-full flex items-center justify-center text-white hover:bg-white/15 active:scale-95 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" strokeWidth={2.4} />
+              </button>
+            </div>
+
+            {/* Conta & foto */}
+            <button
+              type="button"
+              onClick={() => runAndClose(onAbrirPerfilFoto)}
+              className="px-4 py-4 border-b border-[#E9E1DC] flex items-center gap-3 text-left hover:bg-[#FAF7F2] transition cursor-pointer"
+            >
+              <div className="w-11 h-11 rounded-full overflow-hidden bg-[#7F1D1D] text-white font-black text-sm flex items-center justify-center shrink-0">
+                {mostrarFoto ? (
+                  <img
+                    src={avatarPhotoUrl || ''}
+                    alt={displayTitle}
+                    referrerPolicy="no-referrer"
+                    onError={() => setPhotoError(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  inicialLimpa
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-extrabold text-[#241B19] truncate">
+                  {displayTitle}
+                </p>
+                <p className="text-xs text-[#756B67] truncate">{displaySubtitle}</p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#756B67] shrink-0" />
+            </button>
+
+            <nav aria-label="Atalhos do menu" className="flex-1 overflow-y-auto py-2 divide-y divide-[#F4EFEA]">
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={() => runAndClose(onAbrirSeletorBairro)}
+                  className="w-full min-h-[52px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#FAF7F2] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <MapPin className="w-5 h-5 text-[#D92027] shrink-0" strokeWidth={2.1} />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-[#241B19] whitespace-nowrap">
+                        Entregar em
+                      </p>
+                      <p className="text-xs text-[#756B67] truncate">{textoBairro}</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[#756B67] shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runAndClose(onAbrirNotificacoes)}
+                  className="w-full min-h-[52px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#FAF7F2] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Bell className="w-5 h-5 text-[#241B19] shrink-0" strokeWidth={2.1} />
+                    <span className="text-sm font-bold text-[#241B19] whitespace-nowrap">
+                      Notificações
+                    </span>
+                  </div>
+                  <span className="text-xs font-extrabold text-[#D92027] tabular-nums shrink-0">
+                    {notificacoesNaoLidas > 0 ? `${notificacoesNaoLidas}` : ''}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runAndClose(onAbrirSaboroIa)}
+                  className="w-full min-h-[52px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#FAF7F2] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Sparkles className="w-5 h-5 text-[#D92027] shrink-0" strokeWidth={2.1} />
+                    <span className="text-sm font-bold text-[#241B19] whitespace-nowrap">
+                      Saborô IA
+                    </span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[#756B67] shrink-0" />
+                </button>
+              </div>
+
+              {onIrParaAba && (
+                <div className="py-1">
+                  <button
+                    type="button"
+                    onClick={() => runAndClose(() => onIrParaAba('pedidos'))}
+                    className="w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left hover:bg-[#FAF7F2] transition cursor-pointer"
+                  >
+                    <ShoppingBag className="w-5 h-5 text-[#241B19] shrink-0" strokeWidth={2.1} />
+                    <span className="text-sm font-bold text-[#241B19] whitespace-nowrap">
+                      Meus pedidos
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runAndClose(() => onIrParaAba('cupons'))}
+                    className="w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left hover:bg-[#FAF7F2] transition cursor-pointer"
+                  >
+                    <Ticket className="w-5 h-5 text-[#241B19] shrink-0" strokeWidth={2.1} />
+                    <span className="text-sm font-bold text-[#241B19] whitespace-nowrap">
+                      Cupons
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {(isStoreOwner || isMasterAdmin || isDemoMode) && (
+                <div className="py-1">
+                  {isDemoMode && onAbrirPainelDemo && (
+                    <button
+                      type="button"
+                      onClick={() => runAndClose(onAbrirPainelDemo)}
+                      className="w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left hover:bg-[#FFF8E8] transition cursor-pointer"
+                    >
+                      <Store className="w-5 h-5 text-[#8A5600] shrink-0" strokeWidth={2.1} />
+                      <span className="text-sm font-bold text-[#5C3000] whitespace-nowrap">
+                        Painel Gelaê Demo
+                      </span>
+                    </button>
+                  )}
+                  {isDemoMode && onSairDemo && (
+                    <button
+                      type="button"
+                      onClick={() => runAndClose(onSairDemo)}
+                      className="w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left hover:bg-[#FFF0F0] transition cursor-pointer"
+                    >
+                      <LogOut className="w-5 h-5 text-[#D92027] shrink-0" strokeWidth={2.1} />
+                      <span className="text-sm font-bold text-[#D92027] whitespace-nowrap">
+                        Sair do Demo
+                      </span>
+                    </button>
+                  )}
+                  {isStoreOwner && onAbrirPainelLoja && (
+                    <button
+                      type="button"
+                      onClick={() => runAndClose(onAbrirPainelLoja)}
+                      className="w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left hover:bg-[#FAF7F2] transition cursor-pointer"
+                    >
+                      <Store className="w-5 h-5 text-[#241B19] shrink-0" strokeWidth={2.1} />
+                      <span className="text-sm font-bold text-[#241B19] whitespace-nowrap">
+                        Painel da Loja
+                      </span>
+                    </button>
+                  )}
+                  {isMasterAdmin && onAbrirAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => runAndClose(onAbrirAdmin)}
+                      className="w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left hover:bg-[#FAF7F2] transition cursor-pointer"
+                    >
+                      <Shield className="w-5 h-5 text-[#D92027] shrink-0" strokeWidth={2.1} />
+                      <span className="text-sm font-bold text-[#241B19] whitespace-nowrap">
+                        Admin Master
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </nav>
+          </aside>
         </div>
-      </div>
-    </header>
+      )}
+    </>
   );
 }

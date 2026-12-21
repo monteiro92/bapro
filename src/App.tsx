@@ -1313,9 +1313,10 @@ export default function App() {
     document.body.style.backgroundColor = '#FAF7F2';
     const metaTheme = document.getElementById('saboro-theme-color');
     if (metaTheme) {
-      metaTheme.setAttribute('content', '#FFFFFF');
+      metaTheme.setAttribute('content', activeTab === 'inicio' ? '#D92027' : '#FAF7F2');
     }
   }, [
+    activeTab,
     effectiveCustomerVitrineEnabled,
     isStoreSessionActive,
     isDemoStoreSessionActive,
@@ -4593,29 +4594,7 @@ export default function App() {
           window.location.hash.toLowerCase().startsWith('#/bairros')
         ) && (
         <div className="saboro-app min-h-dvh bg-[var(--saboro-bg)] text-[var(--saboro-text)] flex flex-col">
-          {isDemoMode && (
-            <div className="bg-[#FFF4DC] border-b border-[#E5B85C] px-3 py-2 flex items-center justify-between gap-2 text-xs font-extrabold text-[#5C3000]">
-              <span className="truncate">MODO DEMO · Gelaê Demo (dados fictícios)</span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsDemoPanelOpen(true)}
-                  className="px-2.5 py-1 rounded-full bg-[#F2B632] text-[#2B0F10] text-[11px] font-black cursor-pointer"
-                >
-                  Painel Demo
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExitDemoMode}
-                  className="px-2.5 py-1 rounded-full bg-[#2B0F10] text-[#FFF6E6] text-[11px] font-bold cursor-pointer"
-                >
-                  Sair do Demo
-                </button>
-              </div>
-            </div>
-          )}
-
-      {/* Cabeçalho Superior Branco Sticky */}
+      {/* Cabeçalho Superior Vermelho Sticky */}
       {activeTab === 'inicio' && (
         <HeaderSaboro
           bairroSelecionado={
@@ -4623,16 +4602,39 @@ export default function App() {
               ? extractNeighborhoodShortName(currentNeighborhood.label)
               : null
           }
+          cidadeSelecionada={currentNeighborhood.cityState}
           notificacoesNaoLidas={unreadNotifCount}
+          cartQty={cartQty}
+          searchQuery={homeSearch}
+          onSearchChange={setHomeSearch}
           avatarInicial={
             authUser?.displayName?.trim()?.[0] ||
             authUser?.email?.trim()?.[0] ||
             'K'
           }
           avatarPhotoUrl={activeUserPhotoUrl}
+          userName={authUser?.displayName || null}
+          userEmail={authUser?.email || null}
+          isDemoMode={isDemoMode}
+          isStoreOwner={isStoreOwner}
+          isMasterAdmin={isMasterAdmin}
           onAbrirSeletorBairro={() => setIsNeighborhoodModalOpen(true)}
           onAbrirNotificacoes={() => setIsNotificationsOpen(true)}
-          onAbrirPainelAdmin={() => setIsAccountPhotoModalOpen(true)}
+          onAbrirPerfilFoto={() => setIsAccountPhotoModalOpen(true)}
+          onAbrirSacola={() => {
+            if (cartQty > 0) {
+              setIsCheckoutOpen(true);
+            } else {
+              setActiveTab('pedidos');
+            }
+          }}
+          onAbrirSaboroIa={() => setIsSaboroIaOpen(true)}
+          onIrParaAba={(tab) => setActiveTab(tab)}
+          onAbrirPainelDemo={() => setIsDemoPanelOpen(true)}
+          onSairDemo={handleExitDemoMode}
+          onAbrirPainelLoja={handleOpenPartnerPortal}
+          onAbrirAdmin={handleOpenAdmin}
+          onLogoClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         />
       )}
 
@@ -4641,32 +4643,6 @@ export default function App() {
         {/* ======================== TELA 1: INÍCIO ======================== */}
         {activeTab === 'inicio' && (
           <div>
-            {/* Barra de Pesquisa mantida fixa abaixo do cabeçalho branco */}
-            <div className="sticky top-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+64px)] z-30 bg-[var(--saboro-bg)]/95 backdrop-blur-md px-4 pt-2.5 pb-2 border-b border-[var(--saboro-border)]/40">
-              <div className="relative flex items-center min-h-[44px] bg-[var(--saboro-surface)] rounded-full shadow-xs border border-[var(--saboro-border)] px-4 py-2.5 focus-within:ring-2 focus-within:ring-[#D92027]/30 transition">
-                <svg className="w-5 h-5 text-[var(--saboro-muted)] mr-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <circle cx="11" cy="11" r="7" />
-                  <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
-                </svg>
-                <input
-                  type="text"
-                  value={homeSearch}
-                  onChange={(e) => setHomeSearch(e.target.value)}
-                  placeholder="Qual comida ou restaurante você procura?"
-                  className="w-full bg-transparent text-base sm:text-sm text-[var(--saboro-text)] placeholder:text-[var(--saboro-muted)] focus:outline-none font-medium"
-                />
-                {homeSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setHomeSearch('')}
-                    aria-label="Limpar busca"
-                    className="text-xs font-bold text-[var(--saboro-muted)] hover:text-[var(--saboro-text)] px-2 py-1"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-            </div>
             {/* Barra de Stories Promocionais */}
             <StoriesBar
               stories={customerStories}
@@ -4780,7 +4756,7 @@ export default function App() {
             </div>
 
             {/* Seção: Lojas */}
-            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+128px)]">
+            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+136px)]">
               {(activePromoFilter || activePromoCard) && (
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <span className="font-bold text-[var(--saboro-muted)]">

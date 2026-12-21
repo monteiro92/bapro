@@ -428,6 +428,24 @@
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["id", "storeId", "orderId", "customerUid", "customerName", "rating", "tags", "comment", "createdAt"]
+    },
+    "ServerAsaasSecret": {
+      "title": "ServerAsaasSecret",
+      "description": "Configuração criptografada (AES-256-GCM) do Asaas acessível exclusivamente pelo servidor (Admin SDK).",
+      "type": "object",
+      "properties": {
+        "env": { "type": "string", "enum": ["sandbox", "production"] },
+        "apiKeyEncrypted": { "type": "object" },
+        "apiKeyLast4": { "type": "string", "maxLength": 4 },
+        "hasApiKey": { "type": "boolean" },
+        "webhookTokenEncrypted": { "type": "object" },
+        "webhookTokenLast4": { "type": "string", "maxLength": 4 },
+        "hasWebhookToken": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["env", "updatedAt"]
     }
   },
   "firestore": {
@@ -506,6 +524,10 @@
     "/store_reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/StoreReview" },
       "description": "Avaliações verificadas de pedidos entregues (1 por pedido, imutáveis pelo restaurante)."
+    },
+    "/server_secrets/{secretId}": {
+      "schema": { "$ref": "#/entities/ServerAsaasSecret" },
+      "description": "Segredos criptografados do servidor (acesso exclusivo via Admin SDK; leitura e escrita bloqueadas nas regras cliente)."
     }
   }
 }

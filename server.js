@@ -27,9 +27,21 @@ import {
   getAsaasConfig,
   getAsaasPayment,
   normalizeAsaasExpirationDate,
+  setAsaasRuntimeConfig,
+  testAsaasConnection,
   todayBrazilDateStr,
   verifyAsaasWebhookToken,
 } from './server/asaasService.js';
+import {
+  AsaasCryptoError,
+  buildPublicAsaasConfigView,
+  decryptSecretValue,
+  encryptSecretValue,
+  getSecretLast4,
+  isAsaasEncryptionConfigured,
+  validateAsaasEnv,
+  validateSecretInput,
+} from './server/asaasCrypto.js';
 import {
   generateBillingRequestId,
   mapTurbinarErrorResponse,
@@ -45,6 +57,7 @@ const app = express();
 const port = Number(process.env.PORT) || 3000;
 
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
 let buildingPromise = null;
 function ensureDistBuild() {
@@ -1390,12 +1403,290 @@ app.put('/api/admin/turbinar-pricing', requireUser, requireAdmin, async (req, re
   }
 });
 
+const ASAAS_SECRET_DOC_REF = () => adminDb.collection('server_secrets').doc('asaas_config');
+const ASAAS_RUNTIME_CACHE_TTL_MS = 60 * 1000;
+let asaasConfigLoadedAtMs = 0;
+
+function isHttpsRequest(req) {
+  if (req.secure) return true;
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return forwardedProto === 'https';
+}
+
+function isLocalhostRequest(req) {
+  const host = String(req.headers.host || '').split(':')[0].toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
+function requireHttpsForSecretRequest(req, res, next) {
+  if (process.env.NODE_ENV === 'production' && !isHttpsRequest(req) && !isLocalhostRequest(req)) {
+    return res.status(400).json({
+      error: 'Esta operação exige conexão segura (HTTPS).',
+    });
+  }
+  return next();
+}
+
+function extractEnvAsaasFallback() {
+  return {
+    env: String(process.env.ASAAS_ENV || '').trim().toLowerCase(),
+    apiKey: String(process.env.ASAAS_API_KEY || '').trim(),
+    webhookToken: String(process.env.ASAAS_WEBHOOK_TOKEN || '').trim(),
+  };
+}
+
+function applyDecryptedAsaasDoc(dbDoc) {
+  if (!dbDoc || typeof dbDoc !== 'object') {
+    setAsaasRuntimeConfig(null);
+    return { decryptError: null };
+  }
+  const env = validateAsaasEnv(dbDoc.env);
+  let apiKey = null;
+  let webhookToken = null;
+  let decryptError = null;
+
+  if (dbDoc.apiKeyEncrypted || dbDoc.webhookTokenEncrypted) {
+    if (!isAsaasEncryptionConfigured()) {
+      decryptError =
+        'Chave de criptografia (ASAAS_ENCRYPTION_KEY) não configurada nos Secrets do servidor.';
+    } else {
+      try {
+        if (dbDoc.apiKeyEncrypted) {
+          apiKey = decryptSecretValue(dbDoc.apiKeyEncrypted);
+        }
+        if (dbDoc.webhookTokenEncrypted) {
+          webhookToken = decryptSecretValue(dbDoc.webhookTokenEncrypted);
+        }
+      } catch (err) {
+        decryptError =
+          err instanceof AsaasCryptoError
+            ? err.message
+            : 'Não foi possível descriptografar as credenciais salvas.';
+      }
+    }
+  }
+
+  setAsaasRuntimeConfig({ env, apiKey, webhookToken });
+  return { decryptError };
+}
+
+async function ensureAsaasRuntimeConfigLoaded({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && asaasConfigLoadedAtMs > 0 && now - asaasConfigLoadedAtMs < ASAAS_RUNTIME_CACHE_TTL_MS) {
+    return { loaded: true, decryptError: null };
+  }
+  try {
+    const snap = await ASAAS_SECRET_DOC_REF().get();
+    asaasConfigLoadedAtMs = Date.now();
+    if (!snap.exists) {
+      setAsaasRuntimeConfig(null);
+      return { loaded: true, dbDoc: null, decryptError: null };
+    }
+    const dbDoc = snap.data() || null;
+    const { decryptError } = applyDecryptedAsaasDoc(dbDoc);
+    return { loaded: true, dbDoc, decryptError };
+  } catch (err) {
+    // Não registra segredos; permite fallback para env vars em cobranças caso IAM não esteja ativo.
+    console.warn('[asaas-config] Falha ao ler configuração no banco:', err?.code || err?.message);
+    return { loaded: false, dbDoc: null, decryptError: null, error: err };
+  }
+}
+
+function isFirestorePermissionError(err) {
+  const code = err?.code;
+  const msg = String(err?.message || '').toUpperCase();
+  return code === 7 || code === 'PERMISSION_DENIED' || msg.includes('PERMISSION_DENIED');
+}
+
+app.get('/api/admin/asaas-config', requireUser, requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const snap = await ASAAS_SECRET_DOC_REF().get();
+    const dbDoc = snap.exists ? snap.data() || null : null;
+    asaasConfigLoadedAtMs = Date.now();
+    const { decryptError } = applyDecryptedAsaasDoc(dbDoc);
+
+    return res.json(
+      buildPublicAsaasConfigView({
+        dbDoc,
+        envFallback: extractEnvAsaasFallback(),
+        encryptionConfigured: isAsaasEncryptionConfigured(),
+        decryptError,
+      })
+    );
+  } catch (err) {
+    if (isFirestorePermissionError(err)) {
+      return res.status(503).json({
+        error:
+          'Sem permissão do servidor para ler as configurações no Firestore. Verifique o acesso do Admin SDK.',
+      });
+    }
+    console.error('[asaas-config] GET error:', err?.code || err?.message);
+    return res.status(500).json({ error: 'Não foi possível carregar as configurações do Asaas.' });
+  }
+});
+
+app.put(
+  '/api/admin/asaas-config',
+  requireHttpsForSecretRequest,
+  requireUser,
+  requireAdmin,
+  async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const body = req.body || {};
+      const env = validateAsaasEnv(body.env);
+      if (!env) {
+        return res.status(400).json({ error: 'Ambiente inválido. Selecione Sandbox ou Produção.' });
+      }
+
+      if (!isAsaasEncryptionConfigured()) {
+        return res.status(500).json({
+          error:
+            'Chave de criptografia (ASAAS_ENCRYPTION_KEY) não configurada nos Secrets do servidor (mínimo de 16 caracteres).',
+        });
+      }
+
+      const rawApiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+      const rawWebhookToken = typeof body.webhookToken === 'string' ? body.webhookToken.trim() : '';
+
+      let existingDoc = null;
+      const existingSnap = await ASAAS_SECRET_DOC_REF().get();
+      if (existingSnap.exists) {
+        existingDoc = existingSnap.data() || null;
+      }
+
+      if (!rawApiKey && !existingDoc?.apiKeyEncrypted) {
+        return res.status(400).json({ error: 'Informe a Chave de API do Asaas.' });
+      }
+
+      const nowIso = new Date().toISOString();
+      const patch = {
+        env,
+        updatedAt: nowIso,
+        updatedByUid: req.user.uid,
+        updatedByEmail: String(req.user.email || '').slice(0, 160),
+      };
+
+      if (rawApiKey) {
+        const apiKeyCheck = validateSecretInput(rawApiKey, {
+          fieldLabel: 'Chave de API',
+          minLength: 10,
+          maxLength: 512,
+        });
+        if (!apiKeyCheck.ok) {
+          return res.status(400).json({ error: apiKeyCheck.error });
+        }
+        patch.apiKeyEncrypted = encryptSecretValue(apiKeyCheck.value);
+        patch.apiKeyLast4 = getSecretLast4(apiKeyCheck.value);
+        patch.hasApiKey = true;
+      }
+
+      if (rawWebhookToken) {
+        const tokenCheck = validateSecretInput(rawWebhookToken, {
+          fieldLabel: 'Token do Webhook',
+          minLength: 8,
+          maxLength: 512,
+        });
+        if (!tokenCheck.ok) {
+          return res.status(400).json({ error: tokenCheck.error });
+        }
+        patch.webhookTokenEncrypted = encryptSecretValue(tokenCheck.value);
+        patch.webhookTokenLast4 = getSecretLast4(tokenCheck.value);
+        patch.hasWebhookToken = true;
+      }
+
+      await ASAAS_SECRET_DOC_REF().set(patch, { merge: true });
+      const mergedDoc = { ...(existingDoc || {}), ...patch };
+      asaasConfigLoadedAtMs = Date.now();
+      const { decryptError } = applyDecryptedAsaasDoc(mergedDoc);
+
+      return res.json(
+        buildPublicAsaasConfigView({
+          dbDoc: mergedDoc,
+          envFallback: extractEnvAsaasFallback(),
+          encryptionConfigured: true,
+          decryptError,
+        })
+      );
+    } catch (err) {
+      if (err instanceof AsaasCryptoError) {
+        return res.status(err.statusCode).json({ error: err.message });
+      }
+      if (isFirestorePermissionError(err)) {
+        return res.status(503).json({
+          error:
+            'Sem permissão do servidor para gravar as configurações no Firestore. Verifique o acesso do Admin SDK.',
+        });
+      }
+      console.error('[asaas-config] PUT error:', err?.code || err?.message);
+      return res.status(500).json({ error: 'Não foi possível salvar as configurações do Asaas.' });
+    }
+  }
+);
+
+app.post(
+  '/api/admin/asaas-config/test',
+  requireHttpsForSecretRequest,
+  requireUser,
+  requireAdmin,
+  async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const body = req.body || {};
+      const requestedEnv = body.env !== undefined ? validateAsaasEnv(body.env) : undefined;
+      if (body.env !== undefined && !requestedEnv) {
+        return res.status(400).json({ error: 'Ambiente inválido. Selecione Sandbox ou Produção.' });
+      }
+
+      const rawApiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+      let apiKeyToTest = '';
+      if (rawApiKey) {
+        const apiKeyCheck = validateSecretInput(rawApiKey, {
+          fieldLabel: 'Chave de API',
+          minLength: 10,
+          maxLength: 512,
+        });
+        if (!apiKeyCheck.ok) {
+          return res.status(400).json({ error: apiKeyCheck.error });
+        }
+        apiKeyToTest = apiKeyCheck.value;
+      } else {
+        await ensureAsaasRuntimeConfigLoaded({ force: true });
+      }
+
+      const result = await testAsaasConnection({
+        apiKey: apiKeyToTest || undefined,
+        env: requestedEnv,
+      });
+
+      return res.json(result);
+    } catch (err) {
+      if (err instanceof AsaasServiceError || err instanceof AsaasCryptoError) {
+        return res.status(err.statusCode || 400).json({
+          ok: false,
+          error: err.message,
+        });
+      }
+      console.error('[asaas-config] TEST error:', err?.code || err?.message);
+      return res.status(500).json({
+        ok: false,
+        error: 'Não foi possível testar a conexão com o Asaas.',
+      });
+    }
+  }
+);
+
 app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, res, next) => {
   try {
     if (req.user.firebase?.sign_in_provider === 'anonymous' || req.ownerStore?.isDemo || req.user?.uid === 'gelae-demo-store') {
       return res.status(422).json({ error: 'O modo demo simula anúncios localmente e não gera cobranças PIX reais.' });
     }
 
+    await ensureAsaasRuntimeConfigLoaded();
     assertAsaasApiKey();
 
     const { spaceId, cpfCnpj, storyDraft, promoCard, bannerHeadline, fomeDeliveryNote, vitrineComboText } =
@@ -1603,6 +1894,7 @@ app.get('/api/turbinar/charges/:paymentId/status', requireUser, requireStoreOwne
     const adSnap = adId ? await adminDb.collection('turbinar_ads').doc(adId).get() : null;
     const adData = adSnap && adSnap.exists ? adSnap.data() : null;
 
+    await ensureAsaasRuntimeConfigLoaded();
     if (
       getAsaasConfig().apiKey &&
       paymentData.status === 'PENDING' &&
@@ -1733,6 +2025,7 @@ app.post('/api/turbinar/charges/:paymentId/renew', requireUser, requireStoreOwne
       return res.status(400).json({ error: 'Este anúncio não pode gerar um novo QR Code.' });
     }
 
+    await ensureAsaasRuntimeConfigLoaded();
     assertAsaasApiKey();
 
     if (getAsaasConfig().apiKey) {
@@ -1873,6 +2166,7 @@ app.post('/api/turbinar/charges/:paymentId/cancel', requireUser, requireStoreOwn
       }
     }
 
+    await ensureAsaasRuntimeConfigLoaded();
     if (getAsaasConfig().apiKey) {
       await deleteAsaasPayment(paymentId).catch(() => null);
     }
@@ -2095,6 +2389,7 @@ app.post('/api/asaas-pix', requireUser, async (req, res, next) => {
     if (req.user.firebase?.sign_in_provider === 'anonymous') {
       return res.status(403).json({ error: 'O modo demo não pode gerar cobranças reais.' });
     }
+    await ensureAsaasRuntimeConfigLoaded();
     assertAsaasApiKey();
     const { planoId, bannerUrl, descontoDestaque, promoCard, cpfCnpj } = req.body || {};
 
@@ -2316,6 +2611,7 @@ app.get('/api/asaas-payment/:paymentId', requireUser, async (req, res) => {
     }
     const data = snap.data();
 
+    await ensureAsaasRuntimeConfigLoaded();
     if (
       data.status === 'PENDING' &&
       getAsaasConfig().apiKey &&
@@ -2352,6 +2648,7 @@ app.get('/api/asaas-payment/:paymentId', requireUser, async (req, res) => {
 
 app.post('/api/asaas-webhook', async (req, res, next) => {
   try {
+    await ensureAsaasRuntimeConfigLoaded();
     const incomingToken = String(req.headers['asaas-access-token'] || '').trim();
     if (!verifyAsaasWebhookToken(incomingToken)) {
       return res.status(401).json({ error: 'Webhook não autorizado.' });
@@ -2510,6 +2807,7 @@ async function startServer() {
   // Sobe o servidor imediatamente para evitar 503 na inicialização da hospedagem
   app.listen(port, () => {
     console.log(`Saborô. servidor ativo na porta ${port}`);
+    void ensureAsaasRuntimeConfigLoaded({ force: true });
     if (process.env.NODE_ENV === 'production' && !fs.existsSync(distIndex)) {
       ensureDistBuild();
     }

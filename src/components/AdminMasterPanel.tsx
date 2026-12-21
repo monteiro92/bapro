@@ -41,6 +41,7 @@ import {
   AdminMasterStoriesSection,
   MasterOfficialStoryInput,
 } from './AdminMasterBoostsAndStories';
+import { AdminMasterAsaasSection } from './AdminMasterAsaasSection';
 import { AdminMasterCidades } from './AdminMasterCidades';
 import { AdminMasterDestaques } from './AdminMasterDestaques';
 import { OwnerIsolatedPanel } from './OwnerIsolatedPanel';
@@ -130,7 +131,7 @@ interface AdminMasterPanelProps {
   onToast: (msg: string) => void;
 }
 
-type MasterSubTab = 'stores' | 'launch' | 'boosts' | 'stories' | 'popup' | 'settings';
+type MasterSubTab = 'stores' | 'launch' | 'boosts' | 'stories' | 'popup' | 'payments' | 'settings';
 
 const CATEGORY_GRADIENTS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Lanches: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
@@ -843,6 +844,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             },
             { id: 'stories' as const, label: `📸 Stories Oficiais (${stories.length})` },
             { id: 'popup' as const, label: `🎟️ Todos os Cupons (${coupons.length})` },
+            { id: 'payments' as const, label: '💳 Pagamentos (Asaas)' },
             { id: 'settings' as const, label: '⚙️ Configurações' },
           ].map((tab) => (
             <button
@@ -1454,6 +1456,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               })}
             </div>
           </section>
+        )}
+
+        {/* ABA PAGAMENTOS (ASAAS) */}
+        {masterSubTab === 'payments' && (
+          <AdminMasterAsaasSection authUser={authUser} onToast={onToast} />
         )}
 
         {/* ABA 3: CONFIGURAÇÕES & TAXAS */}

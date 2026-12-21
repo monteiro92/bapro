@@ -994,5 +994,10 @@ service cloud.firestore {
         );
       allow update, delete: if false;
     }
+
+    // Server-only encrypted secrets (Admin SDK only; no client reads or writes ever)
+    match /server_secrets/{secretId} {
+      allow get, list, create, update, delete: if false;
+    }
   }
 }

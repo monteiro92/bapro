@@ -12,20 +12,49 @@ export class AsaasServiceError extends Error {
   }
 }
 
+let runtimeAsaasConfig = null;
+
+export function setAsaasRuntimeConfig(override) {
+  if (!override || typeof override !== 'object') {
+    runtimeAsaasConfig = null;
+    return;
+  }
+  const normalizedEnv = String(override.env || '').trim().toLowerCase();
+  runtimeAsaasConfig = {
+    env: normalizedEnv === 'sandbox' || normalizedEnv === 'production' ? normalizedEnv : null,
+    apiKey: typeof override.apiKey === 'string' && override.apiKey.trim() ? override.apiKey.trim() : null,
+    webhookToken:
+      typeof override.webhookToken === 'string' && override.webhookToken.trim()
+        ? override.webhookToken.trim()
+        : null,
+  };
+}
+
+export function clearAsaasRuntimeConfig() {
+  runtimeAsaasConfig = null;
+}
+
+export function getAsaasBaseUrlForEnv(env) {
+  return env === 'sandbox' ? 'https://api-sandbox.asaas.com/v3' : 'https://api.asaas.com/v3';
+}
+
 export function getAsaasConfig() {
-  const apiKey = String(process.env.ASAAS_API_KEY || '').trim();
-  const rawEnv = String(process.env.ASAAS_ENV || '').trim().toLowerCase();
-  const env = rawEnv === 'sandbox' ? 'sandbox' : 'production';
-  const defaultBaseUrl =
-    env === 'sandbox' ? 'https://api-sandbox.asaas.com/v3' : 'https://api.asaas.com/v3';
+  const runtimeEnv = runtimeAsaasConfig?.env || '';
+  const rawProcessEnv = String(process.env.ASAAS_ENV || '').trim().toLowerCase();
+  const effectiveRawEnv = runtimeEnv || rawProcessEnv;
+  const env = effectiveRawEnv === 'sandbox' ? 'sandbox' : 'production';
+  const defaultBaseUrl = getAsaasBaseUrlForEnv(env);
   const baseUrl = String(
-    rawEnv === 'sandbox' || rawEnv === 'production'
+    effectiveRawEnv === 'sandbox' || effectiveRawEnv === 'production'
       ? defaultBaseUrl
       : process.env.ASAAS_BASE_URL || defaultBaseUrl
   )
     .trim()
     .replace(/\/+$/, '');
-  const webhookToken = String(process.env.ASAAS_WEBHOOK_TOKEN || '').trim();
+  const apiKey = String(runtimeAsaasConfig?.apiKey || process.env.ASAAS_API_KEY || '').trim();
+  const webhookToken = String(
+    runtimeAsaasConfig?.webhookToken || process.env.ASAAS_WEBHOOK_TOKEN || ''
+  ).trim();
 
   return {
     apiKey,
@@ -324,4 +353,70 @@ export async function getAsaasPayment(paymentId) {
 
 export async function deleteAsaasPayment(paymentId) {
   return asaasRequest(`/payments/${encodeURIComponent(paymentId)}`, { method: 'DELETE' });
+}
+
+export async function testAsaasConnection({ apiKey: apiKeyOverride, env: envOverride } = {}) {
+  const current = getAsaasConfig();
+  const env =
+    envOverride === 'sandbox' || envOverride === 'production' ? envOverride : current.env;
+  const apiKey = String(apiKeyOverride || current.apiKey || '').trim();
+
+  if (!apiKey) {
+    throw new AsaasServiceError(
+      'Nenhuma chave de API Asaas configurada para testar.',
+      400,
+      'ASAAS_NOT_CONFIGURED'
+    );
+  }
+
+  // Allowlist estrita: permite apenas os hosts oficiais do Asaas.
+  const baseUrl = getAsaasBaseUrlForEnv(env);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+
+  let response;
+  try {
+    response = await fetch(`${baseUrl}/customers?limit=1`, {
+      method: 'GET',
+      headers: {
+        access_token: apiKey,
+        'Content-Type': 'application/json',
+        'User-Agent': 'SaboroApp/1.0',
+      },
+      signal: controller.signal,
+    });
+  } catch (networkErr) {
+    const isTimeout = networkErr?.name === 'AbortError';
+    throw new AsaasServiceError(
+      isTimeout
+        ? 'Tempo esgotado ao conectar ao Asaas. Tente novamente.'
+        : 'Não foi possível conectar ao servidor do Asaas.',
+      502,
+      'ASAAS_NETWORK_ERROR'
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    throw new AsaasServiceError(
+      `Chave de API recusada pelo Asaas (${env === 'sandbox' ? 'Sandbox' : 'Produção'}). Verifique se a chave corresponde ao ambiente selecionado.`,
+      400,
+      'ASAAS_AUTH_INVALID'
+    );
+  }
+
+  if (!response.ok) {
+    throw new AsaasServiceError(
+      `Asaas respondeu com erro HTTP ${response.status}.`,
+      502,
+      'ASAAS_API_ERROR'
+    );
+  }
+
+  return {
+    ok: true,
+    env,
+    message: `Conexão confirmada com o Asaas (${env === 'sandbox' ? 'Sandbox' : 'Produção'}).`,
+  };
 }

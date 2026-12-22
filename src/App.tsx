@@ -4756,7 +4756,7 @@ export default function App() {
             </div>
 
             {/* Seção: Lojas */}
-            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(env(safe-area-inset-top,0px)_+_140px)]">
+            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(env(safe-area-inset-top,0px)_+_12px)]">
               {(activePromoFilter || activePromoCard) && (
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <span className="font-bold text-[var(--saboro-muted)]">

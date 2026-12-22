@@ -747,7 +747,7 @@ export const INITIAL_STORIES: PromoStory[] = [
     shortLabel: 'Saborô IA',
     avatarIcon: '👑',
     avatarBgHex: '#FEF08A',
-    avatarUrl: '/assets/aistudio/IMG_3189_6f9e44b6.png',
+    avatarUrl: '/pwa-512x512.png?v=3',
     badgeText: 'Cupom',
     title: 'Semana Turbo em Balsas e Riachão!',
     subtitle: 'Peça nos parceiros selecionados com preparo expresso em até 20 minutos.',

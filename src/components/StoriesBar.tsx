@@ -10,6 +10,8 @@ interface StoriesBarProps {
   onOpenSaboroIa?: () => void;
 }
 
+const SABORO_IA_AVATAR_URL = '/pwa-512x512.png?v=3';
+
 const OFFICIAL_SABORO_IA_STORY: PromoStory = {
   id: 'story-oficial-saboro',
   storeId: 'saboro-oficial',
@@ -17,10 +19,10 @@ const OFFICIAL_SABORO_IA_STORY: PromoStory = {
   shortLabel: 'Saborô IA',
   avatarIcon: '👑',
   avatarBgHex: '#FEF08A',
-  avatarUrl: '/assets/aistudio/IMG_3189_6f9e44b6.png',
+  avatarUrl: SABORO_IA_AVATAR_URL,
   badgeText: 'IA',
   title: 'Assistente Saborô IA',
-  imageUrl: '/assets/aistudio/IMG_3189_6f9e44b6.png',
+  imageUrl: SABORO_IA_AVATAR_URL,
   isOfficial: true,
   createdAt: '2025-01-01T00:00:00.000Z',
   expiresAt: '2028-12-31T23:59:59.000Z',
@@ -103,8 +105,10 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
                 bgClass: 'bg-red-100',
                 bgHex: story.avatarBgHex || '#FEE2E2',
               };
-          const useMascotAvatar = Boolean(story.avatarUrl);
-          const thumbUrl = story.avatarUrl || story.imageUrl || matchedStore?.logoUrl;
+          const useMascotAvatar = isSaboroIaCircle || Boolean(story.avatarUrl);
+          const thumbUrl = isSaboroIaCircle
+            ? SABORO_IA_AVATAR_URL
+            : story.avatarUrl || story.imageUrl || matchedStore?.logoUrl;
           const badgeLabel = isSaboroIaCircle ? 'IA' : story.badgeText;
 
           return (
@@ -131,12 +135,12 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
                   <div className="w-full h-full rounded-full bg-white dark:bg-[var(--saboro-surface)] p-[2px]">
                     {thumbUrl ? (
                       useMascotAvatar ? (
-                        <div className="w-full h-full rounded-full overflow-hidden bg-[radial-gradient(circle_at_50%_42%,#FFFBEB_0%,#FDE68A_100%)] flex items-end justify-center">
+                        <div className="w-full h-full rounded-full overflow-hidden bg-[#FFF6E0]">
                           <img
                             src={thumbUrl}
                             alt={story.storeName}
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-contain object-bottom pt-1"
+                            className="w-full h-full object-cover object-top"
                           />
                         </div>
                       ) : (

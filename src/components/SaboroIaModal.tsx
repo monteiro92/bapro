@@ -223,11 +223,11 @@ export function SaboroIaModal({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="w-10 h-10 rounded-full overflow-hidden bg-[radial-gradient(circle_at_50%_42%,#FFFBEB_0%,#FDE68A_100%)] border border-[#F59E0B]/45 flex items-end justify-center shadow-xs shrink-0">
+                <span className="w-10 h-10 rounded-full overflow-hidden bg-[#FFF6E0] border border-[#F59E0B]/45 shadow-xs shrink-0">
                   <img
-                    src="/assets/aistudio/IMG_3189_6f9e44b6.png"
+                    src="/pwa-512x512.png?v=3"
                     alt="Saborô IA"
-                    className="w-full h-full object-contain object-bottom pt-0.5"
+                    className="w-full h-full object-cover object-top"
                   />
                 </span>
                 <div className="min-w-0">

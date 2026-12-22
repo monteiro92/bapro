@@ -1309,11 +1309,11 @@ export default function App() {
         window.location.hash.toLowerCase().startsWith('#/bairros')
       );
     if (!isShowingVitrine) return;
-    document.documentElement.style.backgroundColor = '#C63631';
+    document.documentElement.style.backgroundColor = '#D73837';
     document.body.style.backgroundColor = '#FAF7F2';
     const metaTheme = document.getElementById('saboro-theme-color');
     if (metaTheme) {
-      metaTheme.setAttribute('content', '#C63631');
+      metaTheme.setAttribute('content', '#D73837');
     }
   }, [
     activeTab,
@@ -4639,7 +4639,7 @@ export default function App() {
       )}
 
       {/* Área Principal de Conteúdo */}
-      <main className="flex-1 w-full max-w-[480px] md:max-w-3xl lg:max-w-5xl mx-auto pb-[calc(112px+env(safe-area-inset-bottom,0px))]">
+      <main className="flex-1 w-full max-w-[480px] md:max-w-3xl lg:max-w-5xl mx-auto pb-[calc(116px_+_env(safe-area-inset-bottom,0px))]">
         {/* ======================== TELA 1: INÍCIO ======================== */}
         {activeTab === 'inicio' && (
           <div>
@@ -4756,7 +4756,7 @@ export default function App() {
             </div>
 
             {/* Seção: Lojas */}
-            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-4">
+            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(env(safe-area-inset-top,0px)_+_140px)]">
               {(activePromoFilter || activePromoCard) && (
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <span className="font-bold text-[var(--saboro-muted)]">

@@ -5648,6 +5648,7 @@ export default function App() {
           key={activeStoryId}
           stories={customerStories}
           stores={visibleStores}
+          viewedStoryIds={viewedStoryIds}
           initialStoryId={activeStoryId}
           onClose={() => setActiveStoryId(null)}
           onMarkViewed={(storyId) => {

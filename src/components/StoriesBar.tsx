@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { PromoStory, Restaurant } from '../types/saboro';
 import { getStoreAvatarTheme } from '../data/saboroData';
+import { groupStoriesByStore, type StoreStoryGroup } from '../utils/storyGroups';
 
 interface StoriesBarProps {
   stories: PromoStory[];
@@ -61,43 +62,43 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
-  const filteredStories = stories
-    .filter((story) => {
-      if (story.active === false) return false;
-      const exp = Date.parse(story.expiresAt);
-      if (Number.isFinite(exp) && exp <= nowMs) return false;
-      return true;
-    })
-    .sort((a, b) => {
-      if (Boolean(a.isOfficial) !== Boolean(b.isOfficial)) {
-        return a.isOfficial ? -1 : 1;
-      }
-      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+  const orderedGroups = useMemo<StoreStoryGroup[]>(() => {
+    const grouped = groupStoriesByStore(stories, viewedStoryIds, {
+      nowMs,
+      excludeOfficial: false,
     });
+    const hasOfficial = grouped.some((g) => g.isOfficial);
+    if (onOpenSaboroIa && !hasOfficial) {
+      const officialGroup: StoreStoryGroup = {
+        storeId: OFFICIAL_SABORO_IA_STORY.storeId,
+        storeName: OFFICIAL_SABORO_IA_STORY.storeName,
+        shortLabel: OFFICIAL_SABORO_IA_STORY.shortLabel,
+        isOfficial: true,
+        stories: [OFFICIAL_SABORO_IA_STORY],
+        hasUnviewed: true,
+        firstUnviewedIndex: 0,
+        latestCreatedAtMs: Date.parse(OFFICIAL_SABORO_IA_STORY.createdAt),
+        coverStory: OFFICIAL_SABORO_IA_STORY,
+      };
+      return [officialGroup, ...grouped];
+    }
+    return grouped;
+  }, [nowMs, onOpenSaboroIa, stories, viewedStoryIds]);
 
-  const hasOfficialStory = filteredStories.some(
-    (s) => s.id === 'story-oficial-saboro' || s.storeId === 'saboro-oficial'
-  );
-  const activeStories =
-    onOpenSaboroIa && !hasOfficialStory
-      ? [OFFICIAL_SABORO_IA_STORY, ...filteredStories]
-      : filteredStories;
-
-  if (activeStories.length === 0) return null;
+  if (orderedGroups.length === 0) return null;
 
   return (
     <section aria-label="Stories promocionais" className="w-full py-2">
       <div
         className={`flex gap-1.5 sm:gap-4 overflow-x-auto px-2.5 sm:px-4 pb-1 no-scrollbar ${
-          activeStories.length === 5 ? 'justify-between sm:justify-start' : 'justify-start'
+          orderedGroups.length === 5 ? 'justify-between sm:justify-start' : 'justify-start'
         }`}
       >
-        {activeStories.map((story) => {
-          const isSaboroIaCircle =
-            Boolean(onOpenSaboroIa) &&
-            (story.id === 'story-oficial-saboro' || story.storeId === 'saboro-oficial');
-          const isViewed = isSaboroIaCircle ? false : viewedStoryIds.includes(story.id);
-          const matchedStore = stores.find((s) => s.id === story.storeId);
+        {orderedGroups.map((group) => {
+          const isSaboroIaCircle = Boolean(onOpenSaboroIa) && group.isOfficial;
+          const story = group.coverStory;
+          const isViewed = isSaboroIaCircle ? false : !group.hasUnviewed;
+          const matchedStore = stores.find((s) => s.id === group.storeId);
           const theme = matchedStore
             ? getStoreAvatarTheme(matchedStore)
             : {
@@ -110,25 +111,28 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
             ? SABORO_IA_AVATAR_URL
             : story.avatarUrl || story.imageUrl || matchedStore?.logoUrl;
           const badgeLabel = isSaboroIaCircle ? 'IA' : story.badgeText;
+          const targetStory = group.stories[group.firstUnviewedIndex] || story;
 
           return (
             <button
-              key={story.id}
+              key={group.storeId}
               type="button"
-              onClick={() => (isSaboroIaCircle ? onOpenSaboroIa?.() : onOpenStory(story.id))}
+              data-story-circle-id={group.storeId}
+              onClick={() => (isSaboroIaCircle ? onOpenSaboroIa?.() : onOpenStory(targetStory.id))}
               aria-label={
                 isSaboroIaCircle
                   ? 'Abrir assistente Saborô IA'
-                  : `Ver story de ${story.storeName}: ${story.title}`
+                  : `Ver story de ${group.storeName}: ${targetStory.title}`
               }
               className="flex flex-col items-center shrink-0 w-[63px] sm:w-[76px] group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB52E] rounded-2xl py-0.5"
             >
               <div className="relative flex flex-col items-center">
-                {/* Anel com gradiente vermelho e amarelo Saborô */}
+                {/* Anel colorido para não vistos; cinza após ver todas as fotos da loja */}
                 <div
+                  data-story-circle-ring
                   className={`w-[58px] h-[58px] sm:w-[68px] sm:h-[68px] rounded-full p-[2.5px] shadow-sm transition-transform duration-150 group-active:scale-95 ${
                     isViewed
-                      ? 'bg-[var(--saboro-border)]'
+                      ? 'bg-[#C7C1BC]'
                       : 'bg-gradient-to-tr from-[#B91C1C] via-[#EF4444] to-[#F59E0B]'
                   }`}
                 >
@@ -138,7 +142,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
                         <div className="w-full h-full rounded-full overflow-hidden bg-[#FFF6E0]">
                           <img
                             src={thumbUrl}
-                            alt={story.storeName}
+                            alt={group.storeName}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover object-top"
                           />
@@ -146,14 +150,14 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
                       ) : (
                         <img
                           src={thumbUrl}
-                          alt={story.storeName}
+                          alt={group.storeName}
                           referrerPolicy="no-referrer"
                           className="w-full h-full rounded-full object-cover"
                         />
                       )
                     ) : (
                       <div className="w-full h-full rounded-full bg-[#FFE9C4] dark:bg-[#2F1E18] flex items-center justify-center text-xl sm:text-2xl select-none">
-                        {story.isOfficial ? (
+                        {group.isOfficial ? (
                           <span className="font-black text-sm sm:text-base text-[#D92027]">
                             S<span className="text-[#FFB52E]">.</span>
                           </span>
@@ -179,7 +183,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
 
               {/* Nome do restaurante */}
               <span className="mt-1.5 text-[10.5px] sm:text-[12px] font-medium text-[var(--saboro-text)] truncate w-full text-center leading-tight">
-                {isSaboroIaCircle ? 'Saborô' : story.shortLabel || story.storeName}
+                {isSaboroIaCircle ? 'Saborô' : group.shortLabel || group.storeName}
               </span>
             </button>
           );

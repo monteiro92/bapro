@@ -14,6 +14,7 @@
   --saboro-placeholder: #F4E9E3;
   --saboro-ios-top-pad: 0px;
   --saboro-ios-safe-top: 0px;
+  --saboro-clock-safe-top: 0px;
   color-scheme: light;
 }
 
@@ -22,6 +23,14 @@
     :root {
       --saboro-ios-top-pad: 48px;
       --saboro-ios-safe-top: 52px;
+    }
+  }
+}
+
+@media all and (display-mode: standalone) {
+  @supports (-webkit-touch-callout: none) {
+    :root {
+      --saboro-clock-safe-top: 52px;
     }
   }
 }

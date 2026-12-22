@@ -1310,7 +1310,7 @@ export default function App() {
       );
     if (!isShowingVitrine) return;
     document.documentElement.style.backgroundColor = '#D73837';
-    document.body.style.backgroundColor = '#FAF7F2';
+    document.body.style.backgroundColor = '#D73837';
     const metaTheme = document.getElementById('saboro-theme-color');
     if (metaTheme) {
       metaTheme.setAttribute('content', '#D73837');
@@ -4756,7 +4756,7 @@ export default function App() {
             </div>
 
             {/* Seção: Lojas */}
-            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(env(safe-area-inset-top,0px)_+_12px)]">
+            <div ref={lojasSectionRef} className="px-4 mt-3 scroll-mt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-clock-safe-top,0px))_+_12px)]">
               {(activePromoFilter || activePromoCard) && (
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <span className="font-bold text-[var(--saboro-muted)]">

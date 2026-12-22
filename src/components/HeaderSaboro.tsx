@@ -102,9 +102,9 @@ export function HeaderSaboro({
       {/* Faixa fixa em vermelho sólido cobrindo apenas a área do relógio (safe area superior) */}
       <div
         aria-hidden="true"
-        className="fixed top-0 left-0 right-0 z-40 w-full bg-[#D73837] h-[env(safe-area-inset-top,0px)] pointer-events-none"
+        className="fixed top-0 left-0 right-0 z-40 w-full bg-[#D73837] opacity-100 [backdrop-filter:none] [-webkit-backdrop-filter:none] [transform:translateZ(0)] h-[max(env(safe-area-inset-top,0px),var(--saboro-clock-safe-top,0px))] pointer-events-none"
       />
-      <header className="relative w-full bg-[#D73837] pt-[calc(env(safe-area-inset-top,0px)_+_8px)]">
+      <header className="relative w-full bg-[#D73837] opacity-100 [backdrop-filter:none] [-webkit-backdrop-filter:none] pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-clock-safe-top,0px))_+_8px)]">
         <div className="mx-auto w-full max-w-[480px] md:max-w-3xl lg:max-w-5xl px-4 pb-3.5">
           {/* Linha superior: Menu hambúrguer · Logotipo Saborô. · Carrinho */}
           <div className="grid grid-cols-[1fr_auto_1fr] items-center min-h-[52px]">

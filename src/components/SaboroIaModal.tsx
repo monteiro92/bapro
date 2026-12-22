@@ -14,6 +14,11 @@ import {
   type SaboroIaHistoryTurn,
   type SaboroIaRecommendation,
 } from '../utils/saboroIaClient';
+import {
+  buildSaboroQuickPrompts,
+  pickRandomMenuItem,
+  SURPRISE_PROMPT_LABEL,
+} from '../utils/saboroQuickPrompts';
 
 type SaboroIaModalProps = {
   isOpen: boolean;
@@ -63,13 +68,6 @@ function cleanAssistantReplyText(rawText: string): string {
     .trim();
 }
 
-const QUICK_PROMPTS = [
-  'Quero um hambúrguer caprichado',
-  'Pizza grande para dividir',
-  'Açaí gelado ou bebida',
-  'Entrega grátis até R$ 35',
-];
-
 export function SaboroIaModal({
   isOpen,
   stores,
@@ -111,6 +109,16 @@ export function SaboroIaModal({
     ]
   );
 
+  const openStores = useMemo(
+    () => [...cityContext.sponsoredStores, ...cityContext.organicStores],
+    [cityContext.organicStores, cityContext.sponsoredStores]
+  );
+
+  const quickPrompts = useMemo(
+    () => (isOpen ? buildSaboroQuickPrompts(openStores, new Date()) : []),
+    [isOpen, openStores]
+  );
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -134,9 +142,10 @@ export function SaboroIaModal({
   const totalOpenCount =
     cityContext.sponsoredStores.length + cityContext.organicStores.length;
 
-  const sendPrompt = async (rawPrompt: string) => {
+  const sendPrompt = async (rawPrompt: string, displayText?: string) => {
     const prompt = rawPrompt.trim();
-    if (!prompt || isLoading) return;
+    const visibleText = (displayText ?? rawPrompt).trim();
+    if (!prompt || !visibleText || isLoading) return;
 
     setLastFailedPrompt(null);
     setInputValue('');
@@ -144,7 +153,7 @@ export function SaboroIaModal({
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       role: 'user',
-      text: prompt,
+      text: visibleText,
     };
 
     const history: SaboroIaHistoryTurn[] = messages
@@ -199,6 +208,24 @@ export function SaboroIaModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void sendPrompt(inputValue);
+  };
+
+  const handleQuickPromptClick = (label: string) => {
+    if (label === SURPRISE_PROMPT_LABEL) {
+      const randomPick = pickRandomMenuItem(openStores);
+      if (randomPick) {
+        const pricePart =
+          randomPick.effectivePrice > 0
+            ? ` (R$ ${randomPick.effectivePrice.toFixed(2).replace('.', ',')})`
+            : '';
+        void sendPrompt(
+          `Me surpreenda! Indique especificamente o item "${randomPick.itemName}"${pricePart} da loja "${randomPick.storeName}", escolhido aleatoriamente entre os cardápios abertos.`,
+          SURPRISE_PROMPT_LABEL
+        );
+        return;
+      }
+    }
+    void sendPrompt(label);
   };
 
   return (
@@ -324,11 +351,11 @@ export function SaboroIaModal({
                   Sugestões rápidas
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {QUICK_PROMPTS.map((prompt) => (
+                  {quickPrompts.map((prompt) => (
                     <button
                       key={prompt}
                       type="button"
-                      onClick={() => void sendPrompt(prompt)}
+                      onClick={() => handleQuickPromptClick(prompt)}
                       disabled={isLoading}
                       className="min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#221815] border border-[#E5DDD5] dark:border-[#3A2924] hover:border-[#D92027]/50 text-left text-xs font-extrabold text-[#241B19] dark:text-[#FFF7F2] transition active:scale-[0.99] flex items-center justify-between gap-2"
                     >

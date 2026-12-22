@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { Camera, ScanLine, X } from 'lucide-react';
+import { Camera, X } from 'lucide-react';
 import {
   formatBRL,
   generateStoreCouponCode,
@@ -10,7 +10,6 @@ import {
 import { auth, storage } from '../firebase';
 import { Coupon, MenuItem } from '../types/saboro';
 import { isDemoStoreId } from '../utils/demoMode';
-import { MenuScanSheet } from './MenuScanSheet';
 
 export interface OwnerMenuSectionProps {
   storeId?: string;
@@ -88,7 +87,6 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
   storeName,
   items,
   onAddItem,
-  onAddItems,
   onUpdateItem,
   onDeleteItem,
   onToggleAvailable,
@@ -97,7 +95,6 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [isSheetOpen, setIsSheetOpen] = useState(false);
-  const [isScanSheetOpen, setIsScanSheetOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
@@ -292,17 +289,6 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     closeSheet();
   };
 
-  const handleImportScannedItems = (scannedItems: MenuItem[]) => {
-    if (scannedItems.length === 0) return;
-    if (onAddItems) {
-      onAddItems(scannedItems);
-      return;
-    }
-    for (let i = scannedItems.length - 1; i >= 0; i -= 1) {
-      onAddItem(scannedItems[i]);
-    }
-  };
-
   return (
     <section className="space-y-4 pb-24 font-['Inter',sans-serif]">
       {/* Cabeçalho da Lista */}
@@ -315,30 +301,14 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
             {counts.total} itens · {counts.available} disponíveis · {counts.soldout} esgotados
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsScanSheetOpen(true)}
-          className="min-h-[44px] px-3.5 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B] hover:bg-[#FFF5F5] text-xs font-bold text-[#1F1A17] inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer"
-        >
-          <ScanLine className="w-4 h-4 text-[#C62F2B]" strokeWidth={2.2} />
-          <span>Escanear cardápio</span>
-        </button>
       </div>
 
       {/* Lista de Itens */}
       {items.length === 0 ? (
-        <div className="bg-white rounded-[24px] p-8 text-center border border-[#E9DCC8] space-y-4">
+        <div className="bg-white rounded-[24px] p-8 text-center border border-[#E9DCC8]">
           <p className="text-sm font-semibold text-[#5A5048]">
             Seu cardápio ainda está vazio. Toque em + Novo produto.
           </p>
-          <button
-            type="button"
-            onClick={() => setIsScanSheetOpen(true)}
-            className="min-h-[44px] px-5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B] text-xs font-bold text-[#1F1A17] inline-flex items-center gap-2 transition cursor-pointer"
-          >
-            <ScanLine className="w-4 h-4 text-[#C62F2B]" strokeWidth={2.2} />
-            <span>Escanear cardápio por foto</span>
-          </button>
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -761,15 +731,6 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
         </div>
       )}
 
-      {/* Bottom Sheet: Escanear cardápio */}
-      <MenuScanSheet
-        isOpen={isScanSheetOpen}
-        storeId={storeId || auth.currentUser?.uid || ''}
-        storeName={storeName}
-        onClose={() => setIsScanSheetOpen(false)}
-        onImportItems={handleImportScannedItems}
-        onToast={onToast}
-      />
     </section>
   );
 };

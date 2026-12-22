@@ -27,14 +27,6 @@
   }
 }
 
-@media all and (display-mode: standalone) {
-  @supports (-webkit-touch-callout: none) {
-    :root {
-      --saboro-clock-safe-top: 52px;
-    }
-  }
-}
-
 :root.dark {
   --saboro-red: #E23A34;
   --saboro-yellow: #F5B027;

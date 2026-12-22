@@ -21,7 +21,7 @@ const OFFICIAL_SABORO_IA_STORY: PromoStory = {
   avatarIcon: '👑',
   avatarBgHex: '#FEF08A',
   avatarUrl: SABORO_IA_AVATAR_URL,
-  badgeText: 'IA',
+  badgeText: '',
   title: 'Assistente Saborô IA',
   imageUrl: SABORO_IA_AVATAR_URL,
   isOfficial: true,
@@ -110,7 +110,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
           const thumbUrl = isSaboroIaCircle
             ? SABORO_IA_AVATAR_URL
             : story.avatarUrl || story.imageUrl || matchedStore?.logoUrl;
-          const badgeLabel = isSaboroIaCircle ? 'IA' : story.badgeText;
+          const badgeLabel = isSaboroIaCircle ? undefined : story.badgeText;
           const targetStory = group.stories[group.firstUnviewedIndex] || story;
 
           return (
@@ -126,7 +126,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
               }
               className="flex flex-col items-center shrink-0 w-[63px] sm:w-[76px] group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB52E] rounded-2xl py-0.5"
             >
-              <div className="relative flex flex-col items-center">
+              <div className="relative flex flex-col items-center pb-[7px]">
                 {/* Anel colorido para não vistos; cinza após ver todas as fotos da loja */}
                 <div
                   data-story-circle-ring
@@ -172,7 +172,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
                 {/* Selo inferior sobreposto */}
                 {badgeLabel && (
                   <span
-                    className={`-mt-2.5 z-10 px-1.5 sm:px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold leading-tight shadow-sm whitespace-nowrap ${getStoryBadgeStyle(
+                    className={`absolute bottom-0 left-1/2 -translate-x-1/2 z-10 px-1.5 sm:px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold leading-tight shadow-sm whitespace-nowrap ${getStoryBadgeStyle(
                       badgeLabel
                     )}`}
                   >

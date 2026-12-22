@@ -8,12 +8,6 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
-  AI_SCAN_RATE_LIMIT_MESSAGE,
-  callGeminiMenuScan,
-  createStoreHourlyRateLimiter,
-  validateIncomingScanImages,
-} from './server/menuScanAi.js';
-import {
   callSaboroIaRecommendation,
   createIpRateLimiter,
   validateSaboroIaRequest,
@@ -1039,206 +1033,15 @@ async function cancelOrRefundTurbinarPaymentTransaction({ paymentId, verifiedPay
 }
 
 
-const menuScanLimiter = createStoreHourlyRateLimiter();
 const saboroIaLimiter = createIpRateLimiter();
-
-function isPermissionDeniedError(err) {
-  const code = err?.code;
-  const msg = String(err?.message || '').toLowerCase();
-  return code === 7 || code === 'permission-denied' || msg.includes('permission_denied') || msg.includes('insufficient permissions');
-}
 
 function getFirestoreRestBaseUrl() {
   const dbId = firestoreDatabaseId && firestoreDatabaseId !== '(default)' ? firestoreDatabaseId : '(default)';
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseProjectId)}/databases/${encodeURIComponent(dbId)}/documents`;
 }
 
-async function getStoreForScanAuth(storeId, idToken) {
-  try {
-    const snap = await adminDb.collection('stores').doc(storeId).get();
-    if (!snap.exists) return null;
-    return snap.data() || null;
-  } catch (err) {
-    if (!isPermissionDeniedError(err) || !firebaseProjectId || !idToken) {
-      throw err;
-    }
-    const resp = await fetch(`${getFirestoreRestBaseUrl()}/stores/${encodeURIComponent(storeId)}`, {
-      headers: { Authorization: `Bearer ${idToken}` },
-    });
-    if (resp.status === 404 || resp.status === 403) return null;
-    if (!resp.ok) throw new Error('Falha ao consultar loja no Firestore.');
-    const docJson = await resp.json();
-    const fields = docJson?.fields || {};
-    return {
-      ownerId: fields.ownerId?.stringValue || '',
-      bloqueada: Boolean(fields.bloqueada?.booleanValue),
-    };
-  }
-}
-
-async function recordAiScanUsage({ storeId, userId, imagesCount, itemsCount, idToken }) {
-  const scanId = `scan-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-  const createdAt = new Date().toISOString();
-  const payload = {
-    store_id: storeId,
-    user_id: userId,
-    created_at: createdAt,
-    images: imagesCount,
-    items: itemsCount,
-  };
-
-  try {
-    await adminDb.collection('ai_scans').doc(scanId).set(payload);
-    return true;
-  } catch (err) {
-    if (!isPermissionDeniedError(err) || !firebaseProjectId || !idToken) {
-      console.warn('[menu-scan-ai] Falha ao registrar uso mensal:', err?.message || 'erro');
-      return false;
-    }
-    try {
-      const restResp = await fetch(
-        `${getFirestoreRestBaseUrl()}/ai_scans?documentId=${encodeURIComponent(scanId)}`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${idToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            fields: {
-              store_id: { stringValue: storeId },
-              user_id: { stringValue: userId },
-              created_at: { stringValue: createdAt },
-              images: { integerValue: String(imagesCount) },
-              items: { integerValue: String(itemsCount) },
-            },
-          }),
-        }
-      );
-      return restResp.ok;
-    } catch {
-      return false;
-    }
-  }
-}
-
-app.use('/api/menu-scan-ai', express.json({ limit: '36mb' }));
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
-
-app.post('/api/menu-scan-ai', async (req, res) => {
-  const startedAt = Date.now();
-  let storeId = '';
-  let userId = '';
-  let imagesCount = 0;
-
-  try {
-    const idToken = extractFirebaseIdToken(req);
-    if (!idToken) {
-      return res.status(403).json({ errorCode: 'provider_error', error: 'Acesso negado.' });
-    }
-    let decoded;
-    try {
-      decoded = await adminAuth.verifyIdToken(idToken);
-    } catch {
-      return res.status(403).json({ errorCode: 'provider_error', error: 'Acesso negado.' });
-    }
-    userId = decoded.uid;
-
-    const rawStoreId = String(req.body?.storeId || req.body?.store_id || '').trim();
-    if (!rawStoreId || !/^[a-zA-Z0-9_-]{1,140}$/.test(rawStoreId)) {
-      return res.status(403).json({ errorCode: 'provider_error', error: 'Loja não autorizada.' });
-    }
-    storeId = rawStoreId;
-
-    const isMaster = await isAdminUser(decoded);
-    if (!isMaster) {
-      if (
-        decoded.email_verified !== true ||
-        decoded.firebase?.sign_in_provider === 'anonymous' ||
-        storeId !== decoded.uid
-      ) {
-        return res.status(403).json({ errorCode: 'provider_error', error: 'Acesso negado.' });
-      }
-      const storeData = await getStoreForScanAuth(storeId, idToken).catch(() => null);
-      if (!storeData || storeData.ownerId !== decoded.uid || storeData.bloqueada === true) {
-        return res.status(403).json({ errorCode: 'provider_error', error: 'Acesso negado.' });
-      }
-    }
-
-    const validatedImages = validateIncomingScanImages(req.body?.images);
-    if (!validatedImages.ok) {
-      return res.status(validatedImages.status).json({
-        errorCode: validatedImages.errorCode,
-        error: validatedImages.error,
-      });
-    }
-    imagesCount = validatedImages.images.length;
-
-    const rateCheck = menuScanLimiter.checkAndRecord(storeId);
-    if (!rateCheck.allowed) {
-      console.info(
-        '[menu-scan-ai]',
-        JSON.stringify({
-          storeId,
-          userId,
-          images: imagesCount,
-          items: 0,
-          durationMs: Date.now() - startedAt,
-          errorCode: 'rate_limit',
-        })
-      );
-      return res.status(429).json({
-        errorCode: 'rate_limit',
-        error: AI_SCAN_RATE_LIMIT_MESSAGE,
-      });
-    }
-
-    const result = await callGeminiMenuScan({ images: validatedImages.images });
-
-    await recordAiScanUsage({
-      storeId,
-      userId,
-      imagesCount,
-      itemsCount: result.items.length,
-      idToken,
-    });
-
-    console.info(
-      '[menu-scan-ai]',
-      JSON.stringify({
-        status: 'ok',
-        storeId,
-        userId,
-        images: imagesCount,
-        items: result.items.length,
-        durationMs: Date.now() - startedAt,
-      })
-    );
-
-    return res.json({ itens: result.items });
-  } catch (err) {
-    const errorCode = err?.errorCode || 'provider_error';
-    const httpStatus = err?.httpStatus || 502;
-    console.info(
-      '[menu-scan-ai]',
-      JSON.stringify({
-        storeId,
-        userId,
-        images: imagesCount,
-        items: 0,
-        durationMs: Date.now() - startedAt,
-        errorCode,
-      })
-    );
-    return res.status(httpStatus).json({
-      errorCode,
-      error:
-        err?.message ||
-        'Não foi possível usar a IA agora. Seus itens da leitura gratuita foram mantidos.',
-    });
-  }
-});
 
 app.post('/api/saboro-ia', async (req, res) => {
   const startedAt = Date.now();
@@ -2727,17 +2530,12 @@ app.use((err, req, res, next) => {
   if (!err) return next();
   if (res.headersSent) return next(err);
 
-  const isMenuScan = req.originalUrl?.startsWith('/api/menu-scan-ai');
-
   if (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413) {
     return res
       .status(413)
       .type('application/json')
       .json({
-        ...(isMenuScan ? { errorCode: 'provider_error' } : {}),
-        error: isMenuScan
-          ? 'As imagens enviadas ultrapassam o limite permitido.'
-          : 'O arquivo ou imagem enviado ultrapassa o limite de 15 MB.',
+        error: 'O arquivo ou imagem enviado ultrapassa o limite de 15 MB.',
       });
   }
 
@@ -2749,7 +2547,6 @@ app.use((err, req, res, next) => {
       .status(400)
       .type('application/json')
       .json({
-        ...(isMenuScan ? { errorCode: 'provider_error' } : {}),
         error: 'Corpo JSON inválido.',
       });
   }
@@ -2762,7 +2559,6 @@ app.use((err, req, res, next) => {
     .status(safeStatus)
     .type('application/json')
     .json({
-      ...(isMenuScan ? { errorCode: 'provider_error' } : {}),
       error: err?.message || 'Erro interno no servidor.',
     });
 });

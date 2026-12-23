@@ -137,8 +137,15 @@ const firebaseProjectId =
   process.env.FIREBASE_PROJECT_ID ||
   parsedCredential?.project_id ||
   appletConfig.projectId;
+const envFirestoreDatabaseId = String(process.env.FIRESTORE_DATABASE_ID || '').trim();
+const isEnvDefaultDbPlaceholder =
+  envFirestoreDatabaseId === 'default' || envFirestoreDatabaseId === '(default)';
 const firestoreDatabaseId =
-  process.env.FIRESTORE_DATABASE_ID || appletConfig.firestoreDatabaseId || '';
+  (envFirestoreDatabaseId && !(isEnvDefaultDbPlaceholder && appletConfig.firestoreDatabaseId)
+    ? envFirestoreDatabaseId
+    : '') ||
+  appletConfig.firestoreDatabaseId ||
+  '';
 
 const adminApp = getApps().length
   ? getApps()[0]
@@ -154,6 +161,13 @@ const adminDb =
     : getFirestore(adminApp);
 const ADMIN_EMAIL = 'kaciodev@gmail.com';
 const STORE_ADMIN_EMAILS = new Set(['kaciomt@gmail.com']);
+const DEMO_STORE_IDS = new Set([
+  'gelae-demo-store',
+  'brasa',
+  'top-sabor',
+  'saboro-express',
+  'acai-vale',
+]);
 
 function isAllowedStoreAdminEmail(user) {
   if (!user || user.email_verified !== true) return false;
@@ -2174,6 +2188,309 @@ app.get('/api/auth/role', requireUser, async (req, res) => {
   }
 });
 
+let cachedDemoModeState = {
+  enabled: false,
+  updatedAt: null,
+  updatedByEmail: null,
+  updatedByUid: null,
+};
+
+function decodeRestStringField(field) {
+  return field && typeof field.stringValue === 'string' ? field.stringValue : null;
+}
+
+async function readDemoModeConfig(idToken = '') {
+  try {
+    const snap = await adminDb.collection('platform_config').doc('demo_mode').get();
+    if (snap.exists) {
+      const data = snap.data() || {};
+      const state = {
+        enabled: data.enabled === true,
+        updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : null,
+      };
+      cachedDemoModeState = { ...cachedDemoModeState, ...state };
+      return state;
+    }
+    return { enabled: cachedDemoModeState.enabled === true, updatedAt: cachedDemoModeState.updatedAt };
+  } catch {
+    if (!firebaseProjectId) {
+      return { enabled: cachedDemoModeState.enabled === true, updatedAt: cachedDemoModeState.updatedAt };
+    }
+    try {
+      const headers = idToken ? { Authorization: `Bearer ${idToken}` } : {};
+      const resp = await fetch(`${getFirestoreRestBaseUrl()}/platform_config/demo_mode`, { headers });
+      if (resp.status === 404) {
+        return { enabled: cachedDemoModeState.enabled === true, updatedAt: cachedDemoModeState.updatedAt };
+      }
+      if (!resp.ok) {
+        return { enabled: cachedDemoModeState.enabled === true, updatedAt: cachedDemoModeState.updatedAt };
+      }
+      const docJson = await resp.json();
+      const fields = docJson?.fields || {};
+      const enabled = Boolean(fields.enabled?.booleanValue === true);
+      const updatedAt = decodeRestStringField(fields.updatedAt);
+      cachedDemoModeState = { ...cachedDemoModeState, enabled, updatedAt };
+      return { enabled, updatedAt };
+    } catch {
+      return { enabled: cachedDemoModeState.enabled === true, updatedAt: cachedDemoModeState.updatedAt };
+    }
+  }
+}
+
+async function readDemoModeAuditHistory(idToken = '') {
+  try {
+    const snap = await adminDb
+      .collection('demo_mode_audit')
+      .orderBy('updatedAt', 'desc')
+      .limit(10)
+      .get();
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data() || {};
+      return {
+        id: docSnap.id,
+        enabled: d.enabled === true,
+        updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+        updatedByEmail: typeof d.updatedByEmail === 'string' ? d.updatedByEmail : '',
+        updatedByUid: typeof d.updatedByUid === 'string' ? d.updatedByUid : '',
+      };
+    });
+  } catch {
+    if (!firebaseProjectId || !idToken) return [];
+    try {
+      const resp = await fetch(`${getFirestoreRestBaseUrl()}:runQuery`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'demo_mode_audit' }],
+            orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }],
+            limit: 10,
+          },
+        }),
+      });
+      if (!resp.ok) return [];
+      const rows = await resp.json().catch(() => []);
+      if (!Array.isArray(rows)) return [];
+      return rows
+        .map((row) => {
+          const docObj = row?.document;
+          if (!docObj?.name || !docObj?.fields) return null;
+          const parts = String(docObj.name).split('/');
+          return {
+            id: parts[parts.length - 1] || '',
+            enabled: Boolean(docObj.fields.enabled?.booleanValue === true),
+            updatedAt: decodeRestStringField(docObj.fields.updatedAt) || '',
+            updatedByEmail: decodeRestStringField(docObj.fields.updatedByEmail) || '',
+            updatedByUid: decodeRestStringField(docObj.fields.updatedByUid) || '',
+          };
+        })
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+}
+
+function getFirestoreDocumentRoot() {
+  const dbId = firestoreDatabaseId && firestoreDatabaseId !== '(default)' ? firestoreDatabaseId : '(default)';
+  return `projects/${firebaseProjectId}/databases/${dbId}/documents`;
+}
+
+function formatFirestoreRestError(status, rawText = '') {
+  try {
+    const parsed = JSON.parse(rawText);
+    const msg = parsed?.error?.message || parsed?.error?.status;
+    if (msg) return String(msg);
+  } catch {
+    // ignore JSON parse errors
+  }
+  return String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 200) || `HTTP ${status}`;
+}
+
+async function saveDemoModeConfigWithAudit({ enabled, updatedAt, updatedByUid, updatedByEmail, idToken }) {
+  const safeEnabled = Boolean(enabled);
+  const logId = `dm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const configPayload = { enabled: safeEnabled, updatedAt };
+  const auditPayload = {
+    action: 'demo_mode_toggle',
+    enabled: safeEnabled,
+    updatedAt,
+    updatedByUid,
+    updatedByEmail,
+  };
+
+  let persistedRemote = false;
+  try {
+    const batch = adminDb.batch();
+    batch.set(adminDb.collection('platform_config').doc('demo_mode'), configPayload);
+    batch.set(adminDb.collection('demo_mode_audit').doc(logId), auditPayload);
+    await batch.commit();
+    persistedRemote = true;
+  } catch {
+    if (firebaseProjectId && idToken) {
+      const restBaseUrl = getFirestoreRestBaseUrl();
+      const docRoot = getFirestoreDocumentRoot();
+      const authHeaders = {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json',
+      };
+      const configFields = {
+        enabled: { booleanValue: safeEnabled },
+        updatedAt: { stringValue: updatedAt },
+      };
+      const auditFields = {
+        action: { stringValue: 'demo_mode_toggle' },
+        enabled: { booleanValue: safeEnabled },
+        updatedAt: { stringValue: updatedAt },
+        updatedByUid: { stringValue: updatedByUid },
+        updatedByEmail: { stringValue: updatedByEmail },
+      };
+
+      const commitResp = await fetch(`${restBaseUrl}:commit`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          writes: [
+            {
+              update: {
+                name: `${docRoot}/platform_config/demo_mode`,
+                fields: configFields,
+              },
+            },
+            {
+              update: {
+                name: `${docRoot}/demo_mode_audit/${logId}`,
+                fields: auditFields,
+              },
+              currentDocument: { exists: false },
+            },
+          ],
+        }),
+      });
+
+      if (commitResp.ok) {
+        persistedRemote = true;
+      } else if (commitResp.status === 404) {
+        let cfgResp = await fetch(`${restBaseUrl}/platform_config?documentId=demo_mode`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ fields: configFields }),
+        });
+        if (cfgResp.status === 409) {
+          cfgResp = await fetch(
+            `${restBaseUrl}/platform_config/demo_mode?updateMask.fieldPaths=enabled&updateMask.fieldPaths=updatedAt`,
+            {
+              method: 'PATCH',
+              headers: authHeaders,
+              body: JSON.stringify({ fields: configFields }),
+            }
+          );
+        }
+        if (!cfgResp.ok) {
+          const text = await cfgResp.text().catch(() => '');
+          throw new Error(
+            `Falha ao gravar configuração no Firestore (${cfgResp.status}): ${formatFirestoreRestError(cfgResp.status, text)}`
+          );
+        }
+
+        const auditResp = await fetch(
+          `${restBaseUrl}/demo_mode_audit?documentId=${encodeURIComponent(logId)}`,
+          {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({ fields: auditFields }),
+          }
+        );
+        if (!auditResp.ok) {
+          const text = await auditResp.text().catch(() => '');
+          throw new Error(
+            `Falha ao gravar auditoria no Firestore (${auditResp.status}): ${formatFirestoreRestError(auditResp.status, text)}`
+          );
+        }
+        persistedRemote = true;
+      } else {
+        const text = await commitResp.text().catch(() => '');
+        throw new Error(
+          `Falha ao gravar configuração no Firestore (${commitResp.status}): ${formatFirestoreRestError(commitResp.status, text)}`
+        );
+      }
+    }
+  }
+
+  cachedDemoModeState = {
+    enabled: safeEnabled,
+    updatedAt,
+    updatedByEmail,
+    updatedByUid,
+  };
+  return { persistedRemote, logId };
+}
+
+app.get('/api/config/demo-mode', async (_req, res) => {
+  const cfg = await readDemoModeConfig();
+  return res.json({ enabled: cfg.enabled === true, updatedAt: cfg.updatedAt || null });
+});
+
+app.get('/api/admin/config/demo-mode', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const idToken = extractFirebaseIdToken(req);
+    const [cfg, history] = await Promise.all([
+      readDemoModeConfig(idToken),
+      readDemoModeAuditHistory(idToken),
+    ]);
+    const latest = history[0] || null;
+    return res.json({
+      enabled: cfg.enabled === true,
+      updatedAt: cfg.updatedAt || latest?.updatedAt || cachedDemoModeState.updatedAt || null,
+      updatedByEmail: latest?.updatedByEmail || cachedDemoModeState.updatedByEmail || null,
+      updatedByUid: latest?.updatedByUid || cachedDemoModeState.updatedByUid || null,
+      history,
+    });
+  } catch {
+    return res.status(500).json({ error: 'Falha ao consultar configuração do Modo demo.' });
+  }
+});
+
+app.put('/api/admin/config/demo-mode', requireUser, requireAdmin, async (req, res) => {
+  try {
+    if (typeof req.body?.enabled !== 'boolean') {
+      return res.status(400).json({ error: 'Informe um valor booleano válido para Modo demo.' });
+    }
+    const idToken = extractFirebaseIdToken(req);
+    const enabled = req.body.enabled === true;
+    const updatedAt = new Date().toISOString();
+    const updatedByUid = String(req.user.uid || '').slice(0, 128);
+    const updatedByEmail = String(req.user.email || '').trim().toLowerCase().slice(0, 160);
+    if (!updatedByUid || !updatedByEmail) {
+      return res.status(403).json({ error: 'Identidade do Admin Master inválida.' });
+    }
+
+    const saved = await saveDemoModeConfigWithAudit({
+      enabled,
+      updatedAt,
+      updatedByUid,
+      updatedByEmail,
+      idToken,
+    });
+    const history = await readDemoModeAuditHistory(idToken);
+    return res.json({
+      ok: true,
+      enabled,
+      updatedAt,
+      updatedByUid,
+      updatedByEmail,
+      persistedRemote: saved.persistedRemote,
+      history,
+    });
+  } catch (err) {
+    console.error('Erro ao salvar Modo demo:', err);
+    return res.status(500).json({ error: err?.message || 'Não foi possível salvar o Modo demo.' });
+  }
+});
+
 app.patch('/api/admin/stores/:storeId/block', requireUser, requireAdmin, async (req, res) => {
   try {
     const storeId = sanitizeSafeId(req.params.storeId, '');
@@ -2281,8 +2598,8 @@ app.post('/api/asaas-pix', requireUser, async (req, res, next) => {
     if (await isAdminUser(req.user)) {
       return res.status(403).json({ error: 'Admin Master não realiza cobranças de loja.' });
     }
-    if (req.user.firebase?.sign_in_provider === 'anonymous') {
-      return res.status(403).json({ error: 'O modo demo não pode gerar cobranças reais.' });
+    if (req.user.firebase?.sign_in_provider === 'anonymous' || DEMO_STORE_IDS.has(req.user.uid)) {
+      return res.status(422).json({ error: 'Empresas de demonstração não aceitam pedidos nem pagamentos reais.' });
     }
     await ensureAsaasRuntimeConfigLoaded();
     assertAsaasApiKey();

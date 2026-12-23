@@ -660,6 +660,31 @@
         "required": ["uid", "ativo"]
       },
       "description": "Cadastro de entregadores autorizados (somente leitura pelo próprio usuário; gravação exclusiva via servidor/Admin)."
+    },
+    "/platform_config/demo_mode": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+        },
+        "required": ["enabled", "updatedAt"]
+      },
+      "description": "Chave global do Modo Demonstração controlada exclusivamente pelo Admin Master."
+    },
+    "/demo_mode_audit/{logId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "action": { "type": "string", "enum": ["demo_mode_toggle"] },
+          "enabled": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+          "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "updatedByEmail": { "type": "string", "format": "email", "maxLength": 160 }
+        },
+        "required": ["action", "enabled", "updatedAt", "updatedByUid", "updatedByEmail"]
+      },
+      "description": "Registro imutável de auditoria de quem ativou/desativou o Modo Demonstração e quando."
     }
   }
 }

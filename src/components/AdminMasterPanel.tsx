@@ -14,8 +14,10 @@ import {
 } from '../data/saboroData';
 import {
   AiScanRecord,
+  CidadeAtendidaAdminDoc,
   isVerifiedAdminUser,
   setStoreStatusFirestore,
+  subscribeAllCidadesAtendidas,
   subscribeMonthlyAiScans,
   syncStoreTurboDelivery,
 } from '../firebase';
@@ -78,7 +80,7 @@ interface AdminMasterPanelProps {
   commissionPct: number;
   setCommissionPct: React.Dispatch<React.SetStateAction<number>>;
   activeCities: string[];
-  onToggleCityActive?: (cityState: string) => void;
+  onToggleCityActive?: (cityState: string, nextActive?: boolean) => void | Promise<void>;
   boostPackages?: BoostPackageConfig[];
   onUpdateBoostPackagePrice?: (spaceId: BoostSpaceId, price: number) => void;
   boostRequests?: BoostRequest[];
@@ -113,6 +115,8 @@ interface AdminMasterPanelProps {
   onToggleStoreAdsEnabled?: () => void;
   customerVitrineEnabled?: boolean;
   onToggleCustomerVitrine?: (nextEnabled: boolean) => Promise<void> | void;
+  platformDemoModeEnabled?: boolean;
+  onPlatformDemoModeChanged?: (enabled: boolean) => void;
   onToggleStoreBlocked?: (storeId: string) => void;
   onCreateMasterCoupon?: (input: {
     targetStoreId: string | 'all';
@@ -194,6 +198,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onToggleStoreAdsEnabled,
   customerVitrineEnabled = false,
   onToggleCustomerVitrine,
+  platformDemoModeEnabled = false,
+  onPlatformDemoModeChanged,
   onToggleStoreBlocked,
   onCreateMasterCoupon,
   authUser,
@@ -240,11 +246,39 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [inspectedStoreId, setInspectedStoreId] = useState<string | null>(null);
   const [confirmVitrineTarget, setConfirmVitrineTarget] = useState<boolean | null>(null);
   const [savingVitrineToggle, setSavingVitrineToggle] = useState(false);
+  const [confirmDemoModeTarget, setConfirmDemoModeTarget] = useState<boolean | null>(null);
+  const [savingDemoModeToggle, setSavingDemoModeToggle] = useState(false);
+  const [demoModeError, setDemoModeError] = useState<string | null>(null);
+  const [demoModeMeta, setDemoModeMeta] = useState<{
+    updatedAt: string | null;
+    updatedByEmail: string | null;
+    history: Array<{
+      id: string;
+      enabled: boolean;
+      updatedAt: string;
+      updatedByEmail: string;
+    }>;
+  }>({ updatedAt: null, updatedByEmail: null, history: [] });
   const [monthlyAiScans, setMonthlyAiScans] = useState<AiScanRecord[]>([]);
+  const [firestoreCities, setFirestoreCities] = useState<CidadeAtendidaAdminDoc[]>([]);
+  const [togglingCity, setTogglingCity] = useState<string | null>(null);
+  const onDemoModeChangedRef = React.useRef(onPlatformDemoModeChanged);
+  onDemoModeChangedRef.current = onPlatformDemoModeChanged;
+
+  useEffect(() => {
+    if (masterSubTab !== 'settings' || !isVerifiedAdminUser(authUser)) {
+      setFirestoreCities([]);
+      return;
+    }
+    return subscribeAllCidadesAtendidas((list) => {
+      setFirestoreCities(list);
+    });
+  }, [authUser, masterSubTab]);
 
   useEffect(() => {
     if (!isVerifiedAdminUser(authUser)) {
       setMonthlyAiScans([]);
+      setDemoModeMeta({ updatedAt: null, updatedByEmail: null, history: [] });
       return;
     }
     const unsub = subscribeMonthlyAiScans((scans) => {
@@ -252,6 +286,49 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     });
     return () => unsub();
   }, [authUser]);
+
+  useEffect(() => {
+    if (masterSubTab !== 'settings' || !isVerifiedAdminUser(authUser) || !authUser) return;
+    let cancelled = false;
+    void authUser
+      .getIdToken()
+      .then(async (token) => {
+        if (!token || cancelled) return;
+        const resp = await fetch('/api/admin/config/demo-mode', {
+          headers: {
+            'X-Firebase-Auth': token,
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        if (!resp.ok || cancelled) return;
+        const data = (await resp.json()) as {
+          enabled?: boolean;
+          updatedAt?: string | null;
+          updatedByEmail?: string | null;
+          history?: Array<{
+            id: string;
+            enabled: boolean;
+            updatedAt: string;
+            updatedByEmail: string;
+          }>;
+        };
+        if (cancelled) return;
+        if (typeof data.enabled === 'boolean') {
+          onDemoModeChangedRef.current?.(data.enabled);
+        }
+        setDemoModeMeta({
+          updatedAt: data.updatedAt || null,
+          updatedByEmail: data.updatedByEmail || null,
+          history: Array.isArray(data.history) ? data.history : [],
+        });
+      })
+      .catch(() => {
+        // silent read fallback
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [masterSubTab, authUser]);
 
   // Form States (Master Coupons - Plataforma & Lojas)
   const [mcCode, setMcCode] = useState('');
@@ -1533,6 +1610,144 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     </button>
                   </div>
                 )}
+
+                <div className="rounded-2xl border border-[#EADFCF] bg-[#FFFDF9] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-[#1F1713]">
+                        Modo demo: {platformDemoModeEnabled ? 'Ativado' : 'Desativado'}
+                      </p>
+                      <p className="text-[11px] text-[#6E5C52] leading-relaxed">
+                        Ativado: exibe empresas de exemplo com o selo DEMONSTRAÇÃO e aviso na tela inicial. Desativado: oculta sem apagar.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={platformDemoModeEnabled}
+                      aria-label="Ativar ou desativar Modo demo"
+                      disabled={savingDemoModeToggle || !isVerifiedAdminUser(authUser)}
+                      onClick={() => {
+                        setDemoModeError(null);
+                        setConfirmDemoModeTarget(!platformDemoModeEnabled);
+                      }}
+                      className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition-colors cursor-pointer disabled:opacity-60 ${
+                        platformDemoModeEnabled ? 'bg-amber-500' : 'bg-[#D6C7B5]'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-6 w-6 rounded-full bg-white shadow-sm transition-transform ${
+                          platformDemoModeEnabled ? 'translate-x-6' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {confirmDemoModeTarget !== null && (
+                    <div className="rounded-2xl bg-[#FFF7EC] border border-[#E5B85C] p-3.5 space-y-2.5">
+                      <div>
+                        <h3 className="text-xs font-black text-[#1F1713]">
+                          {confirmDemoModeTarget
+                            ? 'Confirmar ativação do Modo demo?'
+                            : 'Confirmar desativação do Modo demo?'}
+                        </h3>
+                        <p className="text-[11px] text-[#5C493F] mt-0.5 leading-relaxed">
+                          {confirmDemoModeTarget
+                            ? 'As empresas de exemplo voltarão a aparecer com o selo DEMONSTRAÇÃO e um pop-up será exibido na tela inicial.'
+                            : 'As empresas de exemplo serão ocultadas sem apagar dados. Empresas reais continuam normais.'}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={savingDemoModeToggle}
+                          onClick={async () => {
+                            if (!authUser || !isVerifiedAdminUser(authUser)) {
+                              setDemoModeError('Somente o Admin Master autenticado pode alterar o Modo demo.');
+                              setConfirmDemoModeTarget(null);
+                              return;
+                            }
+                            setSavingDemoModeToggle(true);
+                            setDemoModeError(null);
+                            try {
+                              const token = await authUser.getIdToken();
+                              const resp = await fetch('/api/admin/config/demo-mode', {
+                                method: 'PUT',
+                                headers: {
+                                  'Content-Type': 'application/json',
+                                  'X-Firebase-Auth': token,
+                                  Authorization: `Bearer ${token}`,
+                                },
+                                body: JSON.stringify({ enabled: confirmDemoModeTarget }),
+                              });
+                              const payload = (await resp.json().catch(() => ({}))) as {
+                                error?: string;
+                                enabled?: boolean;
+                                updatedAt?: string | null;
+                                updatedByEmail?: string | null;
+                                history?: Array<{
+                                  id: string;
+                                  enabled: boolean;
+                                  updatedAt: string;
+                                  updatedByEmail: string;
+                                }>;
+                              };
+                              if (!resp.ok) {
+                                throw new Error(payload.error || 'Não foi possível salvar o Modo demo.');
+                              }
+                              const nextEnabled = payload.enabled === true;
+                              onPlatformDemoModeChanged?.(nextEnabled);
+                              setDemoModeMeta({
+                                updatedAt: payload.updatedAt || new Date().toISOString(),
+                                updatedByEmail: payload.updatedByEmail || authUser.email || null,
+                                history: Array.isArray(payload.history) ? payload.history : demoModeMeta.history,
+                              });
+                              onToast(
+                                nextEnabled
+                                  ? 'Modo demo ativado e registrado no servidor.'
+                                  : 'Modo demo desativado e registrado no servidor.'
+                              );
+                              setConfirmDemoModeTarget(null);
+                            } catch (err) {
+                              setDemoModeError(
+                                err instanceof Error ? err.message : 'Erro ao salvar Modo demo.'
+                              );
+                            } finally {
+                              setSavingDemoModeToggle(false);
+                            }
+                          }}
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                        >
+                          {savingDemoModeToggle ? 'Salvando...' : 'Confirmar e salvar'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingDemoModeToggle}
+                          onClick={() => setConfirmDemoModeTarget(null)}
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#F7EBDC] border border-[#EADFCF] text-[#1F1713] text-xs font-bold cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {demoModeError && (
+                    <p className="text-[11px] font-bold text-[#D71920]">{demoModeError}</p>
+                  )}
+
+                  {(demoModeMeta.updatedAt || demoModeMeta.updatedByEmail) && (
+                    <p className="text-[11px] text-[#6E5C52]">
+                      Última alteração:{' '}
+                      <strong className="text-[#1F1713]">
+                        {demoModeMeta.updatedByEmail || 'Admin Master'}
+                      </strong>
+                      {demoModeMeta.updatedAt
+                        ? ` em ${new Date(demoModeMeta.updatedAt).toLocaleString('pt-BR')}`
+                        : ''}
+                    </p>
+                  )}
+                </div>
               </div>
 
               <div className="bg-white rounded-3xl p-5 border border-[#EADFCF] shadow-xs space-y-4">
@@ -1545,8 +1760,16 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   </p>
                 </div>
                 <div className="space-y-2.5">
-                  {Array.from(new Set([...KNOWN_PLATFORM_CITIES, ...activeCities])).map((city) => {
-                    const isActive = activeCities.includes(city);
+                  {Array.from(
+                    new Set([
+                      ...KNOWN_PLATFORM_CITIES,
+                      ...firestoreCities.map((c) => `${c.nome} - ${c.uf}`),
+                      ...activeCities,
+                    ])
+                  ).map((city) => {
+                    const fsMatch = firestoreCities.find((c) => `${c.nome} - ${c.uf}` === city);
+                    const isActive = fsMatch ? fsMatch.ativa : activeCities.includes(city);
+                    const isSavingCity = togglingCity === city;
                     return (
                       <div
                         key={city}
@@ -1562,14 +1785,23 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                         </div>
                         <button
                           type="button"
-                          onClick={() => onToggleCityActive?.(city)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                          disabled={isSavingCity}
+                          onClick={async () => {
+                            if (!onToggleCityActive) return;
+                            setTogglingCity(city);
+                            try {
+                              await onToggleCityActive(city, !isActive);
+                            } finally {
+                              setTogglingCity(null);
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer disabled:opacity-60 ${
                             isActive
                               ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
                               : 'bg-[#FFF7EC] text-[#6E5C52] border border-[#EADFCF] hover:bg-[#F5E9D6]'
                           }`}
                         >
-                          {isActive ? 'Ativa ✓' : 'Pausada'}
+                          {isSavingCity ? 'Salvando...' : isActive ? 'Ativa ✓' : 'Pausada'}
                         </button>
                       </div>
                     );

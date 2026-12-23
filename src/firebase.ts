@@ -697,6 +697,128 @@ export async function saveAppLaunchConfigFirestore(
   }
 }
 
+export function subscribeDemoModeConfig(
+  onData: (enabled: boolean, updatedAt?: string | null) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'platform_config', 'demo_mode'),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(false, null);
+        return;
+      }
+      const data = snap.data() as { enabled?: unknown; updatedAt?: unknown };
+      onData(
+        data.enabled === true,
+        typeof data.updatedAt === 'string' ? data.updatedAt : null
+      );
+    },
+    (error) => {
+      console.warn('Configuração do Modo demo indisponível no Firestore:', error);
+    }
+  );
+}
+
+export interface CidadeAtendidaAdminDoc {
+  id: string;
+  nome: string;
+  uf: string;
+  ativa: boolean;
+}
+
+export function parseCityLabelToCidadeDoc(
+  cityLabel: string
+): { id: string; nome: string; uf: string } | null {
+  const parts = String(cityLabel || '').split(' - ');
+  if (parts.length < 2) return null;
+  const uf = parts.pop()!.trim().toUpperCase();
+  const nome = parts.join(' - ').trim();
+  if (!nome || !/^[A-Z]{2}$/.test(uf)) return null;
+  const slug = nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 100);
+  if (!slug) return null;
+  return { id: `${slug}-${uf.toLowerCase()}`, nome, uf };
+}
+
+export function subscribeAllCidadesAtendidas(
+  onData: (cidades: CidadeAtendidaAdminDoc[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'cidades_atendidas'),
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((snap) => {
+          const data = snap.data() as {
+            nome?: unknown;
+            uf?: unknown;
+            ativa?: unknown;
+          };
+          const nome = typeof data.nome === 'string' ? data.nome.trim() : '';
+          const uf = typeof data.uf === 'string' ? data.uf.trim().toUpperCase() : '';
+          if (!nome || !/^[A-Z]{2}$/.test(uf)) return null;
+          return {
+            id: snap.id,
+            nome,
+            uf,
+            ativa: data.ativa === true,
+          };
+        })
+        .filter((c): c is CidadeAtendidaAdminDoc => c !== null)
+        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      onData(list);
+    },
+    (error) => {
+      console.warn('Não foi possível listar cidades_atendidas:', error);
+    }
+  );
+}
+
+export async function setCidadeAtivaFirestore(
+  cityLabel: string,
+  ativa: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    return { ok: false, error: 'Somente o Admin Master autenticado pode alterar cidades.' };
+  }
+  const parsed = parseCityLabelToCidadeDoc(cityLabel);
+  if (!parsed) {
+    return { ok: false, error: 'Cidade inválida.' };
+  }
+  try {
+    const ref = doc(db, 'cidades_atendidas', parsed.id);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        ativa: Boolean(ativa),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: parsed.id,
+        nome: parsed.nome,
+        uf: parsed.uf,
+        ativa: Boolean(ativa),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return { ok: true };
+  } catch (error) {
+    console.warn('Não foi possível atualizar status da cidade no Firestore:', error);
+    return {
+      ok: false,
+      error: 'Não foi possível salvar o status da cidade no Firestore.',
+    };
+  }
+}
+
 export interface StoreStatusDoc {
   lojaId: string;
   aberta: boolean;

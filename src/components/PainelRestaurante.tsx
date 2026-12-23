@@ -1097,9 +1097,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
           <div className="flex items-center justify-center gap-1.5 min-w-0">
             <SaboroBrandLogo size="sm" />
-            <span className="px-2.5 py-0.5 rounded-full bg-[#1F1A17] text-white text-[10px] font-bold whitespace-nowrap">
-              Dono
-            </span>
             {isDemoMode && (
               <span className="px-2.5 py-0.5 rounded-full bg-[#F2B632] text-[#2B0F10] text-[10px] font-black tracking-wide whitespace-nowrap">
                 MODO DEMO

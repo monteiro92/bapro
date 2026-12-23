@@ -3,6 +3,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { isStoreBoostActive } from '../data/saboroData';
 import { Restaurant } from '../types/saboro';
+import { isAnyDemoStore, isExampleDemoStoreId } from '../utils/demoMode';
 
 type BannerDestaque = {
   id: string;
@@ -83,9 +84,14 @@ export function BannerCarrossel3({ stores, cidadeFiltro, onSelecionarLoja, dados
       });
 
     const seenStoreIds = new Set(paidBoostBanners.map((b) => b.lojaId));
+    const visibleStoreIds = new Set(stores.map((s) => s.id));
     const merged = [
       ...paidBoostBanners,
-      ...remoteBanners.filter((rb) => !seenStoreIds.has(rb.lojaId)),
+      ...remoteBanners.filter((rb) => {
+        if (seenStoreIds.has(rb.lojaId)) return false;
+        if (isExampleDemoStoreId(rb.lojaId) && !visibleStoreIds.has(rb.lojaId)) return false;
+        return true;
+      }),
     ];
 
     if (cidadeFiltro) {
@@ -179,9 +185,16 @@ export function BannerCarrossel3({ stores, cidadeFiltro, onSelecionarLoja, dados
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
 
-              <span className="absolute left-3.5 top-3.5 rounded-[10px] bg-[#1E9E55] px-2.5 py-1 text-[12px] font-black text-white shadow-sm">
-                {badgeDisplay}
-              </span>
+              <div className="absolute left-3.5 top-3.5 flex items-center gap-1.5">
+                <span className="rounded-[10px] bg-[#1E9E55] px-2.5 py-1 text-[12px] font-black text-white shadow-sm">
+                  {badgeDisplay}
+                </span>
+                {isAnyDemoStore(stores.find((s) => s.id === item.lojaId) || { id: item.lojaId }) && (
+                  <span className="rounded-[10px] border border-[#E5B85C] bg-[#FFF4DC] px-2 py-1 text-[10px] font-black uppercase tracking-wider text-[#7A4300] shadow-sm">
+                    DEMONSTRAÇÃO
+                  </span>
+                )}
+              </div>
 
               <div className="absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5 pt-8">
                 <h3 className="line-clamp-1 text-[19px] font-black leading-tight text-white drop-shadow">

@@ -839,6 +839,13 @@ service cloud.firestore {
           isNonEmptyString(request.resource.data.updatedAt, 64)
         ) ||
         (
+          configId == 'demo_mode' &&
+          request.resource.data.keys().hasAll(['enabled', 'updatedAt']) &&
+          request.resource.data.keys().hasOnly(['enabled', 'updatedAt']) &&
+          request.resource.data.enabled is bool &&
+          isNonEmptyString(request.resource.data.updatedAt, 64)
+        ) ||
+        (
           configId == 'turbinar_pricing' &&
           request.resource.data.keys().hasAll([
             'cardPrice', 'cardDurationDays', 'bannerPrice',
@@ -875,6 +882,7 @@ service cloud.firestore {
         ) ||
         (
           configId != 'app_launch' &&
+          configId != 'demo_mode' &&
           configId != 'turbinar_pricing' &&
           request.resource.data.keys().hasAll(['pricePerPeriod', 'durationDays', 'approvalMode']) &&
           request.resource.data.keys().hasOnly(['pricePerPeriod', 'durationDays', 'approvalMode', 'updatedAt']) &&
@@ -1271,6 +1279,21 @@ service cloud.firestore {
         )
       );
       allow delete: if false;
+    }
+
+    // Demo Mode Audit Log (Admin Master only; immutable append-only records)
+    match /demo_mode_audit/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(logId) &&
+        request.resource.data.keys().hasAll(['action', 'enabled', 'updatedAt', 'updatedByUid', 'updatedByEmail']) &&
+        request.resource.data.keys().hasOnly(['action', 'enabled', 'updatedAt', 'updatedByUid', 'updatedByEmail']) &&
+        request.resource.data.action == 'demo_mode_toggle' &&
+        request.resource.data.enabled is bool &&
+        isNonEmptyString(request.resource.data.updatedAt, 64) &&
+        request.resource.data.updatedByUid == request.auth.uid &&
+        isNonEmptyString(request.resource.data.updatedByEmail, 160);
+      allow update, delete: if false;
     }
   }
 }

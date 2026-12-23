@@ -26,12 +26,6 @@ export function CategoriasCarousel({
 }: CategoriasCarouselProps) {
   return (
     <section className="space-y-2.5" aria-label="Categorias de restaurantes">
-      <div className="flex items-baseline justify-between">
-        <h2 className="text-[17px] font-black tracking-tight text-[var(--saboro-text)]">
-          Categorias
-        </h2>
-      </div>
-
       <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
         {CATEGORIAS_CHIPS.map((cat) => {
           const selecionada = categoriaAtiva === cat.categoria;

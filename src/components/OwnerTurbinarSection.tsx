@@ -178,11 +178,15 @@ async function compressImageToDataUrl(file: File, maxDimension = 1080, quality =
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        let output = canvas.toDataURL('image/jpeg', quality);
+        const isPng = file.type === 'image/png';
+        let output = isPng
+          ? canvas.toDataURL('image/png')
+          : canvas.toDataURL('image/jpeg', quality);
         let nextQuality = quality;
+        const fallbackType = isPng ? 'image/webp' : 'image/jpeg';
         while (output.length > 360000 && nextQuality > 0.45) {
           nextQuality = Math.max(0.42, nextQuality - 0.12);
-          output = canvas.toDataURL('image/jpeg', nextQuality);
+          output = canvas.toDataURL(fallbackType, nextQuality);
         }
         URL.revokeObjectURL(objectUrl);
         resolve(output);

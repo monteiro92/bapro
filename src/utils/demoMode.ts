@@ -34,8 +34,28 @@ export interface DemoWorkspaceState {
   customerOrders: OrderRecord[];
 }
 
+export const EXAMPLE_DEMO_STORE_IDS = new Set([
+  'brasa',
+  'top-sabor',
+  'saboro-express',
+  'acai-vale',
+]);
+
+export const DEMO_NOTICE_SESSION_KEY = 'saboro_demo_notice_seen_v1';
+
 export function isDemoStoreId(storeId?: string | null): boolean {
   return String(storeId || '').trim() === DEMO_STORE_ID;
+}
+
+export function isExampleDemoStoreId(storeId?: string | null): boolean {
+  return EXAMPLE_DEMO_STORE_IDS.has(String(storeId || '').trim());
+}
+
+export function isAnyDemoStore(
+  store?: { id?: string | null; isDemo?: boolean } | null
+): boolean {
+  if (!store) return false;
+  return store.isDemo === true || isDemoStoreId(store.id) || isExampleDemoStoreId(store.id);
 }
 
 export function isDemoUser(user?: Pick<User, 'uid' | 'email'> | null): boolean {

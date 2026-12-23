@@ -22,6 +22,7 @@ export type LojaListaItem = {
   seloQualidadeSaboro?: boolean;
   totalAvaliacoes?: number;
   emDestaque?: boolean;
+  isDemo?: boolean;
 };
 
 type ListaLojasSaboroProps = {
@@ -107,8 +108,13 @@ export function ListaLojasSaboro({ lojas, onAbrirLoja }: ListaLojasSaboroProps) 
                   </div>
 
                   <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="font-bold text-[var(--saboro-text)] text-[15px] leading-snug line-clamp-1">{loja.nome}</h3>
+                      {loja.isDemo && (
+                        <span className="shrink-0 border border-[#E5B85C] bg-[#FFF4DC] text-[#7A4300] text-[9px] font-black uppercase tracking-wide px-1.5 py-0.5 rounded-full">
+                          DEMONSTRAÇÃO
+                        </span>
+                      )}
                       {(verificado || loja.emDestaque) && (
                         <span className="shrink-0 border border-[var(--saboro-border)] bg-[var(--saboro-surface-alt)] text-[var(--saboro-muted)] text-[10px] font-bold px-1.5 py-0.5 rounded-full">
                           Destaque

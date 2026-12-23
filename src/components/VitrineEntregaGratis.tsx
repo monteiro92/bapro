@@ -11,6 +11,7 @@ export type OfertaEntregaGratis = {
   entregaGratis: boolean;
   destaque?: boolean;
   imagemUrl?: string;
+  isDemo?: boolean;
 };
 
 type VitrineEntregaGratisProps = {
@@ -111,6 +112,11 @@ export function VitrineEntregaGratis({
                       className="flex h-full w-full items-center justify-center text-2xl font-black text-[var(--saboro-red)]/80"
                     >
                       {item.titulo.trim().charAt(0).toUpperCase() || '🍽️'}
+                    </span>
+                  )}
+                  {item.isDemo && (
+                    <span className="absolute left-1.5 top-1.5 rounded-md border border-[#E5B85C] bg-[#FFF4DC] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#7A4300] shadow-xs">
+                      DEMONSTRAÇÃO
                     </span>
                   )}
                 </div>

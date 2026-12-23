@@ -172,11 +172,8 @@ export const INITIAL_PROMO_CARDS: PromoCarouselCard[] = [
   {
     id: 'promo-oficial-cupom-30',
     isOfficial: true,
-    variant: 'coupon',
-    title: 'cupom até R$ 30',
-    couponTopLabel: 'cupom',
-    couponPrefix: 'até R$',
-    couponValue: '30',
+    variant: 'standard',
+    title: 'TOP SABOR',
     themeKey: 'vermelho',
     imageKey: 'pizza',
     imageAlt: 'Pizza artesanal de pepperoni assada no forno a lenha',
@@ -184,11 +181,9 @@ export const INITIAL_PROMO_CARDS: PromoCarouselCard[] = [
     priority: 3,
     starts_at: '2025-01-01T00:00:00.000Z',
     ends_at: '2028-12-31T23:59:59.000Z',
-    destinationType: 'cupom',
-    targetCouponId: 'pizza30',
-    targetCouponCode: 'PIZZA30',
-    targetCategory: 'Pizzas',
-    promoFilterKey: 'cupom_30',
+    destinationType: 'categoria',
+    targetCategory: 'Todos',
+    promoFilterKey: 'top_sabor',
     createdAt: '2025-01-01T00:00:00.000Z',
   },
   {
@@ -435,6 +430,7 @@ export const COUPONS: Coupon[] = [
 export const RESTAURANTS: Restaurant[] = [
   {
     id: 'brasa',
+    isDemo: true,
     name: 'Brasa & Pão Balsas',
     displayPart1: 'Brasa',
     displayPart2: '&Pão',
@@ -520,6 +516,7 @@ export const RESTAURANTS: Restaurant[] = [
   },
   {
     id: 'top-sabor',
+    isDemo: true,
     name: 'Pizzaria Top Sabor',
     displayPart1: 'Pizzaria',
     displayPart2: 'Top Sabor',
@@ -595,6 +592,7 @@ export const RESTAURANTS: Restaurant[] = [
   },
   {
     id: 'saboro-express',
+    isDemo: true,
     name: 'Saborô Express',
     displayPart1: 'Saborô',
     displayPart2: 'Express',
@@ -668,6 +666,7 @@ export const RESTAURANTS: Restaurant[] = [
   },
   {
     id: 'acai-vale',
+    isDemo: true,
     name: 'Açaí do Vale',
     displayPart1: 'Açaí',
     displayPart2: 'do Vale',

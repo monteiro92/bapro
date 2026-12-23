@@ -11,8 +11,11 @@ import {
   Settings,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { auth, isVerifiedAdminUser, storage } from '../firebase';
 import {
   DEFAULT_PROMO_BOOST_CONFIG,
   formatBRL,
@@ -102,6 +105,7 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
   const [themeKey, setThemeKey] = useState<PromoCardThemeKey>('laranja');
   const [imageKey, setImageKey] = useState<PromoCardImageKey>('padaria');
   const [imageUrl, setImageUrl] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [status, setStatus] = useState<PromoCardStatus>('ativo');
   const [priority, setPriority] = useState<number>(1);
   const [startsAtInput, setStartsAtInput] = useState<string>(() =>
@@ -118,6 +122,48 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
   // Rejeição com motivo
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  const handleUploadCardImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowed.includes(file.type) || file.size > 5 * 1024 * 1024) {
+      onToast('Envie uma foto PNG, JPG ou WebP de até 5 MB.');
+      e.target.value = '';
+      return;
+    }
+    if (!auth.currentUser || !isVerifiedAdminUser(auth.currentUser)) {
+      onToast('Conecte sua conta Admin Master para enviar fotos PNG.');
+      e.target.value = '';
+      return;
+    }
+    setUploadingImage(true);
+    try {
+      const safeName =
+        file.name
+          .replace(/\.[^.]+$/, '')
+          .replace(/[^a-zA-Z0-9_-]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 60) || 'card';
+      const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+      const storagePath = `destaques/oficial/promo-${Date.now()}-${safeName}.${ext}`;
+      const imageRef = ref(storage, storagePath);
+      await uploadBytes(imageRef, file, { contentType: file.type });
+      const downloadUrl = await getDownloadURL(imageRef);
+      setImageUrl(downloadUrl);
+      onToast(
+        file.type === 'image/png'
+          ? 'Foto PNG enviada com transparência preservada!'
+          : 'Foto enviada para o card!'
+      );
+    } catch (err) {
+      console.error('Erro ao enviar foto do card promocional:', err);
+      onToast('Não foi possível enviar a foto para o Storage. Tente novamente.');
+    } finally {
+      setUploadingImage(false);
+      e.target.value = '';
+    }
+  };
 
   const officialCards = useMemo(
     () => sortPromoCardsForHome(promoCards.filter((c) => c.isOfficial)),
@@ -931,6 +977,23 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                   </button>
                 ))}
               </div>
+              <label
+                className={`min-h-[34px] px-3 py-1.5 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  uploadingImage
+                    ? 'bg-gray-100 border-gray-200 text-gray-500 pointer-events-none'
+                    : 'bg-[#FFF7EC] hover:bg-[#F5E9D6] border-[#EADFCF] text-[#1F1713]'
+                }`}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{uploadingImage ? 'Enviando...' : 'Enviar PNG'}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={uploadingImage}
+                  onChange={(e) => void handleUploadCardImage(e)}
+                  className="hidden"
+                />
+              </label>
               <input
                 type="url"
                 value={imageUrl}
@@ -938,6 +1001,17 @@ export const AdminMasterPromoCardsSection: React.FC<AdminMasterPromoCardsSection
                 placeholder="URL PNG opcional (https://...)"
                 className="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl border border-gray-200 text-base sm:text-xs"
               />
+              {imageUrl && (
+                <button
+                  type="button"
+                  onClick={() => setImageUrl('')}
+                  title="Remover foto personalizada"
+                  className="px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Limpar</span>
+                </button>
+              )}
             </div>
 
             <button

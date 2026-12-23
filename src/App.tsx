@@ -6,8 +6,10 @@ import { AccountPhotoModal } from './components/AccountPhotoModal';
 import { AdminMasterPanel } from './components/AdminMasterPanel';
 import { CheckoutOverlay } from './components/CheckoutOverlay';
 import { CouponsPopupModal } from './components/CouponsPopupModal';
+import { DemoModeNoticeModal } from './components/DemoModeNoticeModal';
 import { RestaurantCardArtwork } from './components/FoodIllustrations';
 import { CategoriasCarousel } from './components/CategoriasCarousel';
+import { BannerCuponsCarrossel } from './components/BannerCuponsCarrossel';
 import { AuthRestaurante } from './components/AuthRestaurante';
 import { ManagementPortal } from './components/ManagementPortal';
 import { PainelRestaurante } from './components/PainelRestaurante';
@@ -83,6 +85,7 @@ import {
   savePublicStoreBoostFirestore,
   saveStoryFirestore,
   saveTurbinarPricingFirestore,
+  setCidadeAtivaFirestore,
   setStoreStatusFirestore,
   signInWithGoogle,
   signOutFirebase,
@@ -90,6 +93,7 @@ import {
   subscribeAllPromoCardsForAdmin,
   subscribeAllTurbinarAdsForAdmin,
   subscribeAppLaunchConfig,
+  subscribeDemoModeConfig,
   subscribeAuthState,
   subscribeEntregaTurbo,
   subscribeOrdersForUser,
@@ -138,9 +142,12 @@ import { isDeliveredOrderStatus } from './utils/orderIntegrity';
 import { CustomerReviewModal } from './components/reputation/CustomerReviewModal';
 import type { DemoAdArtifactsPayload } from './components/OwnerTurbinarSection';
 import {
+  DEMO_NOTICE_SESSION_KEY,
   DEMO_STORE_ID,
   DemoWorkspaceState,
+  isAnyDemoStore,
   isDemoStoreId,
+  isExampleDemoStoreId,
   loadDemoSessionActive,
   loadDemoWorkspaceState,
   resetDemoWorkspaceState,
@@ -441,6 +448,7 @@ export default function App() {
                 : store.city;
             return {
               ...store,
+              ...(isExampleDemoStoreId(store.id) ? { isDemo: true } : {}),
               city: resolvedCity,
               icon: normalizedIcon,
               ...(resolvedLogoUrl ? { logoUrl: resolvedLogoUrl } : {}),
@@ -705,13 +713,24 @@ export default function App() {
     [cidadesAtendidas, pausedCities]
   );
 
-  const toggleCityActive = (cityState: string) => {
-    setPausedCities((prev) => {
-      const exists = prev.includes(cityState);
-      const next = exists ? prev.filter((c) => c !== cityState) : [...prev, cityState];
-      showToast(exists ? `${cityState} ativada na plataforma!` : `${cityState} pausada temporariamente.`);
-      return next;
-    });
+  const toggleCityActive = async (cityState: string, nextActive?: boolean) => {
+    if (!isVerifiedAdminUser(authUser)) {
+      showToast('Conecte sua conta Google Admin Master para alterar cidades.');
+      return;
+    }
+    const targetActive =
+      typeof nextActive === 'boolean' ? nextActive : !activeCities.includes(cityState);
+    const result = await setCidadeAtivaFirestore(cityState, targetActive);
+    if (!result.ok) {
+      showToast(result.error || 'Não foi possível atualizar a cidade.');
+      return;
+    }
+    setPausedCities((prev) => prev.filter((c) => c !== cityState));
+    showToast(
+      targetActive
+        ? `${cityState} ativada na plataforma!`
+        : `${cityState} pausada temporariamente.`
+    );
   };
 
   const [pendingProtectedRoute, setPendingProtectedRoute] = useState<PortalInitialFocus | null>(() =>
@@ -791,6 +810,8 @@ export default function App() {
 
   const [isDemoMode, setIsDemoMode] = useState<boolean>(() => loadDemoSessionActive());
   const [isDemoPanelOpen, setIsDemoPanelOpen] = useState<boolean>(() => loadDemoSessionActive());
+  const [platformDemoModeEnabled, setPlatformDemoModeEnabled] = useState<boolean>(false);
+  const [isDemoNoticeOpen, setIsDemoNoticeOpen] = useState<boolean>(false);
   const [demoWorkspace, setDemoWorkspace] = useState<DemoWorkspaceState>(() =>
     loadDemoWorkspaceState()
   );
@@ -1446,6 +1467,65 @@ export default function App() {
       setIsCustomerVitrineEnabled(remoteEnabled);
     });
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const unsub = subscribeDemoModeConfig((remoteEnabled) => {
+      if (active) setPlatformDemoModeEnabled(remoteEnabled);
+    });
+    void fetch('/api/config/demo-mode')
+      .then(async (resp) => {
+        if (!resp.ok || !active) return;
+        const data = (await resp.json()) as { enabled?: boolean };
+        if (active && typeof data.enabled === 'boolean') {
+          setPlatformDemoModeEnabled(data.enabled);
+        }
+      })
+      .catch(() => {
+        // ignore network error; Firestore subscription stays active
+      });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!platformDemoModeEnabled) {
+      setIsDemoNoticeOpen(false);
+      return;
+    }
+    const isHomeVisible =
+      effectiveCustomerVitrineEnabled &&
+      activeTab === 'inicio' &&
+      !isManagementViewActive &&
+      !activeRouteGate &&
+      !trackedOrderId &&
+      !activeMenuRestaurant &&
+      !isBusinessSignupOpen &&
+      !isSaboroAdsOwnerOpen &&
+      !isSaboroAdsRestaurantOpen &&
+      !isSaboroMotoboyOpen;
+    if (!isHomeVisible) return;
+    try {
+      if (window.sessionStorage.getItem(DEMO_NOTICE_SESSION_KEY) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+    setIsDemoNoticeOpen(true);
+  }, [
+    platformDemoModeEnabled,
+    effectiveCustomerVitrineEnabled,
+    activeTab,
+    isManagementViewActive,
+    activeRouteGate,
+    trackedOrderId,
+    isBusinessSignupOpen,
+    isSaboroAdsOwnerOpen,
+    isSaboroAdsRestaurantOpen,
+    isSaboroMotoboyOpen,
+    openMenuRestaurantId,
+  ]);
 
   const handleToggleCustomerVitrine = async (nextEnabled: boolean) => {
     setIsCustomerVitrineEnabled(nextEnabled);
@@ -2215,27 +2295,57 @@ export default function App() {
   );
 
   const visibleStores = useMemo(
-    () => customerStores.filter((s) => !s.bloqueada),
-    [customerStores]
-  );
-
-  const customerCoupons = useMemo(
-    () => (isDemoMode ? [...demoWorkspace.coupons, ...coupons] : coupons),
-    [isDemoMode, demoWorkspace.coupons, coupons]
-  );
-
-  const customerStories = useMemo(
-    () => (isDemoMode ? [...demoWorkspace.stories, ...stories] : stories),
-    [isDemoMode, demoWorkspace.stories, stories]
-  );
-
-  const customerPromoCards = useMemo(
     () =>
-      isDemoMode
-        ? sortPromoCardsForHome([...demoWorkspace.promoCards, ...promoCards])
-        : promoCards,
-    [isDemoMode, demoWorkspace.promoCards, promoCards]
+      customerStores.filter((s) => {
+        if (s.bloqueada) return false;
+        if (!platformDemoModeEnabled && isExampleDemoStoreId(s.id)) return false;
+        if (!platformDemoModeEnabled && s.isDemo === true && !isDemoStoreId(s.id)) return false;
+        return true;
+      }),
+    [customerStores, platformDemoModeEnabled]
   );
+
+  const visibleDemoAwareStoreIds = useMemo(
+    () => new Set(visibleStores.map((s) => s.id)),
+    [visibleStores]
+  );
+
+  const customerCoupons = useMemo(() => {
+    const base = isDemoMode ? [...demoWorkspace.coupons, ...coupons] : coupons;
+    if (platformDemoModeEnabled) return base;
+    return base.filter(
+      (c) =>
+        c.restaurantId === 'all' ||
+        isDemoStoreId(c.restaurantId) ||
+        (!isExampleDemoStoreId(c.restaurantId) && c.isDemo !== true)
+    );
+  }, [isDemoMode, demoWorkspace.coupons, coupons, platformDemoModeEnabled]);
+
+  const customerStories = useMemo(() => {
+    const base = isDemoMode ? [...demoWorkspace.stories, ...stories] : stories;
+    if (platformDemoModeEnabled) return base;
+    return base.filter(
+      (st) =>
+        !st.storeId ||
+        isDemoStoreId(st.storeId) ||
+        (!isExampleDemoStoreId(st.storeId) && st.isDemo !== true)
+    );
+  }, [isDemoMode, demoWorkspace.stories, stories, platformDemoModeEnabled]);
+
+  const customerPromoCards = useMemo(() => {
+    const base = isDemoMode
+      ? sortPromoCardsForHome([...demoWorkspace.promoCards, ...promoCards])
+      : promoCards;
+    if (platformDemoModeEnabled) return base;
+    return base.filter((card) => {
+      const targetId = card.targetStoreId || card.storeId;
+      if (!targetId) return true;
+      if (isDemoStoreId(targetId)) return true;
+      if (isExampleDemoStoreId(targetId)) return false;
+      if (card.isDemo === true && !visibleDemoAwareStoreIds.has(targetId)) return false;
+      return true;
+    });
+  }, [isDemoMode, demoWorkspace.promoCards, promoCards, platformDemoModeEnabled, visibleDemoAwareStoreIds]);
 
   const customerOrdersView = useMemo(
     () => (isDemoMode ? demoWorkspace.customerOrders : orders),
@@ -2301,7 +2411,7 @@ export default function App() {
 
   const filteredHomeRestaurants = useMemo(() => {
     const q = homeSearch.trim().toLowerCase();
-    return visibleStores.filter((r) => {
+    const base = visibleStores.filter((r) => {
       if (activePromoFilter === 'entrega_gratis') {
         const isFree = hasChosenNeighborhood
           ? Math.round(getEffectiveDeliveryFee(r, currentNeighborhood) * 100) === 0
@@ -2312,6 +2422,8 @@ export default function App() {
           r.category === 'Lanches' ||
           /p[aã]o|padaria|croissant|caf[eé]|bolo/i.test(`${r.name} ${r.subtitle}`);
         if (!isBakeryOrSnack) return false;
+      } else if (activePromoFilter === 'top_sabor') {
+        // filtro específico tratado logo abaixo com ordenação e fallback para bem avaliadas
       } else {
         const catMatch = selectedCategory === 'Todos' || r.category === selectedCategory;
         if (!catMatch) return false;
@@ -2328,6 +2440,24 @@ export default function App() {
       );
       return inStore || inMenu;
     });
+
+    if (activePromoFilter === 'top_sabor') {
+      const topMatches = base.filter(
+        (r) =>
+          /top\s*sabor/i.test(`${r.id} ${r.name} ${r.subtitle}`) ||
+          r.emDestaque === true ||
+          r.seloVerificado === true
+      );
+      const pool = topMatches.length > 0 ? topMatches : base;
+      return [...pool].sort((a, b) => {
+        const aExact = /top\s*sabor/i.test(`${a.id} ${a.name}`) ? 0 : 1;
+        const bExact = /top\s*sabor/i.test(`${b.id} ${b.name}`) ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        return Number(b.rating || 0) - Number(a.rating || 0);
+      });
+    }
+
+    return base;
   }, [
     visibleStores,
     selectedCategory,
@@ -2337,9 +2467,30 @@ export default function App() {
     homeSearch,
   ]);
 
+  const handleOpenTopSabor = () => {
+    setActiveTab('inicio');
+    setHomeSearch('');
+    setSelectedCategory('Todos');
+    setActivePromoCardId('promo-oficial-cupom-30');
+    setActivePromoFilter('top_sabor');
+    showToast('Mostrando lista Top Sabor!');
+    window.setTimeout(() => {
+      lojasSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   const handleSelectPromoCard = (card: PromoCarouselCard) => {
     if (!isPromoCardPubliclyVisible(card)) {
       showToast('Esta campanha promocional encerrou ou está pausada.');
+      return;
+    }
+
+    if (
+      card.id === 'promo-oficial-cupom-30' ||
+      card.promoFilterKey === 'top_sabor' ||
+      /cupom\s+at[eé]\s+r\$\s*30/i.test(card.title || '')
+    ) {
+      handleOpenTopSabor();
       return;
     }
 
@@ -2447,7 +2598,10 @@ export default function App() {
 
   const ofertasEntregaGratis = useMemo(() => {
     const elegiveis = visibleStores.filter(
-      (store) => store.isOpen && isStoreBoostActive(store, 'vitrine_gratis')
+      (store) =>
+        store.isOpen &&
+        (isStoreBoostActive(store, 'vitrine_gratis') ||
+          (platformDemoModeEnabled && isExampleDemoStoreId(store.id)))
     );
 
     const ordenadas = [...elegiveis].sort((a, b) => {
@@ -2458,9 +2612,11 @@ export default function App() {
 
     return ordenadas.flatMap((store) => {
       const demoStore = RESTAURANTS.find((r) => r.id === store.id);
+      const isDemoStore = isExampleDemoStoreId(store.id) || store.isDemo === true;
+      const itemsPerStore = isStoreBoostActive(store, 'vitrine_gratis') ? 2 : 1;
       return store.menu
         .filter((item) => item.available !== false)
-        .slice(0, 2)
+        .slice(0, itemsPerStore)
         .map((item) => {
           const fallbackImage =
             item.imageUrl ||
@@ -2476,10 +2632,11 @@ export default function App() {
             entregaGratis: true,
             destaque: Boolean(item.tag),
             imagemUrl: fallbackImage,
+            isDemo: isDemoStore,
           };
         });
     });
-  }, [visibleStores, currentNeighborhood]);
+  }, [visibleStores, currentNeighborhood, platformDemoModeEnabled]);
 
   const searchTabResults = useMemo(() => {
     const q = tabSearch.trim().toLowerCase();
@@ -2511,6 +2668,10 @@ export default function App() {
   ) => {
     if (restaurant.bloqueada) {
       showToast('Esta loja está bloqueada no momento.');
+      return;
+    }
+    if ((restaurant.isDemo === true && !isDemoStoreId(restaurant.id)) || isExampleDemoStoreId(restaurant.id)) {
+      showToast('Empresa de demonstração: não aceita pedidos nem pagamentos reais.');
       return;
     }
     const safeQty = Math.max(1, Math.floor(quantity));
@@ -4134,6 +4295,15 @@ export default function App() {
       ...(it.notes ? { notes: it.notes } : {}),
     }));
 
+    const targetStoreObj = customerStores.find((s) => s.id === newOrder.restaurantId);
+    if (
+      isExampleDemoStoreId(newOrder.restaurantId) ||
+      (targetStoreObj?.isDemo === true && !isDemoStoreId(newOrder.restaurantId))
+    ) {
+      showToast('Empresas de demonstração não aceitam pedidos nem pagamentos reais.');
+      return;
+    }
+
     const isDemoOrder = isDemoMode || isDemoStoreId(newOrder.restaurantId);
     if (isDemoOrder) {
       const demoLiveOrder = {
@@ -4552,6 +4722,8 @@ export default function App() {
           onToggleStoreAdsEnabled={handleToggleStoreAdsEnabled}
           customerVitrineEnabled={isCustomerVitrineEnabled}
           onToggleCustomerVitrine={handleToggleCustomerVitrine}
+          platformDemoModeEnabled={platformDemoModeEnabled}
+          onPlatformDemoModeChanged={(enabled) => setPlatformDemoModeEnabled(enabled)}
           onToggleStoreBlocked={handleToggleStoreBlocked}
           authUser={authUser}
           onSignInGoogle={() => void handleGoogleSignIn()}
@@ -4864,6 +5036,18 @@ export default function App() {
         {/* ======================== TELA 1: INÍCIO ======================== */}
         {activeTab === 'inicio' && (
           <div>
+            {/* Carrossel horizontal de categorias */}
+            <div className="px-4 mt-3">
+              <CategoriasCarousel
+                categoriaAtiva={selectedCategory}
+                onSelecionarCategoria={(categoria) => {
+                  setActivePromoCardId(null);
+                  setActivePromoFilter(null);
+                  setSelectedCategory(categoria);
+                }}
+              />
+            </div>
+
             {/* Barra de Stories Promocionais */}
             <StoriesBar
               stories={customerStories}
@@ -4878,6 +5062,7 @@ export default function App() {
               cards={customerPromoCards}
               activeCardId={activePromoCard?.id || null}
               onSelectCard={handleSelectPromoCard}
+              onVerMaisTopSabor={handleOpenTopSabor}
             />
 
             {/* Banner de Cupom Ativo */}
@@ -4919,16 +5104,8 @@ export default function App() {
               </div>
             )}
 
-            {/* Carrossel horizontal de categorias */}
-            <div className="px-4 mt-4">
-              <CategoriasCarousel
-                categoriaAtiva={selectedCategory}
-                onSelecionarCategoria={(categoria) => {
-                  setActivePromoCardId(null);
-                  setActivePromoFilter(null);
-                  setSelectedCategory(categoria);
-                }}
-              />
+            <div className="px-4 mt-3">
+              <BannerCuponsCarrossel onAbrirTopSabor={handleOpenTopSabor} />
             </div>
 
             <div className="mt-4 px-4">
@@ -4983,14 +5160,16 @@ export default function App() {
                   <span className="font-bold text-[var(--saboro-muted)]">
                     Filtro ativo:{' '}
                     <strong className="text-[var(--saboro-text)]">
-                      {activePromoCard?.title ||
-                        (activePromoFilter === 'entrega_gratis'
-                          ? 'Entrega grátis'
-                          : activePromoFilter === 'padarias'
-                            ? 'Padarias e lanches'
-                            : activePromoFilter === 'cupom_30'
-                              ? 'Ofertas com cupom'
-                              : 'Açaí e bebidas')}
+                      {activePromoFilter === 'top_sabor'
+                        ? 'TOP SABOR'
+                        : activePromoCard?.title ||
+                          (activePromoFilter === 'entrega_gratis'
+                            ? 'Entrega grátis'
+                            : activePromoFilter === 'padarias'
+                              ? 'Padarias e lanches'
+                              : activePromoFilter === 'cupom_30'
+                                ? 'Ofertas com cupom'
+                                : 'Açaí e bebidas')}
                     </strong>
                   </span>
                   <button
@@ -5036,6 +5215,7 @@ export default function App() {
                     cupomTexto: cupom ? (cupom.discountLabel + ' ' + cupom.discountSuffix).trim() : rest.promoBadge,
                     icone: avatarTheme.icon,
                     corFundo: avatarTheme.bgHex,
+                    isDemo: isAnyDemoStore(rest),
                   };
                 })}
                 onAbrirLoja={(loja) => openStorePage(loja.id)}
@@ -5112,8 +5292,13 @@ export default function App() {
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-sm font-extrabold text-[var(--saboro-text)] truncate">{rest.name}</h3>
+                      {isAnyDemoStore(rest) && (
+                        <span className="text-[9px] font-black uppercase tracking-wide px-1.5 py-0.5 rounded-full border border-[#E5B85C] bg-[#FFF4DC] text-[#7A4300] shrink-0">
+                          DEMONSTRAÇÃO
+                        </span>
+                      )}
                       <span
                         className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
                           rest.isOpen
@@ -6056,6 +6241,18 @@ export default function App() {
           onToast={showToast}
         />
       )}
+
+      <DemoModeNoticeModal
+        isOpen={platformDemoModeEnabled && isDemoNoticeOpen}
+        onAcknowledge={() => {
+          try {
+            window.sessionStorage.setItem(DEMO_NOTICE_SESSION_KEY, '1');
+          } catch {
+            // ignore storage errors
+          }
+          setIsDemoNoticeOpen(false);
+        }}
+      />
     </>
   );
 }

@@ -38,6 +38,7 @@ import {
   getSavedWonCoupon,
   markWonCouponUsed,
 } from '../utils/rouletteCheckout';
+import { isAnyDemoStore } from '../utils/demoMode';
 
 interface CheckoutOverlayProps {
   isOpen: boolean;
@@ -117,6 +118,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
     () => stores.find((r) => r.id === cart.restaurantId) || stores[0],
     [stores, cart.restaurantId]
   );
+  const isDemoRestaurant = isAnyDemoStore(restaurant);
 
   const savedWonCoupon: WonCoupon | null = useMemo(
     () => (isOpen ? getSavedWonCoupon(restaurant.id) : null),
@@ -379,6 +381,10 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
   };
 
   const handleConfirmOrder = () => {
+    if (isDemoRestaurant) {
+      onToast('Empresas de demonstração não aceitam pedidos nem pagamentos reais.');
+      return;
+    }
     if (restaurant.bloqueada) {
       onToast('Esta loja está temporariamente bloqueada para novos pedidos.');
       return;
@@ -1034,10 +1040,16 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
 
       {/* Barra Inferior Fixa com CTA Verde #1E9E55 */}
       <div className="bg-white/95 dark:bg-[var(--saboro-surface)]/95 backdrop-blur-md border-t border-[#EADFCF] dark:border-[var(--saboro-border)] px-4 pt-3 pb-[calc(14px+env(safe-area-inset-bottom,0px))] shrink-0 shadow-[0_-6px_20px_rgba(31,23,19,0.06)]">
+        {isDemoRestaurant && (
+          <div className="mb-2.5 px-3 py-2 rounded-xl bg-[#FFF4DC] border border-[#E5B85C] text-[11px] font-extrabold text-[#7A4300] text-center">
+            DEMONSTRAÇÃO · Esta empresa não aceita pedidos nem pagamentos reais.
+          </div>
+        )}
         <button
           type="button"
+          disabled={isDemoRestaurant}
           onClick={handleConfirmOrder}
-          className="w-full min-h-[54px] py-2.5 px-4 rounded-2xl bg-[#1E9E55] hover:bg-[#178446] active:scale-[0.98] transition text-white font-extrabold shadow-lg shadow-[#1E9E55]/25 flex items-center justify-between gap-3"
+          className="w-full min-h-[54px] py-2.5 px-4 rounded-2xl bg-[#1E9E55] hover:bg-[#178446] active:scale-[0.98] transition text-white font-extrabold shadow-lg shadow-[#1E9E55]/25 flex items-center justify-between gap-3 disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-[#8E7F74]"
         >
           <div className="flex items-center gap-2.5 min-w-0 text-left">
             <svg

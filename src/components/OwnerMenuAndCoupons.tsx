@@ -76,7 +76,8 @@ async function compressMenuImageFallback(file: File): Promise<string> {
     if (!ctx) throw new Error('Editor de imagem indisponível.');
 
     ctx.drawImage(img, 0, 0, targetW, targetH);
-    return canvas.toDataURL('image/jpeg', 0.82);
+    const outType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+    return canvas.toDataURL(outType, 0.85);
   } finally {
     URL.revokeObjectURL(objectUrl);
   }

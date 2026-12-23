@@ -27,6 +27,7 @@ import {
   WonCoupon,
 } from '../types/saboro-modules';
 import { getSavedWonCoupon } from '../utils/rouletteCheckout';
+import { isExampleDemoStoreId } from '../utils/demoMode';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { CustomerRouletteModal } from './roulette/CustomerRouletteModal';
 
@@ -435,7 +436,8 @@ export const StorePage: React.FC<StorePageProps> = ({
     setSelectedProduct(item);
   };
 
-  const isStoreAvailableForOrders = !restaurant.bloqueada && restaurant.isOpen;
+  const isDemoExampleStore = restaurant.isDemo === true || isExampleDemoStoreId(restaurant.id);
+  const isStoreAvailableForOrders = !restaurant.bloqueada && restaurant.isOpen && !isDemoExampleStore;
   const selectedCanOrder = selectedProduct
     ? isStoreAvailableForOrders && selectedProduct.available !== false
     : false;
@@ -546,10 +548,15 @@ export const StorePage: React.FC<StorePageProps> = ({
           </div>
 
           <div className="mt-3 space-y-2">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[var(--saboro-text)] text-balance">
                 {restaurant.name}
               </h1>
+              {isDemoExampleStore && (
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full border border-[#E5B85C] bg-[#FFF4DC] text-[#7A4300] text-[10px] font-black uppercase tracking-wider shrink-0">
+                  DEMONSTRAÇÃO
+                </span>
+              )}
             </div>
 
             <p className="text-xs sm:text-sm font-semibold text-[var(--saboro-muted)]">
@@ -604,6 +611,8 @@ export const StorePage: React.FC<StorePageProps> = ({
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>Aberto agora</span>
                   </>
+                ) : isDemoExampleStore ? (
+                  <span className="text-[#9A5B00]">Apenas demonstração</span>
                 ) : restaurant.bloqueada ? (
                   <span>Indisponível</span>
                 ) : (
@@ -613,8 +622,12 @@ export const StorePage: React.FC<StorePageProps> = ({
             </div>
           </div>
 
-          {/* Avisos de loja fechada / indisponível / troca de sacola */}
-          {restaurant.bloqueada ? (
+          {/* Avisos de demonstração / loja fechada / indisponível / troca de sacola */}
+          {isDemoExampleStore ? (
+            <div className="mt-4 p-3.5 rounded-2xl bg-[#FFF4DC] border border-[#E5B85C] text-xs font-extrabold text-[#7A4300]">
+              Empresa de demonstração. Este cardápio é apenas um exemplo e não aceita pedidos nem pagamentos reais.
+            </div>
+          ) : restaurant.bloqueada ? (
             <div className="mt-4 p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-xs font-extrabold text-[var(--saboro-red)]">
               Esta loja está temporariamente indisponível na plataforma.
             </div>

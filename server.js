@@ -13,6 +13,27 @@ import {
   validateSaboroIaRequest,
 } from './server/saboroIa.js';
 import {
+  callDivulgacaoCaption,
+  fetchSafeImageBuffer,
+  validateDivulgacaoCaptionRequest,
+} from './server/divulgacaoAi.js';
+import {
+  DIVULGACAO_GENERATIONS_COLLECTION,
+  DIVULGACAO_ORDERS_COLLECTION,
+  DIVULGACAO_WALLETS_COLLECTION,
+  DivulgacaoIamError,
+  buildAdminOverviewReport,
+  computeBalanceSummary,
+  createDivulgacaoRepository,
+  getCurrentMonthKey,
+  normalizeWalletDoc,
+  resolvePackageById,
+  sanitizeId as sanitizeDivulgacaoId,
+  sanitizeSlugId as sanitizeDivulgacaoSlug,
+  validateDivulgacaoConfigInput,
+  validateDivulgacaoTemplateInput,
+} from './server/divulgacaoStore.js';
+import {
   AsaasServiceError,
   assertAsaasApiKey,
   createAsaasPixCharge,
@@ -37,6 +58,8 @@ import {
   validateSecretInput,
 } from './server/asaasCrypto.js';
 import {
+  DEMO_STORE_DOC,
+  DEMO_STORE_ID,
   generateBillingRequestId,
   mapTurbinarErrorResponse,
   resolveOwnerStoreForBilling,
@@ -2475,11 +2498,27 @@ app.post('/api/asaas-webhook', async (req, res, next) => {
       return res.status(200).json({ received: true });
     }
 
-    const paymentSnap = await adminDb.collection('asaas_payments').doc(paymentId).get();
-    if (!paymentSnap.exists) {
+    const paymentSnap = await adminDb
+      .collection('asaas_payments')
+      .doc(paymentId)
+      .get()
+      .catch(() => null);
+    let paymentData = paymentSnap && paymentSnap.exists ? paymentSnap.data() : null;
+
+    if (!paymentData) {
+      const divOrderSnap = await adminDb
+        .collection(DIVULGACAO_ORDERS_COLLECTION)
+        .doc(paymentId)
+        .get()
+        .catch(() => null);
+      if (divOrderSnap && divOrderSnap.exists) {
+        paymentData = { tipo: 'divulgacao', ...(divOrderSnap.data() || {}) };
+      }
+    }
+
+    if (!paymentData) {
       return res.status(200).json({ received: true });
     }
-    const paymentData = paymentSnap.data();
 
     // Nunca confiar apenas no corpo do webhook: consulta o pagamento diretamente na API Asaas.
     const verifiedPayment = await getAsaasPayment(paymentId);
@@ -2491,6 +2530,8 @@ app.post('/api/asaas-webhook', async (req, res, next) => {
       }
       if (paymentData.tipo === 'turbinar') {
         await confirmTurbinarPaymentTransaction({ paymentId, verifiedPayment, event });
+      } else if (paymentData.tipo === 'divulgacao') {
+        await divulgacaoRepo.confirmOrderPaymentAtomic({ paymentId, verifiedPayment, event });
       } else {
         await confirmAsaasPaymentTransaction({ paymentId, verifiedPayment, event });
       }
@@ -2503,6 +2544,19 @@ app.post('/api/asaas-webhook', async (req, res, next) => {
         verifiedPayment,
         event,
       });
+    } else if (paymentData.tipo === 'divulgacao') {
+      const isRefund = [
+        'PAYMENT_REFUNDED',
+        'PAYMENT_PARTIALLY_REFUNDED',
+        'PAYMENT_CHARGEBACK_REQUESTED',
+        'PAYMENT_CHARGEBACK_DISPUTE',
+        'PAYMENT_AWAITING_CHARGEBACK_REVERSAL',
+      ].includes(event);
+      await divulgacaoRepo.cancelOrRefundOrderAtomic({
+        paymentId,
+        status: isRefund ? 'refunded' : 'canceled',
+        event,
+      });
     }
     return res.status(200).json({ received: true });
   } catch (error) {
@@ -2513,6 +2567,826 @@ app.post('/api/asaas-webhook', async (req, res, next) => {
     return next(error);
   }
 });
+
+const divulgacaoCaptionLimiter = createIpRateLimiter({
+  maxPerWindow: 20,
+  windowMs: 60 * 1000,
+});
+
+const divulgacaoImageLimiter = createIpRateLimiter({
+  maxPerWindow: 60,
+  windowMs: 60 * 1000,
+});
+
+function createRateLimitMiddleware(limiter, errorMessage) {
+  return (req, res, next) => {
+    const clientIp =
+      String(req.headers['x-forwarded-for'] || req.ip || 'anonymous')
+        .split(',')[0]
+        .trim() || 'anonymous';
+    const rateCheck = limiter.checkAndRecord(clientIp);
+    if (!rateCheck.allowed) {
+      return res.status(429).type('application/json').json({
+        errorCode: 'rate_limit',
+        error: errorMessage,
+      });
+    }
+    return next();
+  };
+}
+
+const divulgacaoCaptionDemoLimiter = createIpRateLimiter({
+  maxPerWindow: 8,
+  windowMs: 60 * 1000,
+});
+
+function requireStoreOwnerOrDemoCaption(req, res, next) {
+  const isDemoHeader = String(req.headers['x-demo-mode'] || '').trim().toLowerCase() === 'true';
+  const requestedStoreId = String(req.body?.storeId || '').trim();
+  if (isDemoHeader && requestedStoreId === DEMO_STORE_ID) {
+    const clientIp =
+      String(req.headers['x-forwarded-for'] || req.ip || 'anonymous')
+        .split(',')[0]
+        .trim() || 'anonymous';
+    const rateCheck = divulgacaoCaptionDemoLimiter.checkAndRecord(clientIp);
+    if (!rateCheck.allowed) {
+      return res.status(429).type('application/json').json({
+        errorCode: 'rate_limit',
+        error: 'Muitas gerações no modo demo em seguida. Aguarde um minuto e tente novamente.',
+      });
+    }
+    req.ownerStoreId = DEMO_STORE_ID;
+    req.ownerStore = { ...DEMO_STORE_DOC };
+    return next();
+  }
+  return requireUser(req, res, (err) => {
+    if (err) return next(err);
+    return requireStoreOwner(req, res, next);
+  });
+}
+
+app.post(
+  '/api/owner/divulgacao-caption',
+  requireStoreOwnerOrDemoCaption,
+  createRateLimitMiddleware(
+    divulgacaoCaptionLimiter,
+    'Muitas gerações de legenda em seguida. Aguarde um minuto e tente novamente.'
+  ),
+  async (req, res) => {
+    try {
+      const validation = validateDivulgacaoCaptionRequest(req.body);
+      if (!validation.ok) {
+        return res.status(validation.status).type('application/json').json({
+          error: validation.error,
+        });
+      }
+
+      const ownerStore = req.ownerStore || {};
+      const ownerStoreId = String(req.ownerStoreId || '').trim();
+      if (!ownerStoreId) {
+        return res.status(403).type('application/json').json({
+          error: 'Loja não identificada para esta conta.',
+        });
+      }
+
+      // Garante que o link e os dados da loja sempre pertençam à loja autenticada
+      const authoritativeStoreName = String(
+        ownerStore.nome || ownerStore.name || validation.data.storeName || ''
+      )
+        .trim()
+        .slice(0, 120);
+      const authoritativeStoreCity = String(
+        ownerStore.cidade || ownerStore.city || validation.data.storeCity || ''
+      )
+        .trim()
+        .slice(0, 80);
+
+      let canonicalStoreUrl = '';
+      if (validation.data.storeUrl) {
+        try {
+          const parsed = new URL(validation.data.storeUrl);
+          parsed.pathname = `/loja/${encodeURIComponent(ownerStoreId)}`;
+          parsed.search = '';
+          parsed.hash = '';
+          canonicalStoreUrl = parsed.toString().slice(0, 400);
+        } catch {
+          canonicalStoreUrl = '';
+        }
+      }
+
+      const result = await callDivulgacaoCaption({
+        ...validation.data,
+        storeName: authoritativeStoreName,
+        storeCity: authoritativeStoreCity,
+        storeUrl: canonicalStoreUrl,
+      });
+
+      return res.status(200).type('application/json').json({
+        caption: result.caption,
+        model: result.model,
+        storeId: ownerStoreId,
+      });
+    } catch (error) {
+      const status = Number(error?.status || error?.statusCode) || 502;
+      const safeStatus = status >= 400 && status <= 599 ? status : 502;
+      console.error('[divulgacao-caption]', error?.code || error?.name || 'error', error?.message);
+      return res.status(safeStatus).type('application/json').json({
+        error: error?.message || 'Não foi possível gerar a legenda com IA agora.',
+        code: error?.code || 'provider_error',
+      });
+    }
+  }
+);
+
+app.get(
+  '/api/owner/divulgacao-image',
+  requireUser,
+  requireStoreOwner,
+  createRateLimitMiddleware(
+    divulgacaoImageLimiter,
+    'Muitas requisições de imagem em seguida. Aguarde um instante e tente novamente.'
+  ),
+  async (req, res) => {
+    try {
+      const imageUrl = typeof req.query?.url === 'string' ? req.query.url.trim() : '';
+      if (!imageUrl) {
+        return res.status(400).type('application/json').json({
+          error: 'Informe a URL da imagem.',
+        });
+      }
+      const { buffer, contentType } = await fetchSafeImageBuffer(imageUrl);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.status(200).send(buffer);
+    } catch (error) {
+      const status = Number(error?.status || error?.statusCode) || 502;
+      const safeStatus = status >= 400 && status <= 599 ? status : 502;
+      return res.status(safeStatus).type('application/json').json({
+        error: error?.message || 'Não foi possível carregar a imagem.',
+      });
+    }
+  }
+);
+
+// ---------- Comercialização da Divulgação (Admin Dono + Admin Master) ----------
+
+const divulgacaoRepo = createDivulgacaoRepository({
+  adminDb,
+  getRestBaseUrl: getFirestoreRestBaseUrl,
+});
+
+function sortDescByCreatedAt(list) {
+  return [...list].sort((a, b) => String(b?.createdAt || '').localeCompare(String(a?.createdAt || '')));
+}
+
+function handleDivulgacaoRouteError(res, error, fallbackMsg) {
+  if (error instanceof DivulgacaoIamError || error?.code === 'server_firestore_iam_missing') {
+    return res.status(503).type('application/json').json({
+      errorCode: 'server_firestore_iam_missing',
+      error: error?.message || fallbackMsg,
+    });
+  }
+  if (error instanceof AsaasServiceError) {
+    return res.status(error.statusCode).type('application/json').json({
+      errorCode: error.code || 'asaas_error',
+      error: error.message,
+    });
+  }
+  const statusCandidate = Number(error?.statusCode || error?.status);
+  const status = Number.isFinite(statusCandidate) && statusCandidate >= 400 && statusCandidate < 599
+    ? statusCandidate
+    : 500;
+  return res.status(status).type('application/json').json({
+    error: error?.message || fallbackMsg,
+  });
+}
+
+function matchesPeriodFilter(isoString, startDate, endDate) {
+  if (!startDate && !endDate) return true;
+  if (!isoString) return false;
+  const ts = Date.parse(isoString);
+  if (!Number.isFinite(ts)) return false;
+  if (startDate) {
+    const startTs = Date.parse(`${startDate}T00:00:00.000-03:00`);
+    if (Number.isFinite(startTs) && ts < startTs) return false;
+  }
+  if (endDate) {
+    const endTs = Date.parse(`${endDate}T23:59:59.999-03:00`);
+    if (Number.isFinite(endTs) && ts > endTs) return false;
+  }
+  return true;
+}
+
+// Dono: carregar configuração, modelos ativos, saldo e histórico próprio
+app.get('/api/owner/divulgacao/state', requireUser, requireStoreOwner, async (req, res) => {
+  try {
+    const idToken = extractFirebaseIdToken(req);
+    const storeId = req.ownerStoreId || req.user.uid;
+    const storeName = String(req.ownerStore?.nome || 'Loja Saborô').trim().slice(0, 120);
+    const city = String(req.ownerStore?.cidade || '').trim().slice(0, 100);
+    const monthKey = getCurrentMonthKey();
+
+    const [config, templates, walletRes, generations, orders] = await Promise.all([
+      divulgacaoRepo.getConfig({ idToken }),
+      divulgacaoRepo.listTemplates({ idToken, activeOnly: true }),
+      divulgacaoRepo.getWallet(storeId, { idToken, fallbackMeta: { storeName, city } }),
+      divulgacaoRepo.listCollection(DIVULGACAO_GENERATIONS_COLLECTION, {
+        idToken,
+        whereField: 'storeId',
+        whereValue: storeId,
+        limit: 50,
+      }),
+      divulgacaoRepo.listCollection(DIVULGACAO_ORDERS_COLLECTION, {
+        idToken,
+        whereField: 'storeId',
+        whereValue: storeId,
+        limit: 50,
+      }),
+    ]);
+
+    const balance = computeBalanceSummary(walletRes.wallet, config, monthKey);
+    return res.json({
+      config,
+      templates,
+      wallet: walletRes.wallet,
+      balance,
+      generations: sortDescByCreatedAt(generations).slice(0, 30),
+      orders: sortDescByCreatedAt(orders).slice(0, 30),
+    });
+  } catch (error) {
+    return handleDivulgacaoRouteError(
+      res,
+      error,
+      'Não foi possível carregar os dados de Divulgação agora.'
+    );
+  }
+});
+
+// Dono: consumir 1 crédito (grátis mensal ou pago) e registrar geração
+app.post('/api/owner/divulgacao/consume', requireUser, requireStoreOwner, async (req, res) => {
+  try {
+    const idToken = extractFirebaseIdToken(req);
+    const storeId = req.ownerStoreId || req.user.uid;
+    const storeName = String(req.ownerStore?.nome || 'Loja Saborô').trim().slice(0, 120);
+    const city = String(req.ownerStore?.cidade || '').trim().slice(0, 100);
+
+    const body = req.body || {};
+    const format = body.format === 'feed' ? 'feed' : 'story';
+    const templateId = sanitizeDivulgacaoSlug(body.templateId || 'promocao') || 'promocao';
+    const productId = String(body.productId || 'institucional').trim().slice(0, 120);
+    const productName = String(body.productName || storeName).trim().slice(0, 120);
+    const productPrice = Math.max(0, Number(body.productPrice) || 0);
+
+    if (!productName) {
+      return res.status(400).json({ error: 'Selecione um produto ou informe a arte institucional.' });
+    }
+
+    // Valida modelo ativo
+    const templates = await divulgacaoRepo.listTemplates({ idToken, activeOnly: true });
+    const template = templates.find((t) => t.id === templateId) || templates[0];
+    if (!template) {
+      return res.status(400).json({ error: 'Nenhum modelo de flyer ativo disponível no momento.' });
+    }
+
+    const result = await divulgacaoRepo.consumeCreditAtomic({
+      storeId,
+      storeMeta: { storeId, storeName, city },
+      generationInput: {
+        productId,
+        productName,
+        productPrice,
+        templateId: template.id,
+        templateName: template.name,
+        format,
+      },
+      idToken,
+    });
+
+    if (!result.ok) {
+      return res.status(result.status || 402).json({
+        errorCode: result.errorCode || 'quota_exceeded',
+        error: result.error,
+        balance: result.balance || null,
+      });
+    }
+
+    return res.status(200).json({
+      ok: true,
+      creditSource: result.creditSource,
+      wallet: result.wallet,
+      balance: result.balance,
+      generation: result.generation,
+    });
+  } catch (error) {
+    return handleDivulgacaoRouteError(
+      res,
+      error,
+      'Não foi possível liberar a geração deste flyer agora.'
+    );
+  }
+});
+
+// Dono: criar cobrança PIX Asaas para pacote de flyers (preço sempre autoritativo do servidor)
+app.post('/api/owner/divulgacao/charges', requireUser, requireStoreOwner, async (req, res) => {
+  try {
+    if (
+      req.user.firebase?.sign_in_provider === 'anonymous' ||
+      req.ownerStore?.isDemo ||
+      req.user?.uid === 'gelae-demo-store'
+    ) {
+      return res.status(422).json({
+        error: 'O modo demo não gera cobranças PIX reais. Entre com uma conta real de loja.',
+      });
+    }
+
+    const idToken = extractFirebaseIdToken(req);
+    const storeId = req.ownerStoreId || req.user.uid;
+    const store = req.ownerStore;
+    const storeRef = req.ownerStoreRef || adminDb.collection('stores').doc(storeId);
+    const storeName = String(store?.nome || 'Loja Saborô').trim().slice(0, 120);
+    const city = String(store?.cidade || '').trim().slice(0, 100);
+
+    const { packageId, cpfCnpj } = req.body || {};
+    const [config, walletRes, existingOrders] = await Promise.all([
+      divulgacaoRepo.getConfig({ idToken }),
+      divulgacaoRepo.getWallet(storeId, { idToken, fallbackMeta: { storeName, city } }),
+      divulgacaoRepo.listCollection(DIVULGACAO_ORDERS_COLLECTION, {
+        idToken,
+        whereField: 'storeId',
+        whereValue: storeId,
+        limit: 30,
+      }),
+    ]);
+
+    if (walletRes.wallet.blocked) {
+      return res.status(403).json({
+        errorCode: 'divulgacao_blocked',
+        error: 'Sua loja está bloqueada para utilizar o recurso de Divulgação.',
+      });
+    }
+
+    const pkg = resolvePackageById(config, packageId);
+    if (!pkg) {
+      return res.status(400).json({ error: 'Pacote de flyers inválido ou indisponível.' });
+    }
+
+    // Proteção contra cobrança duplicada: reaproveita cobrança pendente recente para o mesmo pacote/valor
+    const nowMs = Date.now();
+    const reusable = sortDescByCreatedAt(existingOrders).find((ord) => {
+      if (ord.status !== 'pending' || ord.packageId !== pkg.id) return false;
+      if (Number(ord.amount) !== Number(pkg.price)) return false;
+      const expTs = ord.qrExpiresAt ? Date.parse(ord.qrExpiresAt) : NaN;
+      if (Number.isFinite(expTs) && expTs <= nowMs + 60 * 1000) return false;
+      const createdTs = ord.createdAt ? Date.parse(ord.createdAt) : 0;
+      return nowMs - createdTs < 15 * 60 * 1000 && Boolean(ord.pixPayload);
+    });
+
+    if (reusable) {
+      return res.json({
+        ok: true,
+        reused: true,
+        order: reusable,
+      });
+    }
+
+    await ensureAsaasRuntimeConfigLoaded();
+    assertAsaasApiKey();
+
+    const { asaasCustomerId } = await ensureAsaasCustomer({
+      storeRef,
+      store,
+      user: req.user,
+      cpfCnpjInput: cpfCnpj,
+      FieldValue,
+    });
+
+    const externalReference = `div-${storeId.slice(0, 8)}-${Date.now()}`;
+    const charge = await createAsaasPixCharge({
+      customerId: asaasCustomerId,
+      value: pkg.price,
+      dueDate: todayBrazilDateStr(),
+      description: `Saborô Divulgação - ${pkg.name} (${storeName})`,
+      externalReference,
+    });
+
+    const nowIso = new Date().toISOString();
+    const qrExpiresAt = normalizeAsaasExpirationDate(charge.expirationDate);
+
+    const order = {
+      id: charge.chargeId,
+      paymentId: charge.chargeId,
+      storeId,
+      storeName,
+      city,
+      packageId: pkg.id,
+      packageName: pkg.name,
+      credits: pkg.credits,
+      amount: pkg.price,
+      status: 'pending',
+      pixPayload: charge.pixQrCode || '',
+      ...(charge.encodedImage ? { pixQrEncodedImage: charge.encodedImage } : {}),
+      qrExpiresAt,
+      creditedAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await divulgacaoRepo.setDoc(DIVULGACAO_ORDERS_COLLECTION, order.id, order, {
+      idToken,
+      merge: false,
+    });
+
+    // Espelho server-only em asaas_payments (best-effort quando Admin SDK tiver IAM)
+    adminDb
+      .collection('asaas_payments')
+      .doc(charge.chargeId)
+      .set({
+        paymentId: charge.chargeId,
+        lojaId: storeId,
+        ownerUid: req.user.uid,
+        planoId: pkg.id,
+        status: charge.status || 'PENDING',
+        valor: pkg.price,
+        tipo: 'divulgacao',
+        credits: pkg.credits,
+        createdAt: nowIso,
+      })
+      .catch(() => {});
+
+    return res.status(201).json({
+      ok: true,
+      reused: false,
+      order,
+    });
+  } catch (error) {
+    return handleDivulgacaoRouteError(
+      res,
+      error,
+      'Não foi possível gerar o PIX agora. Confira os dados e tente novamente.'
+    );
+  }
+});
+
+// Dono: verificar pagamento diretamente no Asaas e creditar de forma idempotente
+app.get(
+  '/api/owner/divulgacao/charges/:paymentId/status',
+  requireUser,
+  requireStoreOwner,
+  async (req, res) => {
+    try {
+      const paymentId = sanitizeDivulgacaoId(req.params.paymentId);
+      if (!paymentId) return res.status(400).json({ error: 'Pagamento inválido.' });
+
+      const idToken = extractFirebaseIdToken(req);
+      const storeId = req.ownerStoreId || req.user.uid;
+      const orderRes = await divulgacaoRepo.getDoc(DIVULGACAO_ORDERS_COLLECTION, paymentId, {
+        idToken,
+      });
+
+      if (!orderRes.exists || orderRes.data?.storeId !== storeId) {
+        return res.status(404).json({ error: 'Cobrança não encontrada para esta loja.' });
+      }
+
+      const order = { id: paymentId, ...orderRes.data };
+      if (order.status === 'paid' && order.creditedAt) {
+        const [config, walletRes] = await Promise.all([
+          divulgacaoRepo.getConfig({ idToken }),
+          divulgacaoRepo.getWallet(storeId, { idToken }),
+        ]);
+        return res.json({
+          ok: true,
+          order,
+          wallet: walletRes.wallet,
+          balance: computeBalanceSummary(walletRes.wallet, config),
+        });
+      }
+
+      await ensureAsaasRuntimeConfigLoaded();
+      if (getAsaasConfig().apiKey && order.status === 'pending') {
+        const verifiedPayment = await getAsaasPayment(paymentId);
+        const remoteStatus = String(verifiedPayment?.status || '').toUpperCase();
+        if (['RECEIVED', 'CONFIRMED'].includes(remoteStatus)) {
+          const confirmed = await divulgacaoRepo.confirmOrderPaymentAtomic({
+            paymentId,
+            verifiedPayment,
+            event: 'STATUS_CHECK',
+          });
+          if (!confirmed.ok) {
+            return res.status(confirmed.status || 500).json({ error: confirmed.error });
+          }
+          const config = await divulgacaoRepo.getConfig({ idToken });
+          return res.json({
+            ok: true,
+            creditedNow: !confirmed.alreadyCredited,
+            order: confirmed.order,
+            wallet: confirmed.wallet,
+            balance: computeBalanceSummary(confirmed.wallet, config),
+          });
+        }
+        if (
+          [
+            'OVERDUE',
+            'DELETED',
+            'REFUNDED',
+            'PARTIALLY_REFUNDED',
+            'CHARGEBACK_REQUESTED',
+          ].includes(remoteStatus)
+        ) {
+          const isRefund = remoteStatus.includes('REFUND') || remoteStatus.includes('CHARGEBACK');
+          const nextStatus = isRefund ? 'refunded' : 'canceled';
+          await divulgacaoRepo.cancelOrRefundOrderAtomic({
+            paymentId,
+            status: nextStatus,
+            event: `STATUS_${remoteStatus}`,
+          }).catch(() => {});
+          order.status = nextStatus;
+        }
+      }
+
+      const [config, walletRes] = await Promise.all([
+        divulgacaoRepo.getConfig({ idToken }),
+        divulgacaoRepo.getWallet(storeId, { idToken }),
+      ]);
+      return res.json({
+        ok: true,
+        order,
+        wallet: walletRes.wallet,
+        balance: computeBalanceSummary(walletRes.wallet, config),
+      });
+    } catch (error) {
+      return handleDivulgacaoRouteError(
+        res,
+        error,
+        'Não foi possível consultar o status do pagamento agora.'
+      );
+    }
+  }
+);
+
+// Dono: cancelar cobrança pendente
+app.post(
+  '/api/owner/divulgacao/charges/:paymentId/cancel',
+  requireUser,
+  requireStoreOwner,
+  async (req, res) => {
+    try {
+      const paymentId = sanitizeDivulgacaoId(req.params.paymentId);
+      if (!paymentId) return res.status(400).json({ error: 'Pagamento inválido.' });
+
+      const idToken = extractFirebaseIdToken(req);
+      const storeId = req.ownerStoreId || req.user.uid;
+      const orderRes = await divulgacaoRepo.getDoc(DIVULGACAO_ORDERS_COLLECTION, paymentId, {
+        idToken,
+      });
+
+      if (!orderRes.exists || orderRes.data?.storeId !== storeId) {
+        return res.status(404).json({ error: 'Cobrança não encontrada para esta loja.' });
+      }
+      if (orderRes.data.status !== 'pending') {
+        return res.status(400).json({ error: 'Somente cobranças pendentes podem ser canceladas.' });
+      }
+
+      await ensureAsaasRuntimeConfigLoaded();
+      if (getAsaasConfig().apiKey) {
+        await deleteAsaasPayment(paymentId).catch(() => {});
+      }
+
+      const nowIso = new Date().toISOString();
+      await divulgacaoRepo.setDoc(
+        DIVULGACAO_ORDERS_COLLECTION,
+        paymentId,
+        { status: 'canceled', updatedAt: nowIso },
+        { idToken, merge: true }
+      );
+      return res.json({ ok: true, status: 'canceled' });
+    } catch (error) {
+      return handleDivulgacaoRouteError(
+        res,
+        error,
+        'Não foi possível cancelar esta cobrança agora.'
+      );
+    }
+  }
+);
+
+// Admin Master: visão geral, faturamento, relatórios e filtros
+app.get('/api/admin/divulgacao/overview', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const idToken = extractFirebaseIdToken(req);
+    const storeFilter = String(req.query?.store || '').trim().toLowerCase();
+    const cityFilter = String(req.query?.city || '').trim().toLowerCase();
+    const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query?.startDate || ''))
+      ? String(req.query.startDate)
+      : '';
+    const endDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query?.endDate || ''))
+      ? String(req.query.endDate)
+      : '';
+    const monthKey = getCurrentMonthKey();
+
+    const [config, templates, rawWallets, rawOrders, rawGenerations] = await Promise.all([
+      divulgacaoRepo.getConfig({ idToken }),
+      divulgacaoRepo.listTemplates({ idToken, activeOnly: false }),
+      divulgacaoRepo.listCollection(DIVULGACAO_WALLETS_COLLECTION, { idToken, limit: 500 }),
+      divulgacaoRepo.listCollection(DIVULGACAO_ORDERS_COLLECTION, { idToken, limit: 500 }),
+      divulgacaoRepo.listCollection(DIVULGACAO_GENERATIONS_COLLECTION, { idToken, limit: 500 }),
+    ]);
+
+    const allWallets = rawWallets.map((w) => normalizeWalletDoc(w.storeId || w.id, w, {}, monthKey));
+    const matchStoreCity = (item) => {
+      if (storeFilter) {
+        const hay = `${item.storeName || ''} ${item.storeId || ''}`.toLowerCase();
+        if (!hay.includes(storeFilter)) return false;
+      }
+      if (cityFilter) {
+        if (String(item.city || '').toLowerCase() !== cityFilter) return false;
+      }
+      return true;
+    };
+
+    const filteredWallets = allWallets.filter(matchStoreCity);
+    const filteredOrders = sortDescByCreatedAt(
+      rawOrders.filter((o) => matchStoreCity(o) && matchesPeriodFilter(o.createdAt, startDate, endDate))
+    );
+    const filteredGenerations = sortDescByCreatedAt(
+      rawGenerations.filter((g) => matchStoreCity(g) && matchesPeriodFilter(g.createdAt, startDate, endDate))
+    );
+
+    const report = buildAdminOverviewReport({
+      wallets: allWallets,
+      orders: filteredOrders,
+      generations: filteredGenerations,
+    });
+
+    return res.json({
+      config,
+      templates,
+      wallets: filteredWallets.sort((a, b) => (b.totalGenerated || 0) - (a.totalGenerated || 0)),
+      orders: filteredOrders,
+      generations: filteredGenerations,
+      report,
+      monthKey,
+    });
+  } catch (error) {
+    return handleDivulgacaoRouteError(
+      res,
+      error,
+      'Não foi possível carregar o relatório de Divulgação.'
+    );
+  }
+});
+
+// Admin Master: atualizar preços dos pacotes e limite mensal gratuito sem atualizar o app
+app.put('/api/admin/divulgacao/config', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const idToken = extractFirebaseIdToken(req);
+    const validation = validateDivulgacaoConfigInput(req.body, req.user?.email || '');
+    if (!validation.ok) {
+      return res.status(400).json({ error: validation.error });
+    }
+    const saved = await divulgacaoRepo.saveConfig(validation.value, { idToken });
+    return res.json({ ok: true, config: saved });
+  } catch (error) {
+    return handleDivulgacaoRouteError(res, error, 'Não foi possível salvar os preços.');
+  }
+});
+
+// Admin Master: criar modelo de flyer
+app.post('/api/admin/divulgacao/templates', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const idToken = extractFirebaseIdToken(req);
+    const validation = validateDivulgacaoTemplateInput(req.body);
+    if (!validation.ok) {
+      return res.status(400).json({ error: validation.error });
+    }
+    const saved = await divulgacaoRepo.saveTemplate(validation.value, {
+      idToken,
+      isCreate: true,
+    });
+    return res.status(201).json({ ok: true, template: saved });
+  } catch (error) {
+    return handleDivulgacaoRouteError(res, error, 'Não foi possível criar o modelo.');
+  }
+});
+
+// Admin Master: editar modelo de flyer
+app.put(
+  '/api/admin/divulgacao/templates/:templateId',
+  requireUser,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const idToken = extractFirebaseIdToken(req);
+      const templateId = sanitizeDivulgacaoSlug(req.params.templateId);
+      if (!templateId) return res.status(400).json({ error: 'Modelo inválido.' });
+      const validation = validateDivulgacaoTemplateInput(req.body, templateId);
+      if (!validation.ok) {
+        return res.status(400).json({ error: validation.error });
+      }
+      const saved = await divulgacaoRepo.saveTemplate(validation.value, {
+        idToken,
+        isCreate: false,
+      });
+      return res.json({ ok: true, template: saved });
+    } catch (error) {
+      return handleDivulgacaoRouteError(res, error, 'Não foi possível atualizar o modelo.');
+    }
+  }
+);
+
+// Admin Master: ativar/desativar modelo de flyer
+app.patch(
+  '/api/admin/divulgacao/templates/:templateId/toggle',
+  requireUser,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const idToken = extractFirebaseIdToken(req);
+      const templateId = sanitizeDivulgacaoSlug(req.params.templateId);
+      if (!templateId) return res.status(400).json({ error: 'Modelo inválido.' });
+      const templates = await divulgacaoRepo.listTemplates({ idToken, activeOnly: false });
+      const target = templates.find((t) => t.id === templateId);
+      if (!target) return res.status(404).json({ error: 'Modelo não encontrado.' });
+      const active = typeof req.body?.active === 'boolean' ? req.body.active : !target.active;
+      const updated = { ...target, active, updatedAt: new Date().toISOString() };
+      await divulgacaoRepo.saveTemplate(updated, { idToken, isCreate: false });
+      return res.json({ ok: true, template: updated });
+    } catch (error) {
+      return handleDivulgacaoRouteError(res, error, 'Não foi possível alterar o status do modelo.');
+    }
+  }
+);
+
+// Admin Master: liberar créditos manualmente para uma empresa
+app.post(
+  '/api/admin/divulgacao/stores/:storeId/credits',
+  requireUser,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const idToken = extractFirebaseIdToken(req);
+      const storeId = sanitizeDivulgacaoId(req.params.storeId);
+      if (!storeId) return res.status(400).json({ error: 'Loja inválida.' });
+
+      const storeRes = await divulgacaoRepo.getDoc('stores', storeId, { idToken });
+      const storeMeta = {
+        storeId,
+        storeName: storeRes.data?.nome || req.body?.storeName || 'Loja Saborô',
+        city: storeRes.data?.cidade || req.body?.city || '',
+      };
+
+      const result = await divulgacaoRepo.grantManualCredits({
+        storeId,
+        storeMeta,
+        credits: req.body?.credits,
+        note: req.body?.note || '',
+        grantedByEmail: req.user?.email || '',
+        idToken,
+      });
+      if (!result.ok) {
+        return res.status(result.status || 400).json({ error: result.error });
+      }
+      return res.json({ ok: true, wallet: result.wallet, order: result.order });
+    } catch (error) {
+      return handleDivulgacaoRouteError(res, error, 'Não foi possível liberar créditos agora.');
+    }
+  }
+);
+
+// Admin Master: bloquear ou liberar empresa no módulo Divulgação
+app.patch(
+  '/api/admin/divulgacao/stores/:storeId/block',
+  requireUser,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const idToken = extractFirebaseIdToken(req);
+      const storeId = sanitizeDivulgacaoId(req.params.storeId);
+      if (!storeId) return res.status(400).json({ error: 'Loja inválida.' });
+
+      const storeRes = await divulgacaoRepo.getDoc('stores', storeId, { idToken });
+      const storeMeta = {
+        storeId,
+        storeName: storeRes.data?.nome || req.body?.storeName || 'Loja Saborô',
+        city: storeRes.data?.cidade || req.body?.city || '',
+      };
+      const blocked = req.body?.blocked === true;
+      const result = await divulgacaoRepo.setStoreBlocked({
+        storeId,
+        storeMeta,
+        blocked,
+        idToken,
+      });
+      return res.json({ ok: true, wallet: result.wallet });
+    } catch (error) {
+      return handleDivulgacaoRouteError(
+        res,
+        error,
+        'Não foi possível alterar o bloqueio desta empresa.'
+      );
+    }
+  }
+);
 
 app.get('/health', (_req, res) => {
   res.status(200).json({ ok: true, built: fs.existsSync(distIndex) });

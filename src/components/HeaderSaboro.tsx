@@ -51,7 +51,7 @@ export function HeaderSaboro({
   cartQty,
   searchQuery,
   onSearchChange,
-  avatarInicial = 'K',
+  avatarInicial = 'S',
   avatarPhotoUrl = null,
   userName = null,
   userEmail = null,
@@ -87,7 +87,7 @@ export function HeaderSaboro({
   }, [drawerOpen]);
 
   const textoBairro = bairroSelecionado?.trim() || 'Selecionar bairro';
-  const inicialLimpa = (avatarInicial?.trim()[0] || 'K').toUpperCase();
+  const inicialLimpa = (avatarInicial?.trim()[0] || 'S').toUpperCase();
   const mostrarFoto = Boolean(avatarPhotoUrl && !photoError);
   const displayTitle = userName?.trim() || userEmail?.split('@')[0] || 'Cliente Saborô';
   const displaySubtitle = userEmail?.trim() || cidadeSelecionada?.trim() || 'Conta e foto de perfil';

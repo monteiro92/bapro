@@ -122,10 +122,10 @@ async function safeGetDoc({ adminDb, collectionName, docId, restBaseUrl, idToken
         headers: { Authorization: `Bearer ${idToken}` },
       });
       if (resp.status === 404) {
-        return { exists: false, permissionDenied: false, data: null, ref, usedRest: true };
+        return { exists: false, permissionDenied: false, data: null, ref, usedRest: true, restStatus: 404 };
       }
       if (resp.status === 403) {
-        return { exists: false, permissionDenied: true, data: null, ref, usedRest: true };
+        return { exists: false, permissionDenied: true, data: null, ref, usedRest: true, restStatus: 403 };
       }
       if (!resp.ok) {
         throw err;
@@ -137,10 +137,57 @@ async function safeGetDoc({ adminDb, collectionName, docId, restBaseUrl, idToken
         data: decodeFirestoreRestFields(docJson?.fields || {}),
         ref,
         usedRest: true,
+        restStatus: 200,
       };
     }
     throw err;
   }
+}
+
+async function safeQueryStoreByOwnerRest({ restBaseUrl, idToken, uid, diagnosticPaths }) {
+  if (!restBaseUrl || !idToken || !uid) return null;
+  diagnosticPaths.push(`stores?ownerId==${uid}[rest]`);
+  const resp = await fetch(`${restBaseUrl}:runQuery`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'stores' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'ownerId' },
+            op: 'EQUAL',
+            value: { stringValue: uid },
+          },
+        },
+        limit: 1,
+      },
+    }),
+  });
+  if (resp.status === 403) {
+    return { permissionDenied: true };
+  }
+  if (!resp.ok) {
+    return null;
+  }
+  const rows = await resp.json().catch(() => []);
+  if (!Array.isArray(rows)) return null;
+  for (const row of rows) {
+    const docObj = row?.document;
+    if (!docObj?.name) continue;
+    const parts = String(docObj.name).split('/');
+    const docId = parts[parts.length - 1];
+    if (!docId) continue;
+    return {
+      permissionDenied: false,
+      storeId: docId,
+      data: decodeFirestoreRestFields(docObj.fields || {}),
+    };
+  }
+  return null;
 }
 
 export const DEMO_STORE_ID = 'gelae-demo-store';
@@ -170,7 +217,7 @@ export async function resolveOwnerStoreForBilling({
   const diagnosticPaths = [];
   const cleanRequestedId = sanitizeLookupStoreId(requestedStoreId);
 
-  if (requestedStoreId !== undefined && (!cleanRequestedId || cleanRequestedId === '__INVALID__')) {
+  if (cleanRequestedId === '__INVALID__') {
     logger.warn(
       '[turbinar-billing]',
       JSON.stringify({
@@ -350,6 +397,7 @@ export async function resolveOwnerStoreForBilling({
     // 4. Fallback: query stores where('ownerId', '==', uid).
     if (!matchedStore && typeof adminDb.collection('stores').where === 'function') {
       diagnosticPaths.push(`stores?ownerId==${uid}`);
+      let needRestQueryFallback = false;
       try {
         const querySnap = await adminDb.collection('stores').where('ownerId', '==', uid).limit(1).get();
         if (!querySnap.empty) {
@@ -359,8 +407,28 @@ export async function resolveOwnerStoreForBilling({
           matchedRef = firstDoc.ref;
         }
       } catch (queryErr) {
-        if (!isFirestoreNotFoundError(queryErr) && !isFirestorePermissionDeniedError(queryErr)) {
+        if (isFirestorePermissionDeniedError(queryErr)) {
+          needRestQueryFallback = true;
+        } else if (!isFirestoreNotFoundError(queryErr)) {
           throw queryErr;
+        }
+      }
+      if (!matchedStore && needRestQueryFallback && restBaseUrl && idToken) {
+        const restQueryRes = await safeQueryStoreByOwnerRest({
+          restBaseUrl,
+          idToken,
+          uid,
+          diagnosticPaths,
+        }).catch(() => null);
+        if (restQueryRes?.permissionDenied) {
+          sawPermissionDenied = true;
+        } else if (restQueryRes?.storeId && restQueryRes?.data) {
+          const docOwner = restQueryRes.data.ownerId || restQueryRes.data.ownerUid || '';
+          if (docOwner === uid) {
+            matchedStoreId = restQueryRes.storeId;
+            matchedStore = restQueryRes.data;
+            usedRest = true;
+          }
         }
       }
     }

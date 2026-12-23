@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Camera, LogIn, LogOut, Sparkles, Trash2, X } from 'lucide-react';
+import { Bell, Camera, LogIn, LogOut, Pencil, Sparkles, Trash2, X } from 'lucide-react';
 import { useCidadesAtendidas } from './hooks/useCidadesAtendidas';
 import type { User } from 'firebase/auth';
 import { AccountPhotoModal } from './components/AccountPhotoModal';
@@ -17,6 +17,10 @@ import { PrivateAdminGate } from './components/PrivateAdminGate';
 import { SaboroAdsOwnerPanel } from './components/SaboroAdsOwnerPanel';
 import { SaboroAdsRestaurantPanel } from './components/SaboroAdsRestaurantPanel';
 import { SaboroMotoboyApp } from './components/SaboroMotoboyApp';
+import {
+  CustomerAddressModal,
+  loadSavedCustomerAddressFields,
+} from './components/CustomerAddressModal';
 import {
   NeighborhoodRedencaoScreen,
   REDENCAO_NEIGHBORHOOD_OPTIONS,
@@ -68,6 +72,7 @@ import {
   deleteAdminCouponFirestore,
   deletePromoCardFirestore,
   deleteStoryFirestore,
+  getCustomerAvatarId,
   getPartnerStoreByUid,
   isVerifiedAdminUser,
   PartnerStoreDoc,
@@ -98,6 +103,7 @@ import {
   subscribeTurbinarPricing,
   syncStoreTurboDelivery,
   TurbinarPricingConfigDoc,
+  updateCustomerDisplayName,
   upsertPromoCardFirestore,
 } from './firebase';
 import {
@@ -161,6 +167,9 @@ const STORAGE_KEYS = {
   MASTER_WA: 'saboro_master_wa_v1',
   NOTIFICATIONS: 'saboro_notifications_v1',
   CUSTOMER_PHOTO: 'saboro_customer_photo_v1',
+  CUSTOMER_PHOTO_OWNER: 'saboro_customer_photo_owner_v1',
+  CUSTOMER_NAME_PREFIX: 'saboro_customer_name_v1_',
+  CUSTOMER_PREFER_AVATAR_PREFIX: 'saboro_customer_prefer_avatar_v1_',
   STORE_ADS_ENABLED: 'saboro_store_ads_enabled_v1',
   CUSTOMER_VITRINE_ENABLED: 'saboro_customer_vitrine_v1',
 };
@@ -733,6 +742,10 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(false);
   const [isCouponsPopupOpen, setIsCouponsPopupOpen] = useState(false);
   const [isNeighborhoodModalOpen, setIsNeighborhoodModalOpen] = useState(false);
+  const [neighborhoodModalMode, setNeighborhoodModalMode] = useState<'cidade' | 'endereco'>('cidade');
+  const [savedCustomerStreet, setSavedCustomerStreet] = useState<string>(() => {
+    return loadSavedCustomerAddressFields().enderecoNumero?.trim() || '';
+  });
   const [neighborhoodCityFilter, setNeighborhoodCityFilter] = useState<
     'Redenção - PA' | 'Balsas - MA' | 'Riachão - MA'
   >('Redenção - PA');
@@ -745,14 +758,11 @@ export default function App() {
   const [couponBtnBouncing, setCouponBtnBouncing] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [customerAvatarId, setCustomerAvatarId] = useState('chef-laranja');
-  const [customerPhotoUrl, setCustomerPhotoUrl] = useState<string | null>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.CUSTOMER_PHOTO);
-      return saved && saved.trim() ? saved : null;
-    } catch {
-      return null;
-    }
-  });
+  const [customerPhotoUrl, setCustomerPhotoUrl] = useState<string | null>(null);
+  const [customerDisplayName, setCustomerDisplayName] = useState<string | null>(null);
+  const [customerPreferAvatar, setCustomerPreferAvatar] = useState<boolean>(false);
+  const [profilePhotoError, setProfilePhotoError] = useState(false);
+  const [isProfileSigningOut, setIsProfileSigningOut] = useState(false);
   const [isAccountPhotoModalOpen, setIsAccountPhotoModalOpen] = useState(false);
   const [isCustomerVitrineEnabled, setIsCustomerVitrineEnabled] = useState<boolean>(() => {
     try {
@@ -800,19 +810,125 @@ export default function App() {
   const isManagementViewActive =
     isStoreSessionActive || isDemoStoreSessionActive || isAdminSessionActive;
 
-  const activeUserPhotoUrl = customerPhotoUrl || authUser?.photoURL || null;
+  const activeCustomerName =
+    customerDisplayName?.trim() ||
+    authUser?.displayName?.trim() ||
+    authUser?.email?.split('@')[0] ||
+    'Cliente Saborô';
+  const activeUserPhotoUrl = customerPreferAvatar
+    ? null
+    : customerPhotoUrl || authUser?.photoURL || null;
+  const rawUserPhotoUrl = customerPhotoUrl || authUser?.photoURL || null;
 
   useEffect(() => {
+    setProfilePhotoError(false);
+  }, [activeUserPhotoUrl]);
+
+  // Carrega foto, nome editado e preferência de avatar isolados por conta (evita vazamento entre usuários).
+  useEffect(() => {
+    const uid = authUser?.uid || null;
+    const scopeKey = uid || 'guest';
+    let cancelled = false;
     try {
-      if (customerPhotoUrl) {
-        localStorage.setItem(STORAGE_KEYS.CUSTOMER_PHOTO, customerPhotoUrl);
-      } else {
+      const scopedPhotoKey = `${STORAGE_KEYS.CUSTOMER_PHOTO}_${scopeKey}`;
+      let savedPhoto = localStorage.getItem(scopedPhotoKey);
+      if (!savedPhoto && uid) {
+        const legacyPhoto = localStorage.getItem(STORAGE_KEYS.CUSTOMER_PHOTO);
+        const legacyOwner = localStorage.getItem(STORAGE_KEYS.CUSTOMER_PHOTO_OWNER);
+        if (legacyPhoto && (!legacyOwner || legacyOwner === uid)) {
+          savedPhoto = legacyPhoto;
+          localStorage.setItem(scopedPhotoKey, legacyPhoto);
+          localStorage.setItem(STORAGE_KEYS.CUSTOMER_PHOTO_OWNER, uid);
+        }
+      }
+      setCustomerPhotoUrl(savedPhoto && savedPhoto.trim() ? savedPhoto : null);
+
+      const savedName = localStorage.getItem(`${STORAGE_KEYS.CUSTOMER_NAME_PREFIX}${scopeKey}`);
+      setCustomerDisplayName(savedName && savedName.trim() ? savedName.trim() : null);
+
+      const savedPreferAvatar =
+        localStorage.getItem(`${STORAGE_KEYS.CUSTOMER_PREFER_AVATAR_PREFIX}${scopeKey}`) === '1';
+      setCustomerPreferAvatar(savedPreferAvatar);
+    } catch {
+      setCustomerPhotoUrl(null);
+      setCustomerDisplayName(null);
+      setCustomerPreferAvatar(false);
+    }
+
+    if (uid) {
+      void getCustomerAvatarId(uid).then((savedAvatar) => {
+        if (!cancelled && savedAvatar) {
+          setCustomerAvatarId(savedAvatar);
+        }
+      });
+    } else {
+      setCustomerAvatarId('chef-laranja');
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser?.uid]);
+
+  const handleSaveCustomerPhoto = (dataUrl: string): boolean => {
+    const uid = authUser?.uid || null;
+    const scopeKey = uid || 'guest';
+    try {
+      localStorage.setItem(`${STORAGE_KEYS.CUSTOMER_PHOTO}_${scopeKey}`, dataUrl);
+      if (uid) {
+        localStorage.setItem(STORAGE_KEYS.CUSTOMER_PHOTO_OWNER, uid);
+      }
+      setCustomerPhotoUrl(dataUrl);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleClearCustomerPhoto = () => {
+    const uid = authUser?.uid || null;
+    const scopeKey = uid || 'guest';
+    try {
+      localStorage.removeItem(`${STORAGE_KEYS.CUSTOMER_PHOTO}_${scopeKey}`);
+      if (uid && localStorage.getItem(STORAGE_KEYS.CUSTOMER_PHOTO_OWNER) === uid) {
         localStorage.removeItem(STORAGE_KEYS.CUSTOMER_PHOTO);
+        localStorage.removeItem(STORAGE_KEYS.CUSTOMER_PHOTO_OWNER);
       }
     } catch {
-      // ignore storage quota errors
+      // ignore storage errors
     }
-  }, [customerPhotoUrl]);
+    setCustomerPhotoUrl(null);
+  };
+
+  const handleTogglePreferAvatar = (useAvatar: boolean) => {
+    const scopeKey = authUser?.uid || 'guest';
+    setCustomerPreferAvatar(useAvatar);
+    try {
+      if (useAvatar) {
+        localStorage.setItem(`${STORAGE_KEYS.CUSTOMER_PREFER_AVATAR_PREFIX}${scopeKey}`, '1');
+      } else {
+        localStorage.removeItem(`${STORAGE_KEYS.CUSTOMER_PREFER_AVATAR_PREFIX}${scopeKey}`);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleSaveCustomerDisplayName = async (rawName: string): Promise<boolean> => {
+    const scopeKey = authUser?.uid || 'guest';
+    try {
+      const cleanName = await updateCustomerDisplayName(rawName);
+      setCustomerDisplayName(cleanName);
+      try {
+        localStorage.setItem(`${STORAGE_KEYS.CUSTOMER_NAME_PREFIX}${scopeKey}`, cleanName);
+      } catch {
+        // ignore storage errors
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -1309,11 +1425,13 @@ export default function App() {
         window.location.hash.toLowerCase().startsWith('#/bairros')
       );
     if (!isShowingVitrine) return;
-    document.documentElement.style.backgroundColor = '#D73837';
-    document.body.style.backgroundColor = '#D73837';
+    const isDark = document.documentElement.classList.contains('dark');
+    const topChromeColor = activeTab === 'inicio' ? '#D73837' : isDark ? '#150D0B' : '#FAF7F2';
+    document.documentElement.style.backgroundColor = topChromeColor;
+    document.body.style.backgroundColor = topChromeColor;
     const metaTheme = document.getElementById('saboro-theme-color');
     if (metaTheme) {
-      metaTheme.setAttribute('content', '#D73837');
+      metaTheme.setAttribute('content', topChromeColor);
     }
   }, [
     activeTab,
@@ -1636,12 +1754,14 @@ export default function App() {
     showToast('Admin Master conectado!');
   };
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (): Promise<boolean> => {
     try {
       const user = await signInWithGoogle();
       showToast(`Conectado como ${user.email || user.displayName || 'Google'}`);
+      return true;
     } catch {
       showToast('Não foi possível conectar a conta Google agora.');
+      return false;
     }
   };
 
@@ -1682,12 +1802,21 @@ export default function App() {
     }
   };
 
-  const handleGoogleSignOut = async () => {
+  const handleGoogleSignOut = async (): Promise<boolean> => {
+    if (isProfileSigningOut) return false;
+    setIsProfileSigningOut(true);
     try {
       await signOutFirebase();
+      setCustomerPhotoUrl(null);
+      setCustomerDisplayName(null);
+      setCustomerPreferAvatar(false);
       showToast('Conta Google desconectada.');
+      return true;
     } catch {
       showToast('Erro ao desconectar conta.');
+      return false;
+    } finally {
+      setIsProfileSigningOut(false);
     }
   };
 
@@ -1947,10 +2076,22 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (isNeighborhoodModalOpen) {
-      setNeighborhoodCityFilter('Redenção - PA');
+    if (isNeighborhoodModalOpen && (
+      currentNeighborhood.cityState === 'Redenção - PA' ||
+      currentNeighborhood.cityState === 'Balsas - MA' ||
+      currentNeighborhood.cityState === 'Riachão - MA'
+    )) {
+      setNeighborhoodCityFilter(currentNeighborhood.cityState);
     }
-  }, [isNeighborhoodModalOpen]);
+  }, [isNeighborhoodModalOpen, currentNeighborhood.cityState]);
+
+  useEffect(() => {
+    const syncStreet = () => {
+      setSavedCustomerStreet(loadSavedCustomerAddressFields().enderecoNumero?.trim() || '');
+    };
+    window.addEventListener('saboro:customer-address-updated', syncStreet);
+    return () => window.removeEventListener('saboro:customer-address-updated', syncStreet);
+  }, []);
 
   const enrichedStores = useMemo(
     () =>
@@ -4369,7 +4510,9 @@ export default function App() {
               showToast('Não foi possível conectar a conta Google agora.');
             }
           }}
-          onSignOutGoogle={handleGoogleSignOut}
+          onSignOutGoogle={async () => {
+            await handleGoogleSignOut();
+          }}
           onExitToClient={() => {
             setActiveRouteGate(null);
             clearPanelRouteFromUrl();
@@ -4403,8 +4546,12 @@ export default function App() {
               showToast('Não foi possível conectar a conta Google agora.');
             }
           }}
-          onSignInGoogle={handleGoogleSignIn}
-          onSignOutGoogle={handleGoogleSignOut}
+          onSignInGoogle={async () => {
+            await handleGoogleSignIn();
+          }}
+          onSignOutGoogle={async () => {
+            await handleGoogleSignOut();
+          }}
           onExitToClient={() => {
             setActiveRouteGate(null);
             clearPanelRouteFromUrl();
@@ -4426,7 +4573,7 @@ export default function App() {
           <TrackOrderPage
             orderId={trackedOrderId}
             storeId={trackedStoreId}
-            customerName={trackedLocalFallback?.clienteNome || authUser?.displayName || undefined}
+            customerName={trackedLocalFallback?.clienteNome || customerDisplayName || authUser?.displayName || undefined}
             existingReview={existingTrackedReview}
             localFallback={trackedLocalFallback}
             onReviewSubmitted={(rev) => {
@@ -4608,12 +4755,12 @@ export default function App() {
           searchQuery={homeSearch}
           onSearchChange={setHomeSearch}
           avatarInicial={
-            authUser?.displayName?.trim()?.[0] ||
+            activeCustomerName?.trim()?.[0] ||
             authUser?.email?.trim()?.[0] ||
-            'K'
+            'S'
           }
           avatarPhotoUrl={activeUserPhotoUrl}
-          userName={authUser?.displayName || null}
+          userName={activeCustomerName === 'Cliente Saborô' ? null : activeCustomerName}
           userEmail={authUser?.email || null}
           isDemoMode={isDemoMode}
           isStoreOwner={isStoreOwner}
@@ -5157,14 +5304,15 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsAccountPhotoModalOpen(true)}
-                aria-label="Alterar foto de perfil ou conta Google"
+                aria-label="Alterar foto, avatar ou nome de perfil"
                 className="relative shrink-0 group cursor-pointer"
               >
-                {activeUserPhotoUrl ? (
+                {activeUserPhotoUrl && !profilePhotoError ? (
                   <img
                     src={activeUserPhotoUrl}
-                    alt={authUser?.displayName || 'Foto do perfil'}
+                    alt={activeCustomerName}
                     referrerPolicy="no-referrer"
+                    onError={() => setProfilePhotoError(true)}
                     className="w-16 h-16 rounded-full object-cover border-2 border-[var(--saboro-surface)] shadow-sm"
                   />
                 ) : (
@@ -5175,11 +5323,21 @@ export default function App() {
                 </span>
               </button>
               <div className="min-w-0 flex-1">
-                <h1 className="text-lg font-extrabold text-[var(--saboro-text)] truncate">
-                  {authUser?.displayName || authUser?.email?.split('@')[0] || 'Cliente Saborô'}
-                </h1>
-                <p className="text-xs text-[var(--saboro-muted)] font-medium">
-                  {currentNeighborhood.cityState} · {currentNeighborhood.label}
+                <div className="flex items-center gap-1.5">
+                  <h1 className="text-lg font-extrabold text-[var(--saboro-text)] truncate">
+                    {activeCustomerName}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={() => setIsAccountPhotoModalOpen(true)}
+                    aria-label="Editar perfil"
+                    className="w-7 h-7 rounded-full hover:bg-[var(--saboro-surface-alt)] text-[var(--saboro-muted)] hover:text-[#D92027] flex items-center justify-center shrink-0 transition cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <p className="text-xs text-[var(--saboro-muted)] font-medium truncate">
+                  {currentNeighborhood.cityState} · {extractNeighborhoodShortName(currentNeighborhood.label)}
                 </p>
                 <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-extrabold select-none">
                   Cliente Saborô
@@ -5187,10 +5345,11 @@ export default function App() {
               </div>
               <button
                 type="button"
+                disabled={isProfileSigningOut}
                 onClick={() =>
                   authUser ? void handleGoogleSignOut() : void handleGoogleSignIn()
                 }
-                className={`min-h-[44px] px-3.5 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer active:scale-95 ${
+                className={`min-h-[44px] px-3.5 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer active:scale-95 disabled:opacity-60 ${
                   authUser
                     ? 'bg-[#FFF0F0] border border-[#E9DCC8] hover:bg-[#FFE3E3] text-[#C62F2B]'
                     : 'bg-[#C62F2B] hover:bg-[#AE2724] text-white shadow-xs'
@@ -5199,7 +5358,7 @@ export default function App() {
                 {authUser ? (
                   <>
                     <LogOut className="w-3.5 h-3.5 shrink-0" />
-                    <span>Sair</span>
+                    <span>{isProfileSigningOut ? 'Saindo...' : 'Sair'}</span>
                   </>
                 ) : (
                   <>
@@ -5213,36 +5372,44 @@ export default function App() {
             <div className="mt-4 bg-[var(--saboro-surface)] rounded-3xl overflow-hidden shadow-sm border border-[var(--saboro-border)] divide-y divide-[var(--saboro-border)]">
               <button
                 type="button"
-                onClick={() => setIsNeighborhoodModalOpen(true)}
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
+                onClick={() => {
+                  setNeighborhoodModalMode('cidade');
+                  setIsNeighborhoodModalOpen(true);
+                }}
+                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition cursor-pointer"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <span className="text-lg">🏙️</span>
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-sm font-bold text-[var(--saboro-text)]">Cidade de entrega</p>
-                    <p className="text-xs text-[var(--saboro-muted)]">
+                    <p className="text-xs text-[var(--saboro-muted)] truncate">
                       Cidade atual: {currentNeighborhood.cityState}
                     </p>
                   </div>
                 </div>
-                <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
+                <span className="text-[var(--saboro-muted)] font-bold shrink-0">&gt;</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setIsNeighborhoodModalOpen(true)}
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
+                onClick={() => {
+                  setNeighborhoodModalMode('endereco');
+                  setIsNeighborhoodModalOpen(true);
+                }}
+                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition cursor-pointer"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <span className="text-lg">📍</span>
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-sm font-bold text-[var(--saboro-text)]">Endereços de entrega</p>
-                    <p className="text-xs text-[var(--saboro-muted)]">
-                      Bairro atual: {currentNeighborhood.label}
+                    <p className="text-xs text-[var(--saboro-muted)] truncate">
+                      {savedCustomerStreet
+                        ? `${savedCustomerStreet} · ${extractNeighborhoodShortName(currentNeighborhood.label)}`
+                        : `Bairro atual: ${extractNeighborhoodShortName(currentNeighborhood.label)}`}
                     </p>
                   </div>
                 </div>
-                <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
+                <span className="text-[var(--saboro-muted)] font-bold shrink-0">&gt;</span>
               </button>
 
               <button
@@ -5280,24 +5447,24 @@ export default function App() {
               <button
                 type="button"
                 onClick={() =>
-                  authUser ? void handleGoogleSignOut() : void handleGoogleSignIn()
+                  authUser ? setIsAccountPhotoModalOpen(true) : void handleGoogleSignIn()
                 }
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
+                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition cursor-pointer"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <span className="text-lg">☁️</span>
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-sm font-bold text-[var(--saboro-text)]">
                       {authUser ? 'Conta Google Conectada' : 'Conectar Conta Google'}
                     </p>
-                    <p className="text-xs text-[var(--saboro-muted)] truncate max-w-[220px]">
+                    <p className="text-xs text-[var(--saboro-muted)] truncate max-w-[240px]">
                       {authUser
-                        ? `${authUser.email} (toque para sair)`
+                        ? `${authUser.email} · Gerenciar conta e foto`
                         : 'Sincronize pedidos na nuvem em tempo real'}
                     </p>
                   </div>
                 </div>
-                <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
+                <span className="text-[var(--saboro-muted)] font-bold shrink-0">&gt;</span>
               </button>
 
               <button
@@ -5683,18 +5850,25 @@ export default function App() {
       <AccountPhotoModal
         isOpen={isAccountPhotoModalOpen}
         authUser={authUser}
+        displayNameOverride={customerDisplayName}
         avatarInicial={
-          authUser?.displayName?.trim()?.[0] ||
+          activeCustomerName?.trim()?.[0] ||
           authUser?.email?.trim()?.[0] ||
-          'K'
+          'S'
         }
-        activePhotoUrl={activeUserPhotoUrl}
+        avatarId={customerAvatarId}
+        activePhotoUrl={rawUserPhotoUrl}
         hasCustomPhoto={Boolean(customerPhotoUrl)}
+        preferAvatar={customerPreferAvatar}
+        showOpenFullProfileButton={activeTab !== 'perfil'}
         onClose={() => setIsAccountPhotoModalOpen(false)}
         onGoogleSignIn={handleGoogleSignIn}
         onGoogleSignOut={handleGoogleSignOut}
-        onSaveCustomPhoto={(dataUrl) => setCustomerPhotoUrl(dataUrl)}
-        onClearCustomPhoto={() => setCustomerPhotoUrl(null)}
+        onSaveCustomPhoto={handleSaveCustomerPhoto}
+        onClearCustomPhoto={handleClearCustomerPhoto}
+        onSaveDisplayName={handleSaveCustomerDisplayName}
+        onSelectAvatar={(novoAvatarId) => setCustomerAvatarId(novoAvatarId)}
+        onTogglePreferAvatar={handleTogglePreferAvatar}
         onOpenFullProfile={() => setActiveTab('perfil')}
         onOpenPartnerPortal={isStoreOwner ? handleOpenPartnerPortal : undefined}
         onOpenAdmin={isMasterAdmin ? handleOpenAdmin : undefined}
@@ -5721,9 +5895,13 @@ export default function App() {
         onSelectCouponId={(couponId) => setActiveCouponId(couponId)}
         onSelectNeighborhoodId={(neighborhoodId) => {
           setSelectedNeighborhoodId(neighborhoodId);
+          setSelectedRedencaoNeighborhoodId(neighborhoodId);
           setHasChosenNeighborhood(true);
         }}
-        onOpenNeighborhoodModal={() => setIsNeighborhoodModalOpen(true)}
+        onOpenNeighborhoodModal={() => {
+          setNeighborhoodModalMode('cidade');
+          setIsNeighborhoodModalOpen(true);
+        }}
         onOpenCouponsTab={() => {
           closeStorePage();
           setActiveTab('cupons');
@@ -5737,35 +5915,32 @@ export default function App() {
         onToast={showToast}
       />
 
-      {/* Pop-up Seletor de Bairros */}
-      {isNeighborhoodModalOpen && (
-        <div
-          onClick={() => setIsNeighborhoodModalOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Selecionar bairro"
-          className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 popup-backdrop-opening"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] popup-card-opening"
-          >
-            <NeighborhoodRedencaoScreen
-              variant="sheet"
-              selectedId={selectedRedencaoNeighborhoodId}
-              cityState="Redenção - PA"
-              onClose={() => setIsNeighborhoodModalOpen(false)}
-              onSelect={(option) => {
-                setSelectedRedencaoNeighborhoodId(option.id);
-                setSelectedNeighborhoodId(option.id);
-                setHasChosenNeighborhood(true);
-                setIsNeighborhoodModalOpen(false);
-                showToast(`Entrega definida para ${option.name} (Redenção - PA)`);
-              }}
-            />
-          </div>
-        </div>
-      )}
+      {/* Pop-up Seletor de Cidade, Bairro e Endereço */}
+      <CustomerAddressModal
+        isOpen={isNeighborhoodModalOpen}
+        mode={neighborhoodModalMode}
+        selectedNeighborhood={currentNeighborhood}
+        neighborhoodGroups={neighborhoodGroups}
+        onClose={() => setIsNeighborhoodModalOpen(false)}
+        onSelectNeighborhood={(neighborhood, closeAfter) => {
+          setSelectedNeighborhoodId(neighborhood.id);
+          setSelectedRedencaoNeighborhoodId(neighborhood.id);
+          setHasChosenNeighborhood(true);
+          if (closeAfter) {
+            setIsNeighborhoodModalOpen(false);
+            showToast(
+              `Entrega definida para ${extractNeighborhoodShortName(neighborhood.label)} (${neighborhood.cityState})`
+            );
+          }
+        }}
+        onSavedAddress={(fields, neighborhood) => {
+          setSavedCustomerStreet(fields.enderecoNumero?.trim() || '');
+          setSelectedNeighborhoodId(neighborhood.id);
+          setSelectedRedencaoNeighborhoodId(neighborhood.id);
+          setHasChosenNeighborhood(true);
+        }}
+        onToast={showToast}
+      />
 
       {reviewOrderTarget && (
         <CustomerReviewModal
@@ -5774,7 +5949,7 @@ export default function App() {
           storeName={reviewOrderTarget.restaurantName}
           orderId={reviewOrderTarget.id.replace(/^#/, '')}
           orderCode={reviewOrderTarget.id.replace(/^#/, '')}
-          customerName={reviewOrderTarget.customerName || authUser?.displayName || 'Cliente Saborô'}
+          customerName={reviewOrderTarget.customerName || activeCustomerName}
           onClose={() => setReviewOrderTarget(null)}
           onSubmitted={(rev) => {
             if (isDemoStoreId(rev.storeId)) {

@@ -6,6 +6,7 @@ import {
   onAuthStateChanged,
   signInWithPopup,
   signOut,
+  updateProfile,
   User,
 } from 'firebase/auth';
 import {
@@ -133,6 +134,32 @@ export async function signInWithGoogle(): Promise<User> {
 
 export async function signOutFirebase(): Promise<void> {
   await signOut(auth);
+}
+
+export async function updateCustomerDisplayName(rawName: string): Promise<string> {
+  const cleanName = rawName.trim().replace(/\s+/g, ' ').slice(0, 60);
+  if (cleanName.length < 2) {
+    throw new Error('Digite um nome com pelo menos 2 caracteres.');
+  }
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    return cleanName;
+  }
+  await updateProfile(currentUser, { displayName: cleanName });
+  return cleanName;
+}
+
+export async function getCustomerAvatarId(uid: string): Promise<string | null> {
+  if (!uid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    const avatarId = snap.data()?.avatarId;
+    return typeof avatarId === 'string' && avatarId.trim() ? avatarId.trim() : null;
+  } catch (error) {
+    console.warn('Não foi possível carregar avatar do usuário:', error);
+    return null;
+  }
 }
 
 export function isVerifiedAdminUser(user: User | null): boolean {

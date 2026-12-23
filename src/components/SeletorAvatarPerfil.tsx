@@ -69,7 +69,6 @@ export function SeletorAvatarPerfil({
         const salvo = snapshot.exists() ? snapshot.data().avatarId : null;
         if (ativo && typeof salvo === 'string' && AVATARES_SABORO.some((item) => item.id === salvo)) {
           setSelecionado(salvo);
-          onSalvar?.(salvo as AvatarSaboroId);
         }
       })
       .catch((error) => {
@@ -79,7 +78,11 @@ export function SeletorAvatarPerfil({
   }, [userId]);
 
   const handleEscolher = async (avatarId: AvatarSaboroId) => {
-    if (salvando || selecionado === avatarId) return;
+    if (salvando) return;
+    if (selecionado === avatarId) {
+      onSalvar?.(avatarId);
+      return;
+    }
     const anterior = selecionado;
     setSelecionado(avatarId);
 

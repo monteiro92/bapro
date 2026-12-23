@@ -446,6 +446,107 @@
         "updatedByEmail": { "type": "string", "maxLength": 160 }
       },
       "required": ["env", "updatedAt"]
+    },
+    "DivulgacaoConfig": {
+      "title": "DivulgacaoConfig",
+      "description": "Configuração global editável pelo Admin Master para cota mensal gratuita e pacotes pagos de Divulgação.",
+      "type": "object",
+      "properties": {
+        "freeFlyersPerMonth": { "type": "integer" },
+        "packages": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["freeFlyersPerMonth", "packages"]
+    },
+    "DivulgacaoTemplate": {
+      "title": "DivulgacaoTemplate",
+      "description": "Modelos visuais de flyer gerenciados pelo Admin Master.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "category": { "type": "string", "enum": ["promocao", "lancamento", "combo", "individual", "institucional"] },
+        "description": { "type": "string", "maxLength": 160 },
+        "headlineDefault": { "type": "string", "maxLength": 80 },
+        "badgeLabel": { "type": "string", "maxLength": 28 },
+        "ctaLabel": { "type": "string", "maxLength": 40 },
+        "primaryColor": { "type": "string", "maxLength": 12 },
+        "secondaryColor": { "type": "string", "maxLength": 12 },
+        "accentColor": { "type": "string", "maxLength": 12 },
+        "textColor": { "type": "string", "maxLength": 12 },
+        "layoutStyle": { "type": "string", "enum": ["promocao", "lancamento", "combo", "individual", "institucional"] },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "name", "category", "layoutStyle", "active"]
+    },
+    "DivulgacaoWallet": {
+      "title": "DivulgacaoWallet",
+      "description": "Saldo mensal gratuito, créditos pagos, histórico agregado e bloqueio de Divulgação por loja.",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "storeName": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 100 },
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "freeUsedMonth": { "type": "integer" },
+        "paidCredits": { "type": "integer" },
+        "totalGenerated": { "type": "integer" },
+        "totalSpent": { "type": "number" },
+        "blocked": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["storeId", "monthKey", "freeUsedMonth", "paidCredits", "totalGenerated", "totalSpent", "blocked", "updatedAt"]
+    },
+    "DivulgacaoGeneration": {
+      "title": "DivulgacaoGeneration",
+      "description": "Histórico imutável de cada flyer gerado por loja.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "storeId": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "storeName": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 100 },
+        "productId": { "type": "string", "maxLength": 120 },
+        "productName": { "type": "string", "maxLength": 120 },
+        "productPrice": { "type": "number" },
+        "templateId": { "type": "string", "maxLength": 60 },
+        "templateName": { "type": "string", "maxLength": 60 },
+        "format": { "type": "string", "enum": ["story", "feed"] },
+        "creditSource": { "type": "string", "enum": ["free", "paid"] },
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "storeId", "productId", "productName", "templateId", "format", "creditSource", "monthKey", "createdAt"]
+    },
+    "DivulgacaoOrder": {
+      "title": "DivulgacaoOrder",
+      "description": "Compras PIX Asaas e liberações manuais de créditos de Divulgação.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "paymentId": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "storeId": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "storeName": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 100 },
+        "packageId": { "type": "string", "maxLength": 60 },
+        "packageName": { "type": "string", "maxLength": 80 },
+        "credits": { "type": "integer" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "paid", "canceled", "refunded", "manual"] },
+        "pixPayload": { "type": "string", "maxLength": 2000 },
+        "pixQrEncodedImage": { "type": "string", "maxLength": 120000 },
+        "qrExpiresAt": { "type": "string", "maxLength": 64 },
+        "creditedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "note": { "type": "string", "maxLength": 240 },
+        "grantedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "paymentId", "storeId", "packageId", "packageName", "credits", "amount", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -528,6 +629,26 @@
     "/server_secrets/{secretId}": {
       "schema": { "$ref": "#/entities/ServerAsaasSecret" },
       "description": "Segredos criptografados do servidor (acesso exclusivo via Admin SDK; leitura e escrita bloqueadas nas regras cliente)."
+    },
+    "/divulgacao_config/{configId}": {
+      "schema": { "$ref": "#/entities/DivulgacaoConfig" },
+      "description": "Configuração global de cota gratuita mensal e pacotes pagos de Divulgação."
+    },
+    "/divulgacao_templates/{templateId}": {
+      "schema": { "$ref": "#/entities/DivulgacaoTemplate" },
+      "description": "Modelos de flyers editáveis pelo Admin Master."
+    },
+    "/divulgacao_wallets/{storeId}": {
+      "schema": { "$ref": "#/entities/DivulgacaoWallet" },
+      "description": "Carteira de créditos e controle de bloqueio de Divulgação por loja."
+    },
+    "/divulgacao_generations/{genId}": {
+      "schema": { "$ref": "#/entities/DivulgacaoGeneration" },
+      "description": "Registro de flyers gerados pelas lojas."
+    },
+    "/divulgacao_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/DivulgacaoOrder" },
+      "description": "Compras PIX e liberações manuais de créditos de Divulgação."
     }
   }
 }

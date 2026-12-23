@@ -999,5 +999,272 @@ service cloud.firestore {
     match /server_secrets/{secretId} {
       allow get, list, create, update, delete: if false;
     }
+
+    // Divulgação global config (free quota & package prices; readable by signed-in users, writable by Master only)
+    match /divulgacao_config/{configId} {
+      function isValidDivulgacaoConfig(data) {
+        return configId == 'global' &&
+          data.keys().hasAll(['freeFlyersPerMonth', 'packages']) &&
+          data.keys().hasOnly(['freeFlyersPerMonth', 'packages', 'updatedAt', 'updatedByEmail']) &&
+          data.freeFlyersPerMonth is int &&
+          data.freeFlyersPerMonth >= 0 &&
+          data.freeFlyersPerMonth <= 100 &&
+          data.packages is list &&
+          data.packages.size() >= 1 &&
+          data.packages.size() <= 10 &&
+          (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64)) &&
+          (!('updatedByEmail' in data) || (data.updatedByEmail is string && data.updatedByEmail.size() <= 160));
+      }
+
+      allow get: if isSignedIn() && configId == 'global';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidDivulgacaoConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Divulgação flyer templates (readable by signed-in owners/master, writable by Master only)
+    match /divulgacao_templates/{templateId} {
+      function isValidDivulgacaoTemplate(data) {
+        return isValidId(templateId) &&
+          data.keys().hasAll(['id', 'name', 'category', 'layoutStyle', 'active']) &&
+          data.keys().hasOnly([
+            'id', 'name', 'category', 'description', 'headlineDefault', 'badgeLabel',
+            'ctaLabel', 'primaryColor', 'secondaryColor', 'accentColor', 'textColor',
+            'layoutStyle', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+          ]) &&
+          data.id == templateId &&
+          isNonEmptyString(data.name, 60) &&
+          data.category in ['promocao', 'lancamento', 'combo', 'individual', 'institucional'] &&
+          data.layoutStyle in ['promocao', 'lancamento', 'combo', 'individual', 'institucional'] &&
+          data.active is bool &&
+          (!('description' in data) || (data.description is string && data.description.size() <= 160)) &&
+          (!('headlineDefault' in data) || (data.headlineDefault is string && data.headlineDefault.size() <= 80)) &&
+          (!('badgeLabel' in data) || (data.badgeLabel is string && data.badgeLabel.size() <= 28)) &&
+          (!('ctaLabel' in data) || (data.ctaLabel is string && data.ctaLabel.size() <= 40)) &&
+          (!('primaryColor' in data) || (data.primaryColor is string && data.primaryColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+          (!('secondaryColor' in data) || (data.secondaryColor is string && data.secondaryColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+          (!('accentColor' in data) || (data.accentColor is string && data.accentColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+          (!('textColor' in data) || (data.textColor is string && data.textColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+          (!('sortOrder' in data) || (data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 999)) &&
+          (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+          (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+      }
+
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidDivulgacaoTemplate(request.resource.data);
+      allow delete: if isAdmin() && isValidId(templateId);
+    }
+
+    // Divulgação per-store wallets (owners can only consume within limits and never mint credits or unblock)
+    match /divulgacao_wallets/{storeId} {
+      function freeMonthlyCap() {
+        return exists(/databases/$(database)/documents/divulgacao_config/global)
+          ? get(/databases/$(database)/documents/divulgacao_config/global).data.get('freeFlyersPerMonth', 2)
+          : 2;
+      }
+
+      function isValidDivulgacaoWallet(data) {
+        return isValidId(storeId) &&
+          data.keys().hasAll([
+            'storeId', 'storeName', 'city', 'monthKey',
+            'freeUsedMonth', 'paidCredits', 'totalGenerated', 'totalSpent', 'blocked', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'storeId', 'storeName', 'city', 'monthKey',
+            'freeUsedMonth', 'paidCredits', 'totalGenerated', 'totalSpent', 'blocked', 'updatedAt'
+          ]) &&
+          data.storeId == storeId &&
+          isNonEmptyString(data.storeName, 120) &&
+          data.city is string &&
+          data.city.size() <= 100 &&
+          data.monthKey is string &&
+          data.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+          data.freeUsedMonth is int &&
+          data.freeUsedMonth >= 0 &&
+          data.freeUsedMonth <= 1000 &&
+          data.paidCredits is int &&
+          data.paidCredits >= 0 &&
+          data.paidCredits <= 100000 &&
+          data.totalGenerated is int &&
+          data.totalGenerated >= 0 &&
+          data.totalGenerated <= 1000000 &&
+          (data.totalSpent is int || data.totalSpent is float) &&
+          data.totalSpent >= 0 &&
+          data.totalSpent <= 1000000 &&
+          data.blocked is bool &&
+          isNonEmptyString(data.updatedAt, 64);
+      }
+
+      allow get: if isSignedIn() && isValidId(storeId) && (isAdmin() || request.auth.uid == storeId);
+      allow list: if isAdmin();
+
+      allow create: if isValidDivulgacaoWallet(request.resource.data) && (
+        isAdmin() ||
+        (
+          isOwnStore(storeId) &&
+          request.resource.data.blocked == false &&
+          request.resource.data.paidCredits == 0 &&
+          request.resource.data.totalSpent == 0 &&
+          request.resource.data.freeUsedMonth >= 0 &&
+          request.resource.data.freeUsedMonth <= 1 &&
+          request.resource.data.freeUsedMonth <= freeMonthlyCap() &&
+          request.resource.data.totalGenerated == request.resource.data.freeUsedMonth
+        )
+      );
+
+      allow update: if isValidDivulgacaoWallet(request.resource.data) &&
+        request.resource.data.storeId == resource.data.storeId && (
+        isAdmin() ||
+        (
+          isOwnStore(storeId) &&
+          resource.data.blocked == false &&
+          request.resource.data.blocked == false &&
+          request.resource.data.totalSpent == resource.data.totalSpent &&
+          request.resource.data.totalGenerated == resource.data.totalGenerated + 1 &&
+          (
+            // Consumed 1 paid credit (only allowed when decremented strictly by 1)
+            (
+              request.resource.data.paidCredits == resource.data.paidCredits - 1 &&
+              request.resource.data.freeUsedMonth == resource.data.freeUsedMonth &&
+              request.resource.data.monthKey == resource.data.monthKey
+            ) ||
+            // Consumed 1 free credit in the same month (must not exceed free cap)
+            (
+              request.resource.data.paidCredits == resource.data.paidCredits &&
+              request.resource.data.monthKey == resource.data.monthKey &&
+              request.resource.data.freeUsedMonth == resource.data.freeUsedMonth + 1 &&
+              request.resource.data.freeUsedMonth <= freeMonthlyCap()
+            ) ||
+            // First free consumption after month rollover
+            (
+              request.resource.data.paidCredits == resource.data.paidCredits &&
+              request.resource.data.monthKey > resource.data.monthKey &&
+              request.resource.data.freeUsedMonth == 1 &&
+              request.resource.data.freeUsedMonth <= freeMonthlyCap()
+            )
+          )
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    // Divulgação generation history (immutable log; owners read/create own, Master reads all)
+    match /divulgacao_generations/{genId} {
+      function isValidDivulgacaoGeneration(data) {
+        return isValidId(genId) &&
+          data.keys().hasAll([
+            'id', 'storeId', 'storeName', 'city', 'productId', 'productName',
+            'productPrice', 'templateId', 'templateName', 'format',
+            'creditSource', 'monthKey', 'createdAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'storeId', 'storeName', 'city', 'productId', 'productName',
+            'productPrice', 'templateId', 'templateName', 'format',
+            'creditSource', 'monthKey', 'createdAt'
+          ]) &&
+          data.id == genId &&
+          isValidId(data.storeId) &&
+          isNonEmptyString(data.storeName, 120) &&
+          data.city is string &&
+          data.city.size() <= 100 &&
+          isNonEmptyString(data.productId, 120) &&
+          isNonEmptyString(data.productName, 120) &&
+          (data.productPrice is int || data.productPrice is float) &&
+          data.productPrice >= 0 &&
+          data.productPrice <= 100000 &&
+          isNonEmptyString(data.templateId, 60) &&
+          isNonEmptyString(data.templateName, 60) &&
+          data.format in ['story', 'feed'] &&
+          data.creditSource in ['free', 'paid'] &&
+          data.monthKey is string &&
+          data.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+          isNonEmptyString(data.createdAt, 64);
+      }
+
+      allow get: if isSignedIn() && isValidId(genId) && (
+        isAdmin() || resource.data.storeId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.storeId == request.auth.uid
+      );
+      allow create: if isValidDivulgacaoGeneration(request.resource.data) && (
+        isAdmin() ||
+        (isOwnStore(request.resource.data.storeId) && request.resource.data.storeId == request.auth.uid)
+      );
+      allow update, delete: if false;
+    }
+
+    // Divulgação orders (owners can only create pending orders & cancel their own pending order; never mark paid/manual)
+    match /divulgacao_orders/{orderId} {
+      function isValidDivulgacaoOrder(data) {
+        return isValidId(orderId) &&
+          data.keys().hasAll([
+            'id', 'paymentId', 'storeId', 'storeName', 'city',
+            'packageId', 'packageName', 'credits', 'amount', 'status',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'paymentId', 'storeId', 'storeName', 'city',
+            'packageId', 'packageName', 'credits', 'amount', 'status',
+            'pixPayload', 'pixQrEncodedImage', 'qrExpiresAt', 'creditedAt',
+            'note', 'grantedByEmail', 'createdAt', 'updatedAt'
+          ]) &&
+          data.id == orderId &&
+          isNonEmptyString(data.paymentId, 140) &&
+          isValidId(data.storeId) &&
+          isNonEmptyString(data.storeName, 120) &&
+          data.city is string &&
+          data.city.size() <= 100 &&
+          isNonEmptyString(data.packageId, 60) &&
+          isNonEmptyString(data.packageName, 80) &&
+          data.credits is int &&
+          data.credits >= 1 &&
+          data.credits <= 500 &&
+          (data.amount is int || data.amount is float) &&
+          data.amount >= 0 &&
+          data.amount <= 100000 &&
+          data.status in ['pending', 'paid', 'canceled', 'refunded', 'manual'] &&
+          (!('pixPayload' in data) || (data.pixPayload is string && data.pixPayload.size() <= 2000)) &&
+          (!('pixQrEncodedImage' in data) || (data.pixQrEncodedImage is string && data.pixQrEncodedImage.size() <= 120000)) &&
+          (!('qrExpiresAt' in data) || (data.qrExpiresAt is string && data.qrExpiresAt.size() <= 64)) &&
+          (!('creditedAt' in data) || data.creditedAt == null || (data.creditedAt is string && data.creditedAt.size() <= 64)) &&
+          (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+          (!('grantedByEmail' in data) || (data.grantedByEmail is string && data.grantedByEmail.size() <= 160)) &&
+          isNonEmptyString(data.createdAt, 64) &&
+          isNonEmptyString(data.updatedAt, 64);
+      }
+
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        isAdmin() || resource.data.storeId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.storeId == request.auth.uid
+      );
+      allow create: if isValidDivulgacaoOrder(request.resource.data) && (
+        isAdmin() ||
+        (
+          isOwnStore(request.resource.data.storeId) &&
+          request.resource.data.storeId == request.auth.uid &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.get('creditedAt', null) == null &&
+          request.resource.data.amount >= 1
+        )
+      );
+      allow update: if isValidDivulgacaoOrder(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.storeId == resource.data.storeId && (
+        isAdmin() ||
+        (
+          isOwnStore(resource.data.storeId) &&
+          resource.data.storeId == request.auth.uid &&
+          resource.data.status == 'pending' &&
+          request.resource.data.status == 'canceled' &&
+          request.resource.data.get('creditedAt', null) == null &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
   }
 }

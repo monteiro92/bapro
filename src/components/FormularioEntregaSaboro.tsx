@@ -100,6 +100,29 @@ export const FormularioEntregaSaboro: React.FC<FormularioEntregaSaboroProps> = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deliveryMode, neighborhood.label]);
 
+  useEffect(() => {
+    const syncFromSaved = () => {
+      const saved = loadSavedCustomerFields();
+      setForm((atual) => {
+        const nextStreet = saved.enderecoNumero ?? atual.enderecoNumero;
+        const nextRef = saved.referencia ?? atual.referencia;
+        if (nextStreet === atual.enderecoNumero && nextRef === atual.referencia) {
+          return atual;
+        }
+        const updated: DadosEntregaSaboro = {
+          ...atual,
+          enderecoNumero: nextStreet,
+          referencia: nextRef,
+        };
+        onAlterarDados(updated);
+        return updated;
+      });
+    };
+    window.addEventListener('saboro:customer-address-updated', syncFromSaved);
+    return () => window.removeEventListener('saboro:customer-address-updated', syncFromSaved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const persistCustomerFields = (nextForm: DadosEntregaSaboro) => {
     try {
       const payload: SavedCustomerFields = {
@@ -109,6 +132,7 @@ export const FormularioEntregaSaboro: React.FC<FormularioEntregaSaboroProps> = (
         referencia: nextForm.referencia,
       };
       localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(payload));
+      window.dispatchEvent(new CustomEvent('saboro:customer-address-updated', { detail: payload }));
     } catch {
       // ignore storage errors
     }

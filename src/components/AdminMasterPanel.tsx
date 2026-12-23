@@ -42,6 +42,7 @@ import {
   MasterOfficialStoryInput,
 } from './AdminMasterBoostsAndStories';
 import { AdminMasterAsaasSection } from './AdminMasterAsaasSection';
+import { AdminMasterDivulgacaoSection } from './AdminMasterDivulgacaoSection';
 import { AdminMasterCidades } from './AdminMasterCidades';
 import { AdminMasterDestaques } from './AdminMasterDestaques';
 import { OwnerIsolatedPanel } from './OwnerIsolatedPanel';
@@ -131,7 +132,7 @@ interface AdminMasterPanelProps {
   onToast: (msg: string) => void;
 }
 
-type MasterSubTab = 'stores' | 'launch' | 'boosts' | 'stories' | 'popup' | 'payments' | 'settings';
+type MasterSubTab = 'stores' | 'launch' | 'boosts' | 'stories' | 'popup' | 'divulgacao' | 'payments' | 'settings';
 
 const CATEGORY_GRADIENTS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Lanches: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
@@ -844,6 +845,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             },
             { id: 'stories' as const, label: `📸 Stories Oficiais (${stories.length})` },
             { id: 'popup' as const, label: `🎟️ Todos os Cupons (${coupons.length})` },
+            { id: 'divulgacao' as const, label: '📣 Divulgação' },
             { id: 'payments' as const, label: '💳 Pagamentos (Asaas)' },
             { id: 'settings' as const, label: '⚙️ Configurações' },
           ].map((tab) => (
@@ -1456,6 +1458,15 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               })}
             </div>
           </section>
+        )}
+
+        {/* ABA DIVULGAÇÃO (MODELOS, PREÇOS, CRÉDITOS & RELATÓRIOS) */}
+        {masterSubTab === 'divulgacao' && (
+          <AdminMasterDivulgacaoSection
+            authUser={authUser}
+            stores={stores}
+            onToast={onToast}
+          />
         )}
 
         {/* ABA PAGAMENTOS (ASAAS) */}

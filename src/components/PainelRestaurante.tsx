@@ -20,6 +20,7 @@ import {
 import { uploadStoreLogoPhoto } from './OwnerStoreIdentityEditor';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
 import { DemoAdArtifactsPayload, OwnerTurbinarSection } from './OwnerTurbinarSection';
+import { OwnerDivulgacaoTab } from './OwnerDivulgacaoTab';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 import {
@@ -140,6 +141,7 @@ type StoreSubTab =
   | 'reputation'
   | 'coupons'
   | 'kitchen'
+  | 'divulgacao'
   | 'turbinar';
 
 function formatWhatsappDisplay(raw: string): string {
@@ -1360,6 +1362,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                 badge: storeCoupons.length > 0 ? `${storeCoupons.length}/1` : undefined,
               },
               { id: 'kitchen' as const, label: 'Cozinha' },
+              { id: 'divulgacao' as const, label: 'Divulgação' },
               { id: 'turbinar' as const, label: 'Turbinar' },
             ] as Array<{ id: StoreSubTab; label: string; badge?: string }>
           ).map((tab) => {
@@ -1560,7 +1563,22 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           />
         )}
 
-        {/* ABA 8: TURBINAR */}
+        {/* ABA 8: DIVULGAÇÃO */}
+        {storeSubTab === 'divulgacao' && (
+          <OwnerDivulgacaoTab
+            user={user}
+            storeId={user.uid}
+            storeName={storeName}
+            storeCity={storeCity}
+            storeLogoUrl={currentRestaurantObj.logoUrl}
+            menuItems={menuItems}
+            storeCoupons={storeCoupons}
+            isDemoMode={isDemoMode}
+            onToast={notify}
+          />
+        )}
+
+        {/* ABA 9: TURBINAR */}
         {storeSubTab === 'turbinar' && (
           <OwnerTurbinarSection
             user={user}

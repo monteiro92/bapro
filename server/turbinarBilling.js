@@ -211,6 +211,7 @@ export async function resolveOwnerStoreForBilling({
   databaseId,
   idToken = '',
   restBaseUrl = '',
+  allowBlocked = false,
   requestId = generateBillingRequestId(),
   logger = console,
 }) {
@@ -474,7 +475,7 @@ export async function resolveOwnerStoreForBilling({
       };
     }
 
-    if (matchedStore.bloqueada === true) {
+    if (matchedStore.bloqueada === true && !allowBlocked) {
       logger.info(
         '[turbinar-billing]',
         JSON.stringify({

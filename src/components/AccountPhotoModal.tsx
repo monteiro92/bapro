@@ -107,6 +107,7 @@ export const AccountPhotoModal: React.FC<AccountPhotoModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isConfirmingSignOut, setIsConfirmingSignOut] = useState(false);
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [previewImgError, setPreviewImgError] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
@@ -130,6 +131,7 @@ export const AccountPhotoModal: React.FC<AccountPhotoModalProps> = ({
       setIsEditingName(false);
       setNameError(null);
       setShowAvatarPicker(false);
+      setIsConfirmingSignOut(false);
       return;
     }
     setDraftName(
@@ -166,9 +168,13 @@ export const AccountPhotoModal: React.FC<AccountPhotoModalProps> = ({
     setIsSigningOut(true);
     try {
       const ok = await onGoogleSignOut();
-      if (ok) onClose();
+      if (ok) {
+        setIsConfirmingSignOut(false);
+        onClose();
+      }
     } finally {
       setIsSigningOut(false);
+      setIsConfirmingSignOut(false);
     }
   };
 
@@ -494,10 +500,34 @@ export const AccountPhotoModal: React.FC<AccountPhotoModalProps> = ({
               </svg>
               <span>{isConnectingGoogle ? 'Abrindo Google...' : 'Entrar com Google'}</span>
             </button>
+          ) : isConfirmingSignOut ? (
+            <div className="rounded-2xl bg-[#FFF0F0] border border-[#E9DCC8] p-3 space-y-2.5">
+              <p className="text-xs font-bold text-[#7F1D1D]">
+                Tem certeza que deseja sair da sua conta Google?
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={isSigningOut}
+                  onClick={() => setIsConfirmingSignOut(false)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#E9DCC8] text-xs font-bold text-[var(--saboro-text)] cursor-pointer disabled:opacity-60"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isSigningOut}
+                  onClick={() => void handleSignOutClick()}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#D92027] hover:bg-[#B8141A] text-xs font-extrabold text-white cursor-pointer disabled:opacity-60"
+                >
+                  {isSigningOut ? 'Saindo...' : 'Confirmar'}
+                </button>
+              </div>
+            </div>
           ) : (
             <button
               type="button"
-              onClick={() => void handleSignOutClick()}
+              onClick={() => setIsConfirmingSignOut(true)}
               disabled={isSigningOut}
               className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-[var(--saboro-surface-alt)] hover:bg-[var(--saboro-border)]/35 border border-[var(--saboro-border)] flex items-center justify-center gap-2 text-xs font-bold text-[#C62F2B] transition cursor-pointer disabled:opacity-60"
             >

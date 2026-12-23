@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Camera, LogIn, LogOut, Pencil, Sparkles, Trash2, X } from 'lucide-react';
+import { Bell, Bike, Camera, ChevronRight, Cloud, LogIn, LogOut, MapPin, Pencil, Sparkles, Trash2, X } from 'lucide-react';
 import { useCidadesAtendidas } from './hooks/useCidadesAtendidas';
 import type { User } from 'firebase/auth';
 import { AccountPhotoModal } from './components/AccountPhotoModal';
@@ -20,6 +20,7 @@ import { SaboroMotoboyApp } from './components/SaboroMotoboyApp';
 import {
   CustomerAddressModal,
   loadSavedCustomerAddressFields,
+  loadSavedCustomerAddresses,
 } from './components/CustomerAddressModal';
 import {
   NeighborhoodRedencaoScreen,
@@ -742,10 +743,14 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(false);
   const [isCouponsPopupOpen, setIsCouponsPopupOpen] = useState(false);
   const [isNeighborhoodModalOpen, setIsNeighborhoodModalOpen] = useState(false);
-  const [neighborhoodModalMode, setNeighborhoodModalMode] = useState<'cidade' | 'endereco'>('cidade');
   const [savedCustomerStreet, setSavedCustomerStreet] = useState<string>(() => {
     return loadSavedCustomerAddressFields().enderecoNumero?.trim() || '';
   });
+  const [savedCustomerAddressLabel, setSavedCustomerAddressLabel] = useState<string>('');
+  const [serverIsStoreOwner, setServerIsStoreOwner] = useState<boolean>(false);
+  const [serverIsStoreAdmin, setServerIsStoreAdmin] = useState<boolean>(false);
+  const [serverIsMotoboy, setServerIsMotoboy] = useState<boolean>(false);
+  const [isConfirmSignOutOpen, setIsConfirmSignOutOpen] = useState<boolean>(false);
   const [neighborhoodCityFilter, setNeighborhoodCityFilter] = useState<
     'Redenção - PA' | 'Balsas - MA' | 'Riachão - MA'
   >('Redenção - PA');
@@ -802,6 +807,9 @@ export default function App() {
   const isMasterAdmin = Boolean(isRoleResolved && authUser && isVerifiedAdminUser(authUser));
   const isStoreOwner = Boolean(
     isRoleResolved && authUser && !isVerifiedAdminUser(authUser) && isPartnerStoreOwner
+  );
+  const canShowStorePanelButton = Boolean(
+    (isStoreOwner && serverIsStoreOwner) || (authUser && !isMasterAdmin && serverIsStoreAdmin)
   );
   const isAdminSessionActive = Boolean(isMasterAdmin && isMasterUnlocked);
   const isStoreSessionActive = Boolean(isStoreOwner && isPartnerAuthOpen);
@@ -1039,19 +1047,66 @@ export default function App() {
         setIsMasterUnlocked(false);
         setIsPartnerAuthOpen(false);
         setIsPartnerStoreOwner(false);
+        setServerIsStoreOwner(false);
+        setServerIsStoreAdmin(false);
+        setServerIsMotoboy(false);
         setIsRoleResolved(true);
         return;
       }
 
+      const verifyServerRole = async () => {
+        try {
+          const token = await user.getIdToken();
+          if (!token || roleSeqRef.current !== seq) return;
+          const response = await fetch('/api/auth/role', {
+            headers: {
+              'X-Firebase-Auth': token,
+              Authorization: `Bearer ${token}`,
+            },
+          });
+          if (!response.ok || roleSeqRef.current !== seq) {
+            if (roleSeqRef.current === seq) {
+              setServerIsStoreOwner(false);
+              setServerIsStoreAdmin(false);
+              setServerIsMotoboy(false);
+            }
+            return;
+          }
+          const data = (await response.json()) as {
+            role?: string;
+            isStoreOwner?: boolean;
+            isStoreAdmin?: boolean;
+            isMotoboy?: boolean;
+          };
+          if (roleSeqRef.current !== seq) return;
+          setServerIsStoreOwner(Boolean(data.isStoreOwner === true && data.role === 'owner'));
+          setServerIsStoreAdmin(Boolean(data.isStoreAdmin === true));
+          setServerIsMotoboy(Boolean(data.isMotoboy === true));
+        } catch {
+          if (roleSeqRef.current === seq) {
+            setServerIsStoreOwner(false);
+            setServerIsStoreAdmin(false);
+            setServerIsMotoboy(false);
+          }
+        }
+      };
+
       if (isVerifiedAdminUser(user)) {
         setIsPartnerAuthOpen(false);
         setIsPartnerStoreOwner(false);
+        setServerIsStoreOwner(false);
+        setServerIsStoreAdmin(false);
         setIsRoleResolved(true);
+        void verifyServerRole();
         return;
       }
 
       setIsMasterUnlocked(false);
       setIsRoleResolved(false);
+      setServerIsStoreOwner(false);
+      setServerIsStoreAdmin(false);
+      setServerIsMotoboy(false);
+      void verifyServerRole();
       void getPartnerStoreByUid(user.uid)
         .then((storeDoc) => {
           if (roleSeqRef.current !== seq) return;
@@ -1766,7 +1821,7 @@ export default function App() {
   };
 
   const handleOpenPartnerPortal = () => {
-    if (!isRoleResolved || !isStoreOwner) {
+    if (!isRoleResolved || (!isStoreOwner && !serverIsStoreAdmin)) {
       setIsPartnerAuthOpen(false);
       setIsMasterUnlocked(false);
       setActiveRouteGate(null);
@@ -1777,7 +1832,13 @@ export default function App() {
     }
     setActiveRouteGate(null);
     setIsMasterUnlocked(false);
-    setIsPartnerAuthOpen(true);
+    if (isStoreOwner) {
+      setIsBusinessSignupOpen(false);
+      setIsPartnerAuthOpen(true);
+    } else {
+      setIsPartnerAuthOpen(false);
+      setIsBusinessSignupOpen(true);
+    }
     if (typeof window !== 'undefined') {
       window.history.pushState({}, '', '/#/dono');
     }
@@ -2087,11 +2148,24 @@ export default function App() {
 
   useEffect(() => {
     const syncStreet = () => {
-      setSavedCustomerStreet(loadSavedCustomerAddressFields().enderecoNumero?.trim() || '');
+      const street = loadSavedCustomerAddressFields().enderecoNumero?.trim() || '';
+      setSavedCustomerStreet(street);
+      const list = loadSavedCustomerAddresses(currentNeighborhood, authUser?.uid || null);
+      const matched = list.find(
+        (addr) =>
+          addr.neighborhoodId === currentNeighborhood.id &&
+          normalizeGeoText(addr.streetAddress) === normalizeGeoText(street)
+      );
+      setSavedCustomerAddressLabel(matched?.label || '');
     };
+    syncStreet();
     window.addEventListener('saboro:customer-address-updated', syncStreet);
-    return () => window.removeEventListener('saboro:customer-address-updated', syncStreet);
-  }, []);
+    window.addEventListener('saboro:saved-addresses-updated', syncStreet);
+    return () => {
+      window.removeEventListener('saboro:customer-address-updated', syncStreet);
+      window.removeEventListener('saboro:saved-addresses-updated', syncStreet);
+    };
+  }, [authUser?.uid, currentNeighborhood]);
 
   const enrichedStores = useMemo(
     () =>
@@ -5347,7 +5421,7 @@ export default function App() {
                 type="button"
                 disabled={isProfileSigningOut}
                 onClick={() =>
-                  authUser ? void handleGoogleSignOut() : void handleGoogleSignIn()
+                  authUser ? setIsConfirmSignOutOpen(true) : void handleGoogleSignIn()
                 }
                 className={`min-h-[44px] px-3.5 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer active:scale-95 disabled:opacity-60 ${
                   authUser
@@ -5372,76 +5446,29 @@ export default function App() {
             <div className="mt-4 bg-[var(--saboro-surface)] rounded-3xl overflow-hidden shadow-sm border border-[var(--saboro-border)] divide-y divide-[var(--saboro-border)]">
               <button
                 type="button"
-                onClick={() => {
-                  setNeighborhoodModalMode('cidade');
-                  setIsNeighborhoodModalOpen(true);
-                }}
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition cursor-pointer"
+                onClick={() => setIsNeighborhoodModalOpen(true)}
+                className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[var(--saboro-surface-alt)] transition cursor-pointer"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="text-lg">🏙️</span>
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <MapPin
+                    className="w-5 h-5 text-[var(--saboro-muted)] shrink-0"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-[var(--saboro-text)]">Cidade de entrega</p>
-                    <p className="text-xs text-[var(--saboro-muted)] truncate">
-                      Cidade atual: {currentNeighborhood.cityState}
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[var(--saboro-muted)] font-bold shrink-0">&gt;</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setNeighborhoodModalMode('endereco');
-                  setIsNeighborhoodModalOpen(true);
-                }}
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="text-lg">📍</span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-[var(--saboro-text)]">Endereços de entrega</p>
+                    <p className="text-sm font-bold text-[var(--saboro-text)]">Endereço de entrega</p>
                     <p className="text-xs text-[var(--saboro-muted)] truncate">
                       {savedCustomerStreet
-                        ? `${savedCustomerStreet} · ${extractNeighborhoodShortName(currentNeighborhood.label)}`
-                        : `Bairro atual: ${extractNeighborhoodShortName(currentNeighborhood.label)}`}
+                        ? `${savedCustomerAddressLabel ? `${savedCustomerAddressLabel} · ` : ''}${savedCustomerStreet} · ${extractNeighborhoodShortName(currentNeighborhood.label)}, ${currentNeighborhood.cityState}`
+                        : `${extractNeighborhoodShortName(currentNeighborhood.label)} · ${currentNeighborhood.cityState}`}
                     </p>
                   </div>
                 </div>
-                <span className="text-[var(--saboro-muted)] font-bold shrink-0">&gt;</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsCouponsPopupOpen(true)}
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-lg">🎟️</span>
-                  <div>
-                    <p className="text-sm font-bold text-[var(--saboro-text)]">Abrir Pop-up de Cupons</p>
-                    <p className="text-xs text-[var(--saboro-muted)]">Visualizar promoções relâmpago</p>
-                  </div>
-                </div>
-                <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('pedidos')}
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-lg">🧾</span>
-                  <div>
-                    <p className="text-sm font-bold text-[var(--saboro-text)]">Histórico de pedidos</p>
-                    <p className="text-xs text-[var(--saboro-muted)] tabular-nums">
-                      {customerOrdersView.length} pedido(s) registrados
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
+                <ChevronRight
+                  className="w-4 h-4 text-[var(--saboro-muted)] shrink-0"
+                  strokeWidth={2.2}
+                  aria-hidden="true"
+                />
               </button>
 
               <button
@@ -5449,10 +5476,14 @@ export default function App() {
                 onClick={() =>
                   authUser ? setIsAccountPhotoModalOpen(true) : void handleGoogleSignIn()
                 }
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition cursor-pointer"
+                className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[var(--saboro-surface-alt)] transition cursor-pointer"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="text-lg">☁️</span>
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <Cloud
+                    className="w-5 h-5 text-[var(--saboro-muted)] shrink-0"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-[var(--saboro-text)]">
                       {authUser ? 'Conta Google Conectada' : 'Conectar Conta Google'}
@@ -5464,38 +5495,52 @@ export default function App() {
                     </p>
                   </div>
                 </div>
-                <span className="text-[var(--saboro-muted)] font-bold shrink-0">&gt;</span>
+                <ChevronRight
+                  className="w-4 h-4 text-[var(--saboro-muted)] shrink-0"
+                  strokeWidth={2.2}
+                  aria-hidden="true"
+                />
               </button>
 
-              <button
-                type="button"
-                onClick={() => setIsSaboroMotoboyOpen(true)}
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--saboro-surface-alt)] transition"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-lg">🛵</span>
-                  <div>
-                    <p className="text-sm font-bold text-[var(--saboro-text)]">Entrega motoboy</p>
-                    <p className="text-xs text-[var(--saboro-muted)]">
-                      Acessar painel do entregador Saborô
-                    </p>
+              {authUser && serverIsMotoboy && (
+                <button
+                  type="button"
+                  onClick={() => setIsSaboroMotoboyOpen(true)}
+                  className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[var(--saboro-surface-alt)] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <Bike
+                      className="w-5 h-5 text-[var(--saboro-muted)] shrink-0"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-[var(--saboro-text)]">Entrega motoboy</p>
+                      <p className="text-xs text-[var(--saboro-muted)] truncate">
+                        Acessar painel do entregador Saborô
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <span className="text-[var(--saboro-muted)] font-bold">&gt;</span>
-              </button>
+                  <ChevronRight
+                    className="w-4 h-4 text-[var(--saboro-muted)] shrink-0"
+                    strokeWidth={2.2}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
             </div>
 
-            {(isStoreOwner || isMasterAdmin) && (
+            {(canShowStorePanelButton || isMasterAdmin) && (
               <div
                 className={`mt-5 pb-2 grid gap-2.5 ${
-                  isStoreOwner && isMasterAdmin ? 'grid-cols-2' : 'grid-cols-1'
+                  canShowStorePanelButton && isMasterAdmin ? 'grid-cols-2' : 'grid-cols-1'
                 }`}
               >
-                {isStoreOwner && (
+                {canShowStorePanelButton && (
                   <button
                     type="button"
                     onClick={handleOpenPartnerPortal}
-                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white border border-[#EADFCF] hover:bg-[#FFF7EC] text-xs font-extrabold text-[#1F1713] shadow-xs transition active:scale-[0.98]"
+                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white border border-[#EADFCF] hover:bg-[#FFF7EC] text-xs font-extrabold text-[#1F1713] shadow-xs transition active:scale-[0.98] cursor-pointer"
                   >
                     Painel da Loja
                   </button>
@@ -5504,7 +5549,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleOpenAdmin}
-                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-xs font-extrabold text-white shadow-xs transition active:scale-[0.98]"
+                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] hover:bg-[#B8141A] text-xs font-extrabold text-white shadow-xs transition active:scale-[0.98] cursor-pointer"
                   >
                     Abrir Admin
                   </button>
@@ -5870,7 +5915,7 @@ export default function App() {
         onSelectAvatar={(novoAvatarId) => setCustomerAvatarId(novoAvatarId)}
         onTogglePreferAvatar={handleTogglePreferAvatar}
         onOpenFullProfile={() => setActiveTab('perfil')}
-        onOpenPartnerPortal={isStoreOwner ? handleOpenPartnerPortal : undefined}
+        onOpenPartnerPortal={canShowStorePanelButton ? handleOpenPartnerPortal : undefined}
         onOpenAdmin={isMasterAdmin ? handleOpenAdmin : undefined}
         onToast={showToast}
       />
@@ -5899,7 +5944,6 @@ export default function App() {
           setHasChosenNeighborhood(true);
         }}
         onOpenNeighborhoodModal={() => {
-          setNeighborhoodModalMode('cidade');
           setIsNeighborhoodModalOpen(true);
         }}
         onOpenCouponsTab={() => {
@@ -5918,9 +5962,10 @@ export default function App() {
       {/* Pop-up Seletor de Cidade, Bairro e Endereço */}
       <CustomerAddressModal
         isOpen={isNeighborhoodModalOpen}
-        mode={neighborhoodModalMode}
+        userUid={authUser?.uid || null}
         selectedNeighborhood={currentNeighborhood}
         neighborhoodGroups={neighborhoodGroups}
+        stores={stores}
         onClose={() => setIsNeighborhoodModalOpen(false)}
         onSelectNeighborhood={(neighborhood, closeAfter) => {
           setSelectedNeighborhoodId(neighborhood.id);
@@ -5933,14 +5978,60 @@ export default function App() {
             );
           }
         }}
-        onSavedAddress={(fields, neighborhood) => {
+        onSavedAddress={(fields, neighborhood, label) => {
           setSavedCustomerStreet(fields.enderecoNumero?.trim() || '');
+          setSavedCustomerAddressLabel(label || '');
           setSelectedNeighborhoodId(neighborhood.id);
           setSelectedRedencaoNeighborhoodId(neighborhood.id);
           setHasChosenNeighborhood(true);
         }}
         onToast={showToast}
       />
+
+      {/* Confirmação de Sair da Conta */}
+      {isConfirmSignOutOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar saída da conta"
+          onClick={() => !isProfileSigningOut && setIsConfirmSignOutOpen(false)}
+          className="fixed inset-0 z-[80] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 popup-backdrop-opening"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[340px] bg-[var(--saboro-surface)] text-[var(--saboro-text)] rounded-3xl border border-[var(--saboro-border)] shadow-2xl p-5 space-y-4 popup-card-opening"
+          >
+            <div className="space-y-1">
+              <h2 className="text-base font-extrabold">Sair da conta?</h2>
+              <p className="text-xs text-[var(--saboro-muted)] leading-relaxed">
+                Tem certeza que deseja desconectar sua conta Google? Você poderá entrar novamente quando quiser.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={isProfileSigningOut}
+                onClick={() => setIsConfirmSignOutOpen(false)}
+                className="min-h-[44px] px-4 py-2 rounded-2xl bg-[var(--saboro-surface-alt)] border border-[var(--saboro-border)] text-xs font-extrabold text-[var(--saboro-text)] transition cursor-pointer disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isProfileSigningOut}
+                onClick={() => {
+                  void handleGoogleSignOut().then((ok) => {
+                    if (ok) setIsConfirmSignOutOpen(false);
+                  });
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#D92027] hover:bg-[#B8141A] text-xs font-extrabold text-white transition cursor-pointer disabled:opacity-60"
+              >
+                {isProfileSigningOut ? 'Saindo...' : 'Sair'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {reviewOrderTarget && (
         <CustomerReviewModal

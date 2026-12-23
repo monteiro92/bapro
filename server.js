@@ -153,6 +153,13 @@ const adminDb =
     ? getFirestore(adminApp, firestoreDatabaseId)
     : getFirestore(adminApp);
 const ADMIN_EMAIL = 'kaciodev@gmail.com';
+const STORE_ADMIN_EMAILS = new Set(['kaciomt@gmail.com']);
+
+function isAllowedStoreAdminEmail(user) {
+  if (!user || user.email_verified !== true) return false;
+  const email = String(user.email || '').trim().toLowerCase();
+  return STORE_ADMIN_EMAILS.has(email);
+}
 
 const DEFAULT_PROMO_BOOST_CONFIG = {
   pricePerPeriod: 24.9,
@@ -2078,18 +2085,57 @@ app.post('/api/admin/turbinar-ads/:adId/toggle-pause', requireUser, requireAdmin
   }
 });
 
+async function isMotoboyUser(uid, idToken) {
+  if (!uid || !/^[a-zA-Z0-9_-]{2,140}$/.test(uid)) return false;
+  try {
+    const snap = await adminDb.collection('motoboys').doc(uid).get();
+    if (!snap.exists) return false;
+    const data = snap.data() || {};
+    return data.ativo !== false;
+  } catch {
+    if (!idToken || !firebaseProjectId) return false;
+    try {
+      const restUrl = `${getFirestoreRestBaseUrl()}/motoboys/${encodeURIComponent(uid)}`;
+      const response = await fetch(restUrl, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      if (!response.ok) return false;
+      const docJson = await response.json();
+      const ativoField = docJson?.fields?.ativo;
+      if (ativoField && typeof ativoField.booleanValue === 'boolean') {
+        return ativoField.booleanValue;
+      }
+      return Boolean(docJson?.name);
+    } catch {
+      return false;
+    }
+  }
+}
+
 app.get('/api/auth/role', requireUser, async (req, res) => {
   try {
+    const idToken = extractFirebaseIdToken(req);
+    const isMotoboy = await isMotoboyUser(req.user.uid, idToken);
     if (await isAdminUser(req.user)) {
-      return res.json({ uid: req.user.uid, role: 'master', bloqueada: false });
+      return res.json({
+        uid: req.user.uid,
+        role: 'master',
+        bloqueada: false,
+        isStoreOwner: false,
+        isStoreAdmin: false,
+        hasStore: false,
+        isMotoboy,
+      });
     }
+    const isStoreAdmin = isAllowedStoreAdminEmail(req.user);
     const resolution = await resolveOwnerStoreForBilling({
       adminDb,
       uid: req.user.uid,
       projectId: firebaseProjectId,
       databaseId: firestoreDatabaseId,
-      idToken: extractFirebaseIdToken(req),
+      idToken,
       restBaseUrl: firebaseProjectId ? getFirestoreRestBaseUrl() : '',
+      allowBlocked: true,
     });
     if (resolution.ok) {
       return res.json({
@@ -2097,9 +2143,32 @@ app.get('/api/auth/role', requireUser, async (req, res) => {
         storeId: resolution.storeId,
         role: 'owner',
         bloqueada: resolution.store.bloqueada === true,
+        isStoreOwner: true,
+        isStoreAdmin,
+        hasStore: true,
+        isMotoboy,
       });
     }
-    return res.json({ uid: req.user.uid, role: 'customer', bloqueada: false });
+    if (isStoreAdmin) {
+      return res.json({
+        uid: req.user.uid,
+        role: 'store_admin',
+        bloqueada: false,
+        isStoreOwner: false,
+        isStoreAdmin: true,
+        hasStore: false,
+        isMotoboy,
+      });
+    }
+    return res.json({
+      uid: req.user.uid,
+      role: 'customer',
+      bloqueada: false,
+      isStoreOwner: false,
+      isStoreAdmin: false,
+      hasStore: false,
+      isMotoboy,
+    });
   } catch {
     return res.status(500).json({ error: 'Falha ao verificar perfil.' });
   }

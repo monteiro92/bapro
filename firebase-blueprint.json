@@ -649,6 +649,17 @@
     "/divulgacao_orders/{orderId}": {
       "schema": { "$ref": "#/entities/DivulgacaoOrder" },
       "description": "Compras PIX e liberações manuais de créditos de Divulgação."
+    },
+    "/motoboys/{userId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "ativo": { "type": "boolean" }
+        },
+        "required": ["uid", "ativo"]
+      },
+      "description": "Cadastro de entregadores autorizados (somente leitura pelo próprio usuário; gravação exclusiva via servidor/Admin)."
     }
   }
 }

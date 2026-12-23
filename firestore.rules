@@ -82,6 +82,12 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    // 3b. Motoboys Collection (Read-only self lookup; never client-writable)
+    match /motoboys/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+
     // Customer profile: each authenticated user can read and update only their own avatar.
     match /users/{userId} {
       allow get: if isSignedIn() && request.auth.uid == userId;

@@ -25,10 +25,10 @@ export const SaboroBrandLogo: React.FC<SaboroBrandLogoProps> = ({
           <span className="w-full h-full rounded-full overflow-hidden bg-[#FFF7EC] flex items-center justify-center">
             {!imgError ? (
               <img
-                src="/assets/saboro-mascote.jpg"
+                src="/pwa-512x512.png?v=3"
                 alt="Logo Saborô"
                 onError={() => setImgError(true)}
-                className="w-full h-full object-cover object-[50%_28%]"
+                className="w-full h-full object-cover object-top"
               />
             ) : (
               <span className="font-['Nunito',sans-serif] text-xs font-black text-[#D71920] leading-none">

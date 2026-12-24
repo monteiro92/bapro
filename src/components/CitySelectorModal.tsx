@@ -292,7 +292,7 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
           >
             <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-amber-950/10 to-transparent" />
             <img
-              src="/assets/saboro-mascote.jpg"
+              src="/pwa-512x512.png?v=3"
               alt=""
               className="absolute left-1/2 bottom-0 -translate-x-1/2 z-10 h-[86%] w-auto max-w-[78%] aspect-square rounded-t-full object-cover object-top shadow-[0_8px_22px_rgba(0,0,0,0.28)] ring-2 ring-white/75"
             />

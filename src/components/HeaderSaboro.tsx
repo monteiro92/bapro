@@ -9,7 +9,6 @@ import {
   ShoppingBag,
   ShoppingCart,
   Shield,
-  Sparkles,
   Store,
   Ticket,
   X,
@@ -319,7 +318,12 @@ export function HeaderSaboro({
                   className="w-full min-h-[52px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#FAF7F2] transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <Sparkles className="w-5 h-5 text-[#D92027] shrink-0" strokeWidth={2.1} />
+                    <img
+                      src="/pwa-512x512.png?v=3"
+                      alt=""
+                      aria-hidden="true"
+                      className="w-5 h-5 rounded-full object-cover object-top bg-[#FFF6E0] shrink-0"
+                    />
                     <span className="text-sm font-bold text-[#241B19] whitespace-nowrap">
                       Saborô IA
                     </span>

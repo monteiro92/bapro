@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, MapPin, RotateCcw, Send, Sparkles, Star, X } from 'lucide-react';
+import { ArrowUpRight, MapPin, RotateCcw, Send, Star, X } from 'lucide-react';
 import type {
   BoostRequest,
   Neighborhood,
@@ -479,7 +479,12 @@ export function SaboroIaModal({
 
           {isLoading && (
             <div className="rounded-2xl rounded-bl-md bg-white dark:bg-[#221815] border border-[#E9E1DC] dark:border-[#3A2924] px-4 py-3 text-xs font-bold text-[#5C534F] dark:text-[#B9A9A2] flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#D92027] animate-pulse shrink-0" />
+              <img
+                src="/pwa-512x512.png?v=3"
+                alt=""
+                aria-hidden="true"
+                className="w-5 h-5 rounded-full object-cover object-top bg-[#FFF6E0] animate-pulse shrink-0"
+              />
               <span>Analisando os cardápios abertos na cidade...</span>
             </div>
           )}

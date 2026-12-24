@@ -230,9 +230,9 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
             <div className="w-16 h-16 rounded-full p-[2.5px] bg-[#D71920] mx-auto shadow-xs mb-2 flex items-center justify-center">
               <div className="w-full h-full rounded-full overflow-hidden bg-[#FFF7EC] flex items-center justify-center">
                 <img
-                  src="/assets/saboro-mascote.jpg"
+                  src="/pwa-512x512.png?v=3"
                   alt="Logo Saborô"
-                  className="w-full h-full object-cover object-[50%_28%]"
+                  className="w-full h-full object-cover object-top"
                 />
               </div>
             </div>

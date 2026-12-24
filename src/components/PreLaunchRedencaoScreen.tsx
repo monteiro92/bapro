@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bike, Check, Share2, Sparkles, Store } from 'lucide-react';
+import { Bike, Check, Share2, Store } from 'lucide-react';
 
 interface PreLaunchRedencaoScreenProps {
   onOpenBusinessSignup: () => void;
@@ -119,13 +119,13 @@ export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = (
           <div className="w-[190px] h-[190px] rounded-full p-[5px] bg-[#C62828] shadow-[0_14px_34px_rgba(0,0,0,0.45)] shrink-0">
             <div className="w-full h-full rounded-full overflow-hidden bg-[#FFF6E6] flex items-center justify-center">
               <img
-                src="/assets/saboro-mascote.jpg"
+                src="/pwa-512x512.png?v=3"
                 alt="Atendente Saborô"
                 referrerPolicy="no-referrer"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';
                 }}
-                className="w-full h-full object-cover object-[50%_35%]"
+                className="w-full h-full object-cover object-top"
               />
             </div>
           </div>
@@ -186,7 +186,12 @@ export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = (
               onClick={onEnterDemoMode}
               className="w-full min-h-[46px] px-6 py-2.5 rounded-full bg-[#F2B632]/15 hover:bg-[#F2B632]/25 active:scale-[0.98] border border-[#F2B632]/45 text-[#F2B632] font-extrabold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 shrink-0" strokeWidth={2.3} />
+              <img
+                src="/pwa-512x512.png?v=3"
+                alt=""
+                aria-hidden="true"
+                className="w-5 h-5 rounded-full object-cover object-top bg-[#FFF6E0] shrink-0"
+              />
               <span>Testar Modo Demo (Saborô Demo)</span>
             </button>
           )}

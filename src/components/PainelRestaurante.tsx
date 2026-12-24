@@ -23,6 +23,7 @@ import { DemoAdArtifactsPayload, OwnerTurbinarSection } from './OwnerTurbinarSec
 import { OwnerDivulgacaoTab } from './OwnerDivulgacaoTab';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
+import { isDemoStoreId } from '../utils/demoMode';
 import {
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
@@ -184,7 +185,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   onSyncCustomerOrderStatus,
   reviews: externalReviews = [],
   onLocalReviewUpdated,
-  isDemoMode = false,
+  isDemoMode: isDemoModeProp = false,
   onResetDemoData,
   demoTurbinarAds = [],
   onDemoCreateAd,
@@ -194,6 +195,9 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   onExitToClient,
   onToast,
 }) => {
+  const isDemoMode = Boolean(
+    isDemoModeProp || isDemoStoreId(user?.uid) || isDemoStoreId(ownStore?.id)
+  );
   const [storeSubTab, setStoreSubTab] = useState<StoreSubTab>('orders');
   const [analyticsPeriod, setAnalyticsPeriod] = useState<AnalyticsPeriod>('30d');
   const [remoteStore, setRemoteStore] = useState<PartnerStoreDoc | null>(null);

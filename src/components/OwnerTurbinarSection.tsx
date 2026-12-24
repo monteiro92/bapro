@@ -17,6 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { auth, storage } from '../firebase';
+import { isDemoStoreId } from '../utils/demoMode';
 import {
   computePacoteCompletoPrices,
   DEFAULT_BOOST_PACKAGES,
@@ -214,7 +215,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
   boostRequests = [],
   promoBoostConfig = DEFAULT_PROMO_BOOST_CONFIG,
   turbinarMasterPricing = DEFAULT_TURBINAR_MASTER_PRICING,
-  isDemoMode = false,
+  isDemoMode: isDemoModeProp = false,
   onDemoCreateAd,
   onDemoConfirmAd,
   onDemoCancelAd,
@@ -223,6 +224,9 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
   onEnsureNotBlocked,
   onToast,
 }) => {
+  const isDemoMode = Boolean(
+    isDemoModeProp || isDemoStoreId(store.id) || isDemoStoreId(user?.uid)
+  );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const myAdsSectionRef = useRef<HTMLDivElement | null>(null);
 

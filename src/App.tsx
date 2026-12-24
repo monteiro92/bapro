@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Bike, Camera, ChevronRight, Cloud, LogIn, LogOut, MapPin, Pencil, Sparkles, Trash2, X } from 'lucide-react';
+import { Bell, Bike, Camera, ChevronRight, Cloud, LogIn, LogOut, MapPin, Pencil, Trash2, X } from 'lucide-react';
 import { useCidadesAtendidas } from './hooks/useCidadesAtendidas';
 import type { User } from 'firebase/auth';
 import { AccountPhotoModal } from './components/AccountPhotoModal';
@@ -155,7 +155,6 @@ import {
   isAnyDemoStore,
   isDemoStoreId,
   isExampleDemoStoreId,
-  loadDemoSessionActive,
   loadDemoWorkspaceState,
   resetDemoWorkspaceState,
   saveDemoSessionActive,
@@ -818,8 +817,8 @@ export default function App() {
     resolveInitialSaboroMotoboyFromUrl()
   );
 
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => loadDemoSessionActive());
-  const [isDemoPanelOpen, setIsDemoPanelOpen] = useState<boolean>(() => loadDemoSessionActive());
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
+  const [isDemoPanelOpen, setIsDemoPanelOpen] = useState<boolean>(false);
   const [platformDemoModeEnabled, setPlatformDemoModeEnabled] = useState<boolean>(false);
   const [isDemoNoticeOpen, setIsDemoNoticeOpen] = useState<boolean>(false);
   const [demoWorkspace, setDemoWorkspace] = useState<DemoWorkspaceState>(() =>
@@ -4431,11 +4430,20 @@ export default function App() {
   };
 
   const handleEnterDemoMode = () => {
+    const loadedDemo = loadDemoWorkspaceState();
+    const isValidDemoStore =
+      Boolean(loadedDemo?.store) &&
+      loadedDemo.store.id === DEMO_STORE_ID &&
+      loadedDemo.store.isDemo === true &&
+      !loadedDemo.store.bloqueada;
+    const validatedDemo = isValidDemoStore ? loadedDemo : resetDemoWorkspaceState();
+
     setDemoWorkspace((prev) =>
-      prev?.store?.id === DEMO_STORE_ID ? prev : loadDemoWorkspaceState()
+      prev?.store?.id === DEMO_STORE_ID && prev.store.isDemo === true && !prev.store.bloqueada
+        ? prev
+        : validatedDemo
     );
-    setIsDemoMode(true);
-    setIsDemoPanelOpen(true);
+    setPendingProtectedRoute(null);
     setActiveRouteGate(null);
     setIsBusinessSignupOpen(false);
     setIsMasterUnlocked(false);
@@ -4443,6 +4451,10 @@ export default function App() {
     setIsSaboroAdsOwnerOpen(false);
     setIsSaboroAdsRestaurantOpen(false);
     setIsSaboroMotoboyOpen(false);
+    setOpenMenuRestaurantId(null);
+    setTrackedOrderId(null);
+    setIsDemoMode(true);
+    setIsDemoPanelOpen(true);
     clearPanelRouteFromUrl();
     showToast('Modo Demo ativado com a loja fictícia Saborô Demo!');
   };
@@ -5859,7 +5871,12 @@ export default function App() {
                 onClick={() => setIsSaboroIaOpen(true)}
                 className="min-h-[36px] px-3.5 py-2 rounded-full bg-[#D92027] text-white text-xs font-extrabold inline-flex items-center gap-1.5 hover:bg-[#B8141A] transition active:scale-95"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <img
+                  src="/pwa-512x512.png?v=3"
+                  alt=""
+                  aria-hidden="true"
+                  className="w-4 h-4 rounded-full object-cover object-top bg-[#FFF6E0] shrink-0"
+                />
                 <span>Pedir dica da Saborô IA</span>
               </button>
             </div>

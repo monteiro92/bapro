@@ -1,7 +1,8 @@
 import type { RouletteSlice, WonCoupon } from '../types/saboro-modules';
+import { auth, saveUserRouletteCloudState } from '../firebase';
 
-const ROULETTE_DAILY_PREFIX = 'saboro_roulette_daily_v1_';
-const ROULETTE_COUPON_PREFIX = 'saboro_roulette_coupon_v1_';
+const memoryRouletteDaily = new Map<string, RouletteDailyState>();
+const memoryWonCoupons = new Map<string, WonCoupon>();
 
 export interface RouletteDailyState {
   dateStr: string;
@@ -86,15 +87,9 @@ export function buildWonCouponFromSlice({
 }
 
 export function getRouletteDailyState(storeId: string, dateStr: string = getTodayLocalDateKey()): RouletteDailyState {
-  try {
-    const raw = window.localStorage.getItem(`${ROULETTE_DAILY_PREFIX}${storeId}`);
-    if (!raw) return { dateStr, spun: false };
-    const parsed = JSON.parse(raw) as RouletteDailyState;
-    if (parsed.dateStr !== dateStr) return { dateStr, spun: false };
-    return parsed;
-  } catch {
-    return { dateStr, spun: false };
-  }
+  const parsed = memoryRouletteDaily.get(storeId);
+  if (!parsed || parsed.dateStr !== dateStr) return { dateStr, spun: false };
+  return parsed;
 }
 
 export function recordRouletteSpin(
@@ -102,51 +97,46 @@ export function recordRouletteSpin(
   wonCoupon?: WonCoupon | null,
   dateStr: string = getTodayLocalDateKey()
 ): void {
-  try {
-    const nextState: RouletteDailyState = {
-      dateStr,
-      spun: true,
-      ...(wonCoupon ? { wonCouponId: wonCoupon.id } : {}),
-    };
-    window.localStorage.setItem(`${ROULETTE_DAILY_PREFIX}${storeId}`, JSON.stringify(nextState));
-    if (wonCoupon) {
-      saveWonCoupon(wonCoupon);
-    }
-  } catch {
-    // ignore storage errors
+  const nextState: RouletteDailyState = {
+    dateStr,
+    spun: true,
+    ...(wonCoupon ? { wonCouponId: wonCoupon.id } : {}),
+  };
+  memoryRouletteDaily.set(storeId, nextState);
+  if (wonCoupon) {
+    memoryWonCoupons.set(wonCoupon.storeId, wonCoupon);
+  }
+  const uid = auth.currentUser?.uid;
+  if (uid) {
+    void saveUserRouletteCloudState(uid, storeId, {
+      dailyState: nextState,
+      ...(wonCoupon ? { wonCoupon } : {}),
+    });
   }
 }
 
 export function saveWonCoupon(coupon: WonCoupon): void {
-  try {
-    window.localStorage.setItem(`${ROULETTE_COUPON_PREFIX}${coupon.storeId}`, JSON.stringify(coupon));
-  } catch {
-    // ignore
+  memoryWonCoupons.set(coupon.storeId, coupon);
+  const uid = auth.currentUser?.uid;
+  if (uid) {
+    void saveUserRouletteCloudState(uid, coupon.storeId, {
+      wonCoupon: coupon,
+    });
   }
 }
 
 export function getSavedWonCoupon(storeId: string, nowMs: number = Date.now()): WonCoupon | null {
-  try {
-    const raw = window.localStorage.getItem(`${ROULETTE_COUPON_PREFIX}${storeId}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as WonCoupon;
-    if (!parsed || parsed.used) return null;
-    const exp = Date.parse(parsed.expiresAt || '');
-    if (Number.isFinite(exp) && exp <= nowMs) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  const parsed = memoryWonCoupons.get(storeId);
+  if (!parsed || parsed.used) return null;
+  const exp = Date.parse(parsed.expiresAt || '');
+  if (Number.isFinite(exp) && exp <= nowMs) return null;
+  return parsed;
 }
 
 export function markWonCouponUsed(storeId: string): void {
-  try {
-    const existing = getSavedWonCoupon(storeId);
-    if (!existing) return;
-    saveWonCoupon({ ...existing, used: true });
-  } catch {
-    // ignore
-  }
+  const existing = getSavedWonCoupon(storeId);
+  if (!existing) return;
+  saveWonCoupon({ ...existing, used: true });
 }
 
 export interface RouletteCheckoutCalculation {

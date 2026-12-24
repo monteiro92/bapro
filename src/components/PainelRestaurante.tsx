@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
+import type { UploadTask } from 'firebase/storage';
 import {
   collection,
   doc,
@@ -11,19 +12,38 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { ArrowLeft, Camera, Check, LogOut, RotateCcw, ShieldAlert, Sparkles, Store } from 'lucide-react';
+import {
+  ArrowLeft,
+  Camera,
+  Check,
+  Image as ImageIcon,
+  LogOut,
+  RotateCcw,
+  ShieldAlert,
+  Sparkles,
+  Store,
+  X,
+} from 'lucide-react';
 import {
   OwnerCouponsSection,
   OwnerMenuSection,
   OwnerSaveStoreCouponInput,
 } from './OwnerMenuAndCoupons';
-import { uploadStoreLogoPhoto } from './OwnerStoreIdentityEditor';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
 import { DemoAdArtifactsPayload, OwnerTurbinarSection } from './OwnerTurbinarSection';
 import { OwnerDivulgacaoTab } from './OwnerDivulgacaoTab';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 import { isDemoStoreId } from '../utils/demoMode';
+import {
+  deleteStorageImageByUrl,
+  formatFileSizeKB,
+  isDataImageUrl,
+  isValidRemoteImageUrl,
+  mapStorageUploadError,
+  processImageForUpload,
+  uploadImageToFirebaseStorage,
+} from '../utils/imageUpload';
 import {
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
@@ -35,6 +55,7 @@ import {
 } from '../data/saboroData';
 import {
   db,
+  deleteStoreMenuItemFirestore,
   FirestoreOrderDoc,
   handleFirestoreError,
   incrementOrderPrintCountFirestore,
@@ -42,10 +63,12 @@ import {
   PartnerStoreDoc,
   saveKitchenPrintConfigFirestore,
   saveOwnStoreCouponFirestore,
+  saveStoreMenuItemFirestore,
   saveStoreRouletteSettingsFirestore,
   setStoreStatusFirestore,
   StoreStatusDoc,
   subscribeOwnStoreCoupons,
+  subscribeStoreMenuItems,
   subscribeStoreReviews,
   subscribeStoreTurbinarAds,
 } from '../firebase';
@@ -230,24 +253,78 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   const [savingSetup, setSavingSetup] = useState(false);
 
   const [togglingOpen, setTogglingOpen] = useState(false);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
-  const logoPhotoInputRef = useRef<HTMLInputElement | null>(null);
-  const localLogoStorageKey = `saboro_store_logo_${user.uid}`;
-  const [localLogoUrl, setLocalLogoUrl] = useState<string>(() => {
-    try {
-      return localStorage.getItem(`saboro_store_logo_${user.uid}`) || '';
-    } catch {
-      return '';
+  const [isLogoModalOpen, setIsLogoModalOpen] = useState(false);
+  const [logoUploadStatus, setLogoUploadStatus] = useState<
+    'idle' | 'converting' | 'processing' | 'uploading' | 'done' | 'error'
+  >('idle');
+  const [logoUploadProgress, setLogoUploadProgress] = useState(0);
+  const [logoUploadedSizeBytes, setLogoUploadedSizeBytes] = useState<number | null>(null);
+  const [logoUploadError, setLogoUploadError] = useState('');
+  const [draftLogoUrl, setDraftLogoUrl] = useState('');
+  const [logoLocalPreviewUrl, setLogoLocalPreviewUrl] = useState<string | null>(null);
+  const [savingLogoModal, setSavingLogoModal] = useState(false);
+  const logoGalleryInputRef = useRef<HTMLInputElement | null>(null);
+  const logoCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const logoUploadTaskRef = useRef<UploadTask | null>(null);
+  const logoUploadSessionRef = useRef(0);
+  const logoLastFileRef = useRef<File | null>(null);
+  const logoPendingBlobRef = useRef<Blob | null>(null);
+  const logoPendingUploadedUrlsRef = useRef<Set<string>>(new Set());
+  const logoLocalPreviewUrlRef = useRef<string | null>(null);
+  const isLogoBusy =
+    logoUploadStatus === 'converting' ||
+    logoUploadStatus === 'processing' ||
+    logoUploadStatus === 'uploading';
+
+  const revokeLogoPreview = () => {
+    if (logoLocalPreviewUrlRef.current) {
+      URL.revokeObjectURL(logoLocalPreviewUrlRef.current);
+      logoLocalPreviewUrlRef.current = null;
     }
-  });
+    setLogoLocalPreviewUrl(null);
+  };
+
+  const setManagedLogoPreview = (url: string | null) => {
+    if (logoLocalPreviewUrlRef.current && logoLocalPreviewUrlRef.current !== url) {
+      URL.revokeObjectURL(logoLocalPreviewUrlRef.current);
+    }
+    logoLocalPreviewUrlRef.current = url;
+    setLogoLocalPreviewUrl(url);
+  };
+
+  const cancelLogoUploadTask = () => {
+    logoUploadSessionRef.current += 1;
+    if (logoUploadTaskRef.current) {
+      try {
+        logoUploadTaskRef.current.cancel();
+      } catch {
+        // ignore
+      }
+      logoUploadTaskRef.current = null;
+    }
+  };
+
+  const cleanupLogoPendingUploads = (keepUrl?: string) => {
+    logoPendingUploadedUrlsRef.current.forEach((url) => {
+      if (keepUrl && url === keepUrl) return;
+      void deleteStorageImageByUrl(url, user.uid);
+    });
+    logoPendingUploadedUrlsRef.current.clear();
+  };
 
   useEffect(() => {
-    try {
-      setLocalLogoUrl(localStorage.getItem(localLogoStorageKey) || '');
-    } catch {
-      setLocalLogoUrl('');
-    }
-  }, [localLogoStorageKey]);
+    if (isDemoMode || !user.uid) return;
+    return subscribeStoreMenuItems(user.uid, (cloudItems) => {
+      setLocalMenu(cloudItems);
+    });
+  }, [isDemoMode, user.uid]);
+
+  useEffect(() => {
+    return () => {
+      cancelLogoUploadTask();
+      revokeLogoPreview();
+    };
+  }, []);
 
   const notify = (msg: string) => {
     if (onToast) {
@@ -526,7 +603,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     const resolvedCpfCnpj = remoteStore?.cpfCnpj || ownStore?.cpfCnpj;
     const resolvedAsaasCustomerId = remoteStore?.asaasCustomerId || ownStore?.asaasCustomerId;
     if (ownStore) {
-      const resolvedLogo = ownStore.logoUrl || localLogoUrl || undefined;
+      const resolvedLogo =
+        (remoteStore?.logoUrl && !isDataImageUrl(remoteStore.logoUrl)
+          ? remoteStore.logoUrl
+          : undefined) ||
+        (ownStore.logoUrl && !isDataImageUrl(ownStore.logoUrl) ? ownStore.logoUrl : undefined);
       return {
         ...ownStore,
         ...(resolvedLogo ? { logoUrl: resolvedLogo } : {}),
@@ -541,7 +622,10 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     const cleanDigits = (remoteStore?.whatsapp || '').replace(/\D/g, '');
     const waDigits = cleanDigits.startsWith('55') ? cleanDigits : `55${cleanDigits}`;
     const cat = remoteStore?.categoria || 'Restaurantes';
-    const resolvedLogo = remoteStore?.logoUrl || localLogoUrl || undefined;
+    const resolvedLogo =
+      remoteStore?.logoUrl && !isDataImageUrl(remoteStore.logoUrl)
+        ? remoteStore.logoUrl
+        : undefined;
     return {
       id: user.uid,
       name: storeName,
@@ -570,7 +654,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     };
   }, [
     ownStore,
-    localLogoUrl,
     storeName,
     storeCity,
     remoteStore,
@@ -751,6 +834,9 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     } else {
       setLocalMenu((prev) => [newItem, ...prev]);
     }
+    if (!isDemoMode && remoteStore) {
+      void saveStoreMenuItemFirestore(user.uid, newItem);
+    }
     notify('Produto adicionado');
   };
 
@@ -761,6 +847,11 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     } else {
       setLocalMenu((prev) => [...newItems, ...prev]);
     }
+    if (!isDemoMode && remoteStore) {
+      newItems.forEach((it) => {
+        void saveStoreMenuItemFirestore(user.uid, it);
+      });
+    }
     notify(
       newItems.length === 1
         ? '1 item adicionado ao cardápio'
@@ -770,6 +861,8 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
   const handleUpdateMenuItem = (itemId: string, patch: Partial<MenuItem>) => {
     if (!ensureNotBlocked()) return;
+    const existing = menuItems.find((it) => it.id === itemId);
+    const updatedItem = existing ? { ...existing, ...patch } : null;
     if (ownStore && onUpdateOwnStore) {
       onUpdateOwnStore({
         menu: ownStore.menu.map((it) =>
@@ -781,11 +874,15 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         prev.map((it) => (it.id === itemId ? { ...it, ...patch } : it))
       );
     }
+    if (!isDemoMode && remoteStore && updatedItem) {
+      void saveStoreMenuItemFirestore(user.uid, updatedItem);
+    }
     notify('Produto atualizado no cardápio!');
   };
 
   const handleDeleteMenuItem = (itemId: string) => {
     if (!ensureNotBlocked()) return;
+    const existing = menuItems.find((it) => it.id === itemId);
     if (ownStore && onUpdateOwnStore) {
       onUpdateOwnStore({
         menu: ownStore.menu.filter((it) => it.id !== itemId),
@@ -793,11 +890,19 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     } else {
       setLocalMenu((prev) => prev.filter((it) => it.id !== itemId));
     }
+    if (!isDemoMode && remoteStore) {
+      void deleteStoreMenuItemFirestore(user.uid, itemId);
+    }
+    if (existing?.imageUrl) {
+      void deleteStorageImageByUrl(existing.imageUrl, user.uid);
+    }
     notify('Produto excluído do cardápio.');
   };
 
   const handleToggleItemAvailability = (itemId: string) => {
     if (!ensureNotBlocked()) return;
+    const existing = menuItems.find((it) => it.id === itemId);
+    const nextAvailable = existing ? existing.available === false : true;
     if (ownStore && onUpdateOwnStore) {
       onUpdateOwnStore({
         menu: ownStore.menu.map((it) =>
@@ -810,6 +915,9 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           it.id === itemId ? { ...it, available: it.available === false } : it
         )
       );
+    }
+    if (!isDemoMode && remoteStore && existing) {
+      void saveStoreMenuItemFirestore(user.uid, { ...existing, available: nextAvailable });
     }
   };
 
@@ -900,15 +1008,9 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     if (!ensureNotBlocked()) return;
 
     const cleanLogo = patch.logoUrl?.trim() || '';
-    setLocalLogoUrl(cleanLogo);
-    try {
-      if (cleanLogo) {
-        localStorage.setItem(localLogoStorageKey, cleanLogo);
-      } else {
-        localStorage.removeItem(localLogoStorageKey);
-      }
-    } catch {
-      // ignore storage quota
+    if (cleanLogo && !isValidRemoteImageUrl(cleanLogo)) {
+      notify('Envie uma foto válida para o Firebase Storage.');
+      return;
     }
 
     onUpdateOwnStore?.({
@@ -917,9 +1019,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       logoUrl: cleanLogo || undefined,
     });
 
-    const isFirestoreSafeLogoUrl =
-      cleanLogo === '' ||
-      (/^https?:\/\//.test(cleanLogo) || cleanLogo.startsWith('/')) && cleanLogo.length <= 500;
+    const isFirestoreSafeLogoUrl = cleanLogo === '' || cleanLogo.length <= 500;
 
     if (!isDemoMode && remoteStore) {
       try {
@@ -937,31 +1037,164 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     notify(`Aparência de ${storeName} atualizada no App Cliente!`);
   };
 
-  const handleQuickLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const openLogoModal = () => {
+    if (!ensureNotBlocked()) return;
+    cancelLogoUploadTask();
+    cleanupLogoPendingUploads();
+    logoLastFileRef.current = null;
+    logoPendingBlobRef.current = null;
+    revokeLogoPreview();
+    setDraftLogoUrl(
+      currentRestaurantObj.logoUrl && !isDataImageUrl(currentRestaurantObj.logoUrl)
+        ? currentRestaurantObj.logoUrl
+        : ''
+    );
+    setLogoUploadStatus('idle');
+    setLogoUploadProgress(0);
+    setLogoUploadedSizeBytes(null);
+    setLogoUploadError('');
+    setIsLogoModalOpen(true);
+  };
+
+  const closeLogoModal = (skipCleanupUrl?: string) => {
+    cancelLogoUploadTask();
+    cleanupLogoPendingUploads(skipCleanupUrl);
+    logoLastFileRef.current = null;
+    logoPendingBlobRef.current = null;
+    revokeLogoPreview();
+    setLogoUploadStatus('idle');
+    setLogoUploadProgress(0);
+    setLogoUploadedSizeBytes(null);
+    setLogoUploadError('');
+    setIsLogoModalOpen(false);
+  };
+
+  const startStoreLogoPipeline = async (file: File, reuseBlob?: Blob | null) => {
+    cancelLogoUploadTask();
+    const mySession = logoUploadSessionRef.current;
+    logoLastFileRef.current = file;
+    setLogoUploadError('');
+    setLogoUploadProgress(0);
+    setLogoUploadedSizeBytes(null);
+
+    try {
+      let blobToUpload: Blob;
+      if (reuseBlob && reuseBlob.size > 0) {
+        blobToUpload = reuseBlob;
+      } else {
+        setLogoUploadStatus('processing');
+        const processed = await processImageForUpload(file, {
+          onStage: (stage) => {
+            if (logoUploadSessionRef.current !== mySession) return;
+            setLogoUploadStatus(stage);
+          },
+        });
+        if (logoUploadSessionRef.current !== mySession) {
+          URL.revokeObjectURL(processed.previewUrl);
+          return;
+        }
+        logoPendingBlobRef.current = processed.blob;
+        setManagedLogoPreview(processed.previewUrl);
+        setLogoUploadedSizeBytes(processed.sizeBytes);
+        blobToUpload = processed.blob;
+      }
+
+      setLogoUploadStatus('uploading');
+      const result = await uploadImageToFirebaseStorage({
+        blob: blobToUpload,
+        prefix: 'logo',
+        storeId: user.uid,
+        onProgress: (pct) => {
+          if (logoUploadSessionRef.current !== mySession) return;
+          setLogoUploadProgress(pct);
+        },
+        onTaskCreated: (task) => {
+          if (logoUploadSessionRef.current !== mySession) {
+            try {
+              task.cancel();
+            } catch {
+              // ignore
+            }
+            return;
+          }
+          logoUploadTaskRef.current = task;
+        },
+      });
+
+      if (logoUploadSessionRef.current !== mySession) {
+        void deleteStorageImageByUrl(result.url, user.uid);
+        return;
+      }
+
+      logoUploadTaskRef.current = null;
+      cleanupLogoPendingUploads(result.url);
+      logoPendingUploadedUrlsRef.current.add(result.url);
+      setDraftLogoUrl(result.url);
+      setLogoUploadedSizeBytes(result.sizeBytes);
+      setLogoUploadProgress(100);
+      setLogoUploadStatus('done');
+    } catch (error) {
+      if (logoUploadSessionRef.current !== mySession) return;
+      logoUploadTaskRef.current = null;
+      setLogoUploadStatus('error');
+      setLogoUploadError(mapStorageUploadError(error));
+    }
+  };
+
+  const handleStoreLogoFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !ensureNotBlocked()) {
-      e.target.value = '';
+    e.target.value = '';
+    if (!file) return;
+    logoPendingBlobRef.current = null;
+    void startStoreLogoPipeline(file, null);
+  };
+
+  const handleRetryStoreLogoUpload = () => {
+    const file = logoLastFileRef.current;
+    if (!file) {
+      logoGalleryInputRef.current?.click();
+      return;
+    }
+    void startStoreLogoPipeline(file, logoPendingBlobRef.current);
+  };
+
+  const handleSaveStoreLogo = async () => {
+    if (isLogoBusy || logoUploadStatus === 'error') return;
+    const oldLogoUrl = currentRestaurantObj.logoUrl?.trim() || '';
+    const nextLogoUrl = draftLogoUrl.trim();
+    if (nextLogoUrl === oldLogoUrl) {
+      closeLogoModal();
       return;
     }
 
-    setUploadingLogo(true);
+    setSavingLogoModal(true);
     try {
-      const { url } = await uploadStoreLogoPhoto(file, {
-        skipRemote: isDemoMode || user.uid === 'gelae-demo-store',
-      });
       await handleUpdateStoreIdentity({
         category: currentRestaurantObj.category,
         icon: getStoreAvatarTheme(currentRestaurantObj).icon,
-        logoUrl: url,
+        logoUrl: nextLogoUrl,
       });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Não foi possível carregar a foto da logo.';
-      notify(message);
+      if (oldLogoUrl && oldLogoUrl !== nextLogoUrl) {
+        void deleteStorageImageByUrl(oldLogoUrl, user.uid);
+      }
+      logoPendingUploadedUrlsRef.current.delete(nextLogoUrl);
+      closeLogoModal(nextLogoUrl);
     } finally {
-      setUploadingLogo(false);
-      e.target.value = '';
+      setSavingLogoModal(false);
     }
+  };
+
+  const handleClearDraftStoreLogo = () => {
+    cancelLogoUploadTask();
+    cleanupLogoPendingUploads();
+    logoLastFileRef.current = null;
+    logoPendingBlobRef.current = null;
+    revokeLogoPreview();
+    setDraftLogoUrl('');
+    setLogoUploadStatus('idle');
+    setLogoUploadProgress(0);
+    setLogoUploadedSizeBytes(null);
+    setLogoUploadError('');
   };
 
   const handleConfirmOrderPrinted = async (
@@ -1241,18 +1474,10 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="relative shrink-0">
-                <input
-                  ref={logoPhotoInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
-                  onChange={(e) => void handleQuickLogoUpload(e)}
-                  disabled={uploadingLogo || isBlocked}
-                  className="sr-only"
-                />
                 <button
                   type="button"
-                  disabled={uploadingLogo || isBlocked}
-                  onClick={() => logoPhotoInputRef.current?.click()}
+                  disabled={isBlocked}
+                  onClick={openLogoModal}
                   aria-label={
                     currentRestaurantObj.logoUrl
                       ? `Alterar foto da logo de ${storeName}`
@@ -1267,13 +1492,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                 >
                   <StoreAvatarBadge store={currentRestaurantObj} size="lg" animated />
                   {!isBlocked && (
-                    <span
-                      className={`absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full border-2 border-white flex items-center justify-center shadow-xs transition ${
-                        uploadingLogo
-                          ? 'bg-[#1F1A17] text-white'
-                          : 'bg-[#C62F2B] group-hover:bg-[#AE2724] text-white'
-                      }`}
-                    >
+                    <span className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full border-2 border-white flex items-center justify-center shadow-xs transition bg-[#C62F2B] group-hover:bg-[#AE2724] text-white">
                       <Camera className="w-3.5 h-3.5" strokeWidth={2.2} />
                     </span>
                   )}
@@ -1613,6 +1832,174 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         onClose={() => setPrintOrderTarget(null)}
         onConfirmPrinted={handleConfirmOrderPrinted}
       />
+
+      {isLogoModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Foto da loja"
+          onClick={() => closeLogoModal()}
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[430px] bg-white rounded-t-[28px] sm:rounded-[28px] border border-[#E9DCC8] shadow-2xl p-5 space-y-4 pb-[calc(env(safe-area-inset-bottom,0px)+20px)]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-extrabold text-[#1F1A17]">
+                Foto da loja
+              </h3>
+              <button
+                type="button"
+                onClick={() => closeLogoModal()}
+                aria-label="Fechar"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:bg-[#F5E9D6] text-[#1F1A17] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center gap-3">
+              <div className="w-28 h-28 aspect-square rounded-3xl overflow-hidden border border-[#E9DCC8] bg-[#FDF6EC] flex items-center justify-center">
+                {logoLocalPreviewUrl || draftLogoUrl ? (
+                  <img
+                    src={logoLocalPreviewUrl || draftLogoUrl}
+                    alt={`Prévia da logo de ${storeName}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <StoreAvatarBadge store={{ ...currentRestaurantObj, logoUrl: undefined }} size="lg" />
+                )}
+              </div>
+
+              {(isLogoBusy || logoUploadStatus === 'done' || logoUploadStatus === 'error') && (
+                <div className="w-full p-3 rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] space-y-2">
+                  {logoUploadStatus === 'converting' && (
+                    <p className="text-xs font-bold text-[#1F1A17] text-center">
+                      Convertendo foto do iPhone (HEIC)...
+                    </p>
+                  )}
+                  {logoUploadStatus === 'processing' && (
+                    <p className="text-xs font-bold text-[#1F1A17] text-center">
+                      Ajustando e comprimindo foto...
+                    </p>
+                  )}
+                  {logoUploadStatus === 'uploading' && (
+                    <p className="text-xs font-bold text-[#1F1A17] text-center tabular-nums">
+                      Enviando para a nuvem... {logoUploadProgress}%
+                    </p>
+                  )}
+                  {logoUploadStatus === 'done' && (
+                    <p className="text-xs font-bold text-[#1E7A3E] text-center">
+                      Foto pronta para salvar
+                      {logoUploadedSizeBytes ? ` · ${formatFileSizeKB(logoUploadedSizeBytes)}` : ''}
+                    </p>
+                  )}
+                  {isLogoBusy && (
+                    <div className="w-full h-2 rounded-full bg-[#E9DCC8] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full bg-[#C62F2B] transition-all duration-200 ${
+                          logoUploadStatus === 'uploading' ? '' : 'w-1/3 animate-pulse'
+                        }`}
+                        style={
+                          logoUploadStatus === 'uploading'
+                            ? { width: `${Math.max(4, logoUploadProgress)}%` }
+                            : undefined
+                        }
+                      />
+                    </div>
+                  )}
+                  {logoUploadStatus === 'error' && (
+                    <>
+                      <p className="text-xs font-bold text-[#C62F2B] text-center leading-snug">
+                        {logoUploadError || 'Não foi possível enviar a foto.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleRetryStoreLogoUpload}
+                        className="w-full min-h-[40px] px-3 rounded-full bg-white border border-[#C62F2B] text-[#C62F2B] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-[#FFF0F0] transition cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Tentar de novo</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <input
+                ref={logoGalleryInputRef}
+                type="file"
+                accept="image/*,.heic,.heif"
+                onChange={handleStoreLogoFileSelected}
+                disabled={isLogoBusy}
+                className="sr-only"
+              />
+              <input
+                ref={logoCameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleStoreLogoFileSelected}
+                disabled={isLogoBusy}
+                className="sr-only"
+              />
+
+              <div className="w-full grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={isLogoBusy}
+                  onClick={() => logoGalleryInputRef.current?.click()}
+                  className="min-h-[48px] px-3 rounded-2xl border-2 border-dashed border-[#C62F2B] bg-[#FFF5F5] hover:bg-[#FFEBEB] text-[#C62F2B] text-xs font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+                >
+                  <ImageIcon className="w-4 h-4 shrink-0" />
+                  <span>{logoLocalPreviewUrl || draftLogoUrl ? 'Trocar (Galeria)' : 'Galeria'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isLogoBusy}
+                  onClick={() => logoCameraInputRef.current?.click()}
+                  className="min-h-[48px] px-3 rounded-2xl border-2 border-dashed border-[#C62F2B] bg-[#FFF5F5] hover:bg-[#FFEBEB] text-[#C62F2B] text-xs font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+                >
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>Tirar foto</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                disabled={
+                  isLogoBusy ||
+                  savingLogoModal ||
+                  logoUploadStatus === 'error' ||
+                  draftLogoUrl.trim() === (currentRestaurantObj.logoUrl?.trim() || '')
+                }
+                onClick={() => void handleSaveStoreLogo()}
+                className="w-full min-h-[50px] rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-white text-sm font-bold transition cursor-pointer disabled:opacity-50"
+              >
+                {savingLogoModal
+                  ? 'Salvando...'
+                  : isLogoBusy
+                    ? 'Aguardando envio da foto...'
+                    : 'Salvar foto'}
+              </button>
+
+              {(logoLocalPreviewUrl || draftLogoUrl) && !isLogoBusy && (
+                <button
+                  type="button"
+                  onClick={handleClearDraftStoreLogo}
+                  className="w-full min-h-[42px] rounded-full text-xs font-bold text-[#C62F2B] hover:bg-[#FFF0F0] transition cursor-pointer"
+                >
+                  Remover foto
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

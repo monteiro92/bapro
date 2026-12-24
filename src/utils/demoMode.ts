@@ -592,106 +592,40 @@ export function createInitialDemoState(nowMs: number = Date.now()): DemoWorkspac
   };
 }
 
+let memoryDemoSessionActive = false;
+let memoryDemoWorkspaceState: DemoWorkspaceState | null = null;
+
 export function loadDemoSessionActive(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(DEMO_SESSION_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
+  return memoryDemoSessionActive;
 }
 
 export function saveDemoSessionActive(active: boolean): void {
-  if (typeof window === 'undefined') return;
-  try {
-    if (active) {
-      window.localStorage.setItem(DEMO_SESSION_STORAGE_KEY, '1');
-    } else {
-      window.localStorage.removeItem(DEMO_SESSION_STORAGE_KEY);
-    }
-  } catch {
-    // ignore storage errors
-  }
+  memoryDemoSessionActive = Boolean(active);
 }
 
 export function loadDemoWorkspaceState(): DemoWorkspaceState {
-  const initial = createInitialDemoState();
-  if (typeof window === 'undefined') return initial;
-  try {
-    const raw = window.localStorage.getItem(DEMO_DATA_STORAGE_KEY);
-    if (!raw) return initial;
-    const parsed = JSON.parse(raw) as Partial<DemoWorkspaceState> | null;
-    if (!parsed || typeof parsed !== 'object' || !parsed.store) return initial;
-    const normalizeDisplayBrand = (val?: string): string =>
-      typeof val === 'string'
-        ? val
-            .replace(/Gela[eê]\s+Demo/gi, 'Saborô Demo')
-            .replace(/Gela[eê]/g, 'Saborô')
-            .replace(/gela[eê]/g, 'saborô')
-        : '';
-    return {
-      store: {
-        ...initial.store,
-        ...parsed.store,
-        name: normalizeDisplayBrand(parsed.store.name) || initial.store.name,
-        displayPart1: normalizeDisplayBrand(parsed.store.displayPart1) || initial.store.displayPart1,
-        ownerName: normalizeDisplayBrand(parsed.store.ownerName) || initial.store.ownerName,
-        id: DEMO_STORE_ID,
-        isDemo: true,
-      },
-      coupons: Array.isArray(parsed.coupons)
-        ? parsed.coupons.map((c) => ({
-            ...c,
-            storeTitle: normalizeDisplayBrand(c.storeTitle),
-            description: normalizeDisplayBrand(c.description),
-          }))
-        : initial.coupons,
-      stories: Array.isArray(parsed.stories)
-        ? parsed.stories.map((st) => ({
-            ...st,
-            storeName: normalizeDisplayBrand(st.storeName),
-            shortLabel: normalizeDisplayBrand(st.shortLabel),
-          }))
-        : initial.stories,
-      promoCards: Array.isArray(parsed.promoCards)
-        ? parsed.promoCards.map((pc) => ({
-            ...pc,
-            storeName: pc.storeName ? normalizeDisplayBrand(pc.storeName) : pc.storeName,
-            title: normalizeDisplayBrand(pc.title),
-            imageAlt: normalizeDisplayBrand(pc.imageAlt),
-          }))
-        : initial.promoCards,
-      turbinarAds: Array.isArray(parsed.turbinarAds)
-        ? parsed.turbinarAds.map((ad) => ({
-            ...ad,
-            storeName: normalizeDisplayBrand(ad.storeName),
-          }))
-        : initial.turbinarAds,
-      reviews: Array.isArray(parsed.reviews) ? parsed.reviews : initial.reviews,
-      customerOrders: Array.isArray(parsed.customerOrders) ? parsed.customerOrders : [],
-    };
-  } catch {
-    return initial;
+  if (!memoryDemoWorkspaceState) {
+    memoryDemoWorkspaceState = createInitialDemoState();
   }
+  return {
+    ...memoryDemoWorkspaceState,
+    store: {
+      ...memoryDemoWorkspaceState.store,
+      id: DEMO_STORE_ID,
+      isDemo: true,
+    },
+  };
 }
 
 export function saveDemoWorkspaceState(state: DemoWorkspaceState): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(
-      DEMO_DATA_STORAGE_KEY,
-      JSON.stringify({
-        ...state,
-        store: {
-          ...state.store,
-          id: DEMO_STORE_ID,
-          isDemo: true,
-        },
-      })
-    );
-  } catch {
-    // ignore storage quota errors
-  }
+  memoryDemoWorkspaceState = {
+    ...state,
+    store: {
+      ...state.store,
+      id: DEMO_STORE_ID,
+      isDemo: true,
+    },
+  };
 }
 
 export function resetDemoWorkspaceState(): DemoWorkspaceState {

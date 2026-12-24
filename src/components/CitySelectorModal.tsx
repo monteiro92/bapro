@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BellRing, Check, X } from 'lucide-react';
 import { normalizeGeoText } from '../data/saboroData';
+import { auth, saveUserCloudProfilePatch } from '../firebase';
 
 interface CitySelectorModalProps {
   isOpen: boolean;
@@ -161,15 +162,7 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
   const [highlightedInactiveName, setHighlightedInactiveName] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
 
-  const [notifiedCities, setNotifiedCities] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem(WAITLIST_STORAGE_KEY);
-      const parsed = saved ? JSON.parse(saved) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
+  const [notifiedCities, setNotifiedCities] = useState<string[]>([]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -244,10 +237,9 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
     setNotifiedCities((prev) => {
       if (prev.includes(cityName)) return prev;
       const next = [...prev, cityName];
-      try {
-        localStorage.setItem(WAITLIST_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage failures
+      const uid = auth.currentUser?.uid;
+      if (uid) {
+        void saveUserCloudProfilePatch(uid, { waitlistCities: next });
       }
       return next;
     });

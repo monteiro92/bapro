@@ -39,28 +39,14 @@ export function playKitchenOrderChime(): void {
   }
 }
 
+const sessionTriggeredByStore = new Map<string, Set<string>>();
+
 function getSessionTriggeredSet(storeId: string): Set<string> {
-  if (typeof window === 'undefined') return new Set();
-  try {
-    const raw = window.sessionStorage.getItem(`saboro_kitchen_printed_${storeId}`);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
-  } catch {
-    return new Set();
-  }
+  return new Set(sessionTriggeredByStore.get(storeId) || []);
 }
 
 function saveSessionTriggeredSet(storeId: string, ids: Set<string>): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.setItem(
-      `saboro_kitchen_printed_${storeId}`,
-      JSON.stringify(Array.from(ids).slice(-120))
-    );
-  } catch {
-    // ignore storage errors
-  }
+  sessionTriggeredByStore.set(storeId, new Set(Array.from(ids).slice(-120)));
 }
 
 function isPrintableIncomingStatus(status: string): boolean {

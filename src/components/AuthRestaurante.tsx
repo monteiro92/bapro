@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { ArrowLeft, Phone, Sparkles, Store } from 'lucide-react';
+import { ArrowLeft, Phone, Store } from 'lucide-react';
 import {
   auth,
   db,
@@ -421,7 +421,12 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
                   onClick={onEnterDemoMode}
                   className="w-full min-h-[46px] rounded-2xl bg-[#FFF7EC] hover:bg-[#F7EBDC] border border-[#E5CFA9] active:scale-[0.98] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#7A3E00] inline-flex items-center justify-center gap-2 transition cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4 shrink-0 text-[#B45309]" />
+                  <img
+                    src="/pwa-512x512.png?v=3"
+                    alt=""
+                    aria-hidden="true"
+                    className="w-5 h-5 rounded-full object-cover object-top bg-[#FFF6E0] shrink-0"
+                  />
                   <span>Entrar no Modo Demo (Saborô Demo)</span>
                 </button>
                 <p className="text-[11px] font-semibold text-[#6E5C52] text-center leading-snug">

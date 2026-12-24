@@ -15,6 +15,11 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import {
+  mapStorageUploadError,
+  processImageForUpload,
+  uploadImageToFirebaseStorage,
+} from '../utils/imageUpload';
 
 type RestaurantMainTab = 'pedidos' | 'cardapio' | 'cupons' | 'ads';
 type AdsOfferSegment = 'unico' | 'pacote';
@@ -404,23 +409,28 @@ export const SaboroAdsRestaurantPanel: React.FC = () => {
     setPaymentError('');
   };
 
-  const handlePngUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePngUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setFormError('Selecione um arquivo de imagem válido (PNG ou JPG).');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setUploadedArtUrl(reader.result);
+    try {
+      const processed = await processImageForUpload(file);
+      try {
+        const uploaded = await uploadImageToFirebaseStorage({
+          blob: processed.blob,
+          prefix: 'story',
+        });
+        setUploadedArtUrl(uploaded.url);
         setUploadedArtName(file.name);
         setSelectedArtId('custom_upload');
         setFormError('');
+      } finally {
+        URL.revokeObjectURL(processed.previewUrl);
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      setFormError(mapStorageUploadError(err));
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleAdvanceToPayment = () => {

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Briefcase, Check, Home, MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { extractNeighborhoodShortName, formatBRL, normalizeGeoText } from '../data/saboroData';
+import { auth, saveUserCloudProfilePatch } from '../firebase';
 import type { Neighborhood, Restaurant } from '../types/saboro';
 
 export const CUSTOMER_ADDRESS_STORAGE_KEY = 'saboro_checkout_customer_v1';
@@ -25,85 +26,77 @@ export interface SavedCustomerAddress {
 
 const ADDRESS_LABEL_PRESETS = ['Casa', 'Trabalho', 'Outro'] as const;
 
-export function loadSavedCustomerAddressFields(): SavedCustomerAddressFields {
-  try {
-    const raw = localStorage.getItem(CUSTOMER_ADDRESS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as SavedCustomerAddressFields;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
+let memoryCustomerAddressFields: SavedCustomerAddressFields = {};
+const memorySavedAddressesByScope = new Map<string, SavedCustomerAddress[]>();
+
+export function hydrateCustomerCloudAddressState(data: {
+  uid?: string | null;
+  checkoutCustomer?: SavedCustomerAddressFields;
+  savedAddresses?: SavedCustomerAddress[];
+}): void {
+  if (data.checkoutCustomer && typeof data.checkoutCustomer === 'object') {
+    memoryCustomerAddressFields = { ...data.checkoutCustomer };
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('saboro:customer-address-updated', { detail: memoryCustomerAddressFields })
+      );
+    }
   }
+  if (Array.isArray(data.savedAddresses)) {
+    const scope = data.uid || 'guest';
+    memorySavedAddressesByScope.set(scope, data.savedAddresses);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('saboro:saved-addresses-updated'));
+    }
+  }
+}
+
+export function loadSavedCustomerAddressFields(): SavedCustomerAddressFields {
+  return { ...memoryCustomerAddressFields };
 }
 
 export function saveCustomerAddressFields(partial: SavedCustomerAddressFields): boolean {
-  try {
-    const current = loadSavedCustomerAddressFields();
-    const next: SavedCustomerAddressFields = {
-      ...current,
-      ...partial,
-    };
-    localStorage.setItem(CUSTOMER_ADDRESS_STORAGE_KEY, JSON.stringify(next));
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('saboro:customer-address-updated', { detail: next }));
-    }
-    return true;
-  } catch {
-    return false;
+  const next: SavedCustomerAddressFields = {
+    ...memoryCustomerAddressFields,
+    ...partial,
+  };
+  memoryCustomerAddressFields = next;
+  const uid = auth.currentUser?.uid;
+  if (uid) {
+    void saveUserCloudProfilePatch(uid, { checkoutCustomer: next });
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('saboro:customer-address-updated', { detail: next }));
+  }
+  return true;
 }
 
 function getScopedAddressesKey(uid?: string | null): string {
-  return uid ? `${SAVED_ADDRESSES_STORAGE_KEY}_${uid}` : SAVED_ADDRESSES_STORAGE_KEY;
+  return uid || 'guest';
 }
 
 export function loadSavedCustomerAddresses(
   fallbackNeighborhood: Neighborhood,
   uid?: string | null
 ): SavedCustomerAddress[] {
-  try {
-    const scopedKey = getScopedAddressesKey(uid);
-    let raw = localStorage.getItem(scopedKey);
-    if (!raw && uid) {
-      raw = localStorage.getItem(SAVED_ADDRESSES_STORAGE_KEY);
-    }
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        const valid = parsed.filter(
-          (item): item is SavedCustomerAddress =>
-            Boolean(
-              item &&
-                typeof item === 'object' &&
-                typeof item.id === 'string' &&
-                typeof item.label === 'string' &&
-                typeof item.cityState === 'string' &&
-                typeof item.neighborhoodId === 'string' &&
-                typeof item.streetAddress === 'string' &&
-                item.streetAddress.trim().length > 0
-            )
-        );
-        if (valid.length > 0) return valid;
-      }
-    }
-    // Migração não-destrutiva do endereço legado já salvo no Checkout (não apaga a chave original).
-    const legacy = loadSavedCustomerAddressFields();
-    const legacyStreet = legacy.enderecoNumero?.trim() || '';
-    if (legacyStreet) {
-      return [
-        {
-          id: 'migrated-legacy-address',
-          label: 'Casa',
-          cityState: fallbackNeighborhood.cityState,
-          neighborhoodId: fallbackNeighborhood.id,
-          neighborhoodLabel: fallbackNeighborhood.label,
-          streetAddress: legacyStreet,
-          referencePoint: legacy.referencia?.trim() || '',
-        },
-      ];
-    }
-  } catch {
-    // ignore storage read errors
+  const scope = getScopedAddressesKey(uid);
+  const saved = memorySavedAddressesByScope.get(scope);
+  if (Array.isArray(saved) && saved.length > 0) {
+    return saved;
+  }
+  const legacyStreet = memoryCustomerAddressFields.enderecoNumero?.trim() || '';
+  if (legacyStreet) {
+    return [
+      {
+        id: 'migrated-legacy-address',
+        label: 'Casa',
+        cityState: fallbackNeighborhood.cityState,
+        neighborhoodId: fallbackNeighborhood.id,
+        neighborhoodLabel: fallbackNeighborhood.label,
+        streetAddress: legacyStreet,
+        referencePoint: memoryCustomerAddressFields.referencia?.trim() || '',
+      },
+    ];
   }
   return [];
 }
@@ -112,16 +105,16 @@ export function saveCustomerAddressesList(
   addresses: SavedCustomerAddress[],
   uid?: string | null
 ): boolean {
-  try {
-    const scopedKey = getScopedAddressesKey(uid);
-    localStorage.setItem(scopedKey, JSON.stringify(addresses));
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('saboro:saved-addresses-updated'));
-    }
-    return true;
-  } catch {
-    return false;
+  const scope = getScopedAddressesKey(uid);
+  memorySavedAddressesByScope.set(scope, addresses);
+  const targetUid = uid || auth.currentUser?.uid;
+  if (targetUid && auth.currentUser?.uid === targetUid) {
+    void saveUserCloudProfilePatch(targetUid, { savedAddresses: addresses });
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('saboro:saved-addresses-updated'));
+  }
+  return true;
 }
 
 interface NeighborhoodStoreMeta {

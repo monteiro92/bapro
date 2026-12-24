@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Bike, MapPin, Store } from 'lucide-react';
 import { Neighborhood } from '../types/saboro';
+import {
+  loadSavedCustomerAddressFields,
+  saveCustomerAddressFields,
+} from './CustomerAddressModal';
 
 export type DeliveryMode = 'entrega' | 'retirada';
 
@@ -13,25 +17,7 @@ export interface DadosEntregaSaboro {
   referencia: string;
 }
 
-const CUSTOMER_STORAGE_KEY = 'saboro_checkout_customer_v1';
-
-interface SavedCustomerFields {
-  nome?: string;
-  whatsapp?: string;
-  enderecoNumero?: string;
-  referencia?: string;
-}
-
-function loadSavedCustomerFields(): SavedCustomerFields {
-  try {
-    const raw = localStorage.getItem(CUSTOMER_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as SavedCustomerFields;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
+const loadSavedCustomerFields = loadSavedCustomerAddressFields;
 
 interface FormularioEntregaSaboroProps {
   restaurantName: string;
@@ -124,18 +110,12 @@ export const FormularioEntregaSaboro: React.FC<FormularioEntregaSaboroProps> = (
   }, []);
 
   const persistCustomerFields = (nextForm: DadosEntregaSaboro) => {
-    try {
-      const payload: SavedCustomerFields = {
-        nome: nextForm.nome,
-        whatsapp: nextForm.whatsapp,
-        enderecoNumero: nextForm.enderecoNumero,
-        referencia: nextForm.referencia,
-      };
-      localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(payload));
-      window.dispatchEvent(new CustomEvent('saboro:customer-address-updated', { detail: payload }));
-    } catch {
-      // ignore storage errors
-    }
+    saveCustomerAddressFields({
+      nome: nextForm.nome,
+      whatsapp: nextForm.whatsapp,
+      enderecoNumero: nextForm.enderecoNumero,
+      referencia: nextForm.referencia,
+    });
   };
 
   const atualizarCampo = (

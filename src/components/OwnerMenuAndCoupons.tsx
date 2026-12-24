@@ -1,15 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { Camera, X } from 'lucide-react';
+import type { UploadTask } from 'firebase/storage';
+import { Camera, Image as ImageIcon, RotateCcw, X } from 'lucide-react';
 import {
   formatBRL,
   generateStoreCouponCode,
   QUICK_MENU_IMAGE_PRESETS,
   STORE_COUPON_PERCENT_OPTIONS,
 } from '../data/saboroData';
-import { auth, storage } from '../firebase';
+import { auth } from '../firebase';
 import { Coupon, MenuItem } from '../types/saboro';
-import { isDemoStoreId } from '../utils/demoMode';
+import {
+  deleteStorageImageByUrl,
+  formatFileSizeKB,
+  isDataImageUrl,
+  isValidRemoteImageUrl,
+  mapStorageUploadError,
+  processImageForUpload,
+  uploadImageToFirebaseStorage,
+} from '../utils/imageUpload';
 
 export interface OwnerMenuSectionProps {
   storeId?: string;
@@ -24,7 +32,8 @@ export interface OwnerMenuSectionProps {
 }
 
 const PRESET_TAGS = ['Mais pedido', 'Novidade', 'Combo', 'Promoção', 'Artesanal'];
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+type PhotoUploadStatus = 'idle' | 'converting' | 'processing' | 'uploading' | 'done' | 'error';
 
 const LETTER_SQUARE_PALETTE = [
   'bg-[#FCE7E5] text-[#C62F2B]',
@@ -52,37 +61,6 @@ function parsePriceBRL(raw: string): number {
   return Number(normalized);
 }
 
-async function compressMenuImageFallback(file: File): Promise<string> {
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
-      image.src = objectUrl;
-    });
-
-    const maxSide = 512;
-    const width = img.naturalWidth || img.width;
-    const height = img.naturalHeight || img.height;
-    const scale = Math.min(1, maxSide / Math.max(width, height));
-    const targetW = Math.max(1, Math.round(width * scale));
-    const targetH = Math.max(1, Math.round(height * scale));
-
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Editor de imagem indisponível.');
-
-    ctx.drawImage(img, 0, 0, targetW, targetH);
-    const outType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-    return canvas.toDataURL(outType, 0.85);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
 export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
   storeId,
   storeName,
@@ -93,7 +71,14 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
   onToggleAvailable,
   onToast,
 }) => {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const activeUploadTaskRef = useRef<UploadTask | null>(null);
+  const uploadSessionIdRef = useRef(0);
+  const lastSelectedFileRef = useRef<File | null>(null);
+  const pendingBlobRef = useRef<Blob | null>(null);
+  const pendingUploadedUrlsRef = useRef<Set<string>>(new Set());
+  const localPreviewUrlRef = useRef<string | null>(null);
 
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
@@ -104,14 +89,59 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
   const [description, setDescription] = useState('');
   const [tag, setTag] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [showUrlField, setShowUrlField] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  const [photoStatus, setPhotoStatus] = useState<PhotoUploadStatus>('idle');
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadedSizeBytes, setUploadedSizeBytes] = useState<number | null>(null);
 
   const [nameError, setNameError] = useState('');
   const [priceError, setPriceError] = useState('');
   const [photoError, setPhotoError] = useState('');
 
   const [brokenImgIds, setBrokenImgIds] = useState<Record<string, boolean>>({});
+
+  const isUploadingOrBusy =
+    photoStatus === 'converting' ||
+    photoStatus === 'processing' ||
+    photoStatus === 'uploading';
+
+  const revokeLocalPreview = () => {
+    if (localPreviewUrlRef.current) {
+      URL.revokeObjectURL(localPreviewUrlRef.current);
+      localPreviewUrlRef.current = null;
+    }
+    setLocalPreviewUrl(null);
+  };
+
+  const setManagedLocalPreview = (url: string | null) => {
+    if (localPreviewUrlRef.current && localPreviewUrlRef.current !== url) {
+      URL.revokeObjectURL(localPreviewUrlRef.current);
+    }
+    localPreviewUrlRef.current = url;
+    setLocalPreviewUrl(url);
+  };
+
+  const cancelActiveUpload = () => {
+    uploadSessionIdRef.current += 1;
+    if (activeUploadTaskRef.current) {
+      try {
+        activeUploadTaskRef.current.cancel();
+      } catch {
+        // ignore cancel errors
+      }
+      activeUploadTaskRef.current = null;
+    }
+  };
+
+  const cleanupPendingUploads = (keepUrl?: string) => {
+    const ownerUid = auth.currentUser?.uid || storeId;
+    pendingUploadedUrlsRef.current.forEach((url) => {
+      if (keepUrl && url === keepUrl) return;
+      void deleteStorageImageByUrl(url, ownerUid);
+    });
+    pendingUploadedUrlsRef.current.clear();
+  };
 
   const counts = useMemo(() => {
     const available = items.filter((it) => it.available !== false).length;
@@ -128,7 +158,30 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     setPhotoError('');
   };
 
-  const closeSheet = () => {
+  const resetPhotoUploadState = (keepPendingCleanup = true) => {
+    cancelActiveUpload();
+    if (keepPendingCleanup) {
+      cleanupPendingUploads();
+    } else {
+      pendingUploadedUrlsRef.current.clear();
+    }
+    lastSelectedFileRef.current = null;
+    pendingBlobRef.current = null;
+    revokeLocalPreview();
+    setPhotoStatus('idle');
+    setUploadProgress(0);
+    setUploadedSizeBytes(null);
+  };
+
+  const closeSheet = (skipCleanupUrl?: string) => {
+    cancelActiveUpload();
+    cleanupPendingUploads(skipCleanupUrl);
+    lastSelectedFileRef.current = null;
+    pendingBlobRef.current = null;
+    revokeLocalPreview();
+    setPhotoStatus('idle');
+    setUploadProgress(0);
+    setUploadedSizeBytes(null);
     setIsSheetOpen(false);
     setEditingItem(null);
     setConfirmingDelete(false);
@@ -137,6 +190,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
   };
 
   const openCreateSheet = () => {
+    resetPhotoUploadState(true);
     setEditingItem(null);
     setConfirmingDelete(false);
     setName('');
@@ -150,17 +204,25 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
   };
 
   const openEditSheet = (item: MenuItem) => {
+    resetPhotoUploadState(true);
     setEditingItem(item);
     setConfirmingDelete(false);
     setName(item.name);
     setPriceText(item.price.toFixed(2).replace('.', ','));
     setDescription(item.description || '');
     setTag(item.tag || '');
-    setImageUrl(item.imageUrl || '');
+    setImageUrl(item.imageUrl && !isDataImageUrl(item.imageUrl) ? item.imageUrl : '');
     setShowUrlField(false);
     resetErrors();
     setIsSheetOpen(true);
   };
+
+  useEffect(() => {
+    return () => {
+      cancelActiveUpload();
+      revokeLocalPreview();
+    };
+  }, []);
 
   useEffect(() => {
     if (!isSheetOpen) return;
@@ -171,54 +233,121 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSheetOpen]);
 
-  const handleUploadFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      setPhotoError('Envie uma imagem JPG, PNG, WebP ou GIF.');
-      e.target.value = '';
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setPhotoError('A imagem deve ter no máximo 5 MB.');
-      e.target.value = '';
-      return;
-    }
-
-    setUploadingImage(true);
+  const startPhotoPipeline = async (file: File, reuseBlob?: Blob | null) => {
+    cancelActiveUpload();
+    const mySession = uploadSessionIdRef.current;
+    lastSelectedFileRef.current = file;
     setPhotoError('');
+    setUploadProgress(0);
+    setUploadedSizeBytes(null);
+
     try {
-      const currentUid = auth.currentUser?.uid;
-      if (currentUid && !isDemoStoreId(storeId)) {
-        try {
-          const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-          const storageRef = ref(storage, `destaques/${currentUid}/prod_${Date.now()}_${safeName}`);
-          await uploadBytes(storageRef, file, { contentType: file.type });
-          const url = await getDownloadURL(storageRef);
-          setImageUrl(url);
-          onToast('Foto adicionada');
+      let blobToUpload: Blob;
+      if (reuseBlob && reuseBlob.size > 0) {
+        blobToUpload = reuseBlob;
+      } else {
+        setPhotoStatus('processing');
+        const processed = await processImageForUpload(file, {
+          onStage: (stage) => {
+            if (uploadSessionIdRef.current !== mySession) return;
+            setPhotoStatus(stage);
+          },
+        });
+        if (uploadSessionIdRef.current !== mySession) {
+          URL.revokeObjectURL(processed.previewUrl);
           return;
-        } catch (storageErr) {
-          console.warn('Upload Storage falhou; usando imagem otimizada local:', storageErr);
         }
+        pendingBlobRef.current = processed.blob;
+        setManagedLocalPreview(processed.previewUrl);
+        setUploadedSizeBytes(processed.sizeBytes);
+        blobToUpload = processed.blob;
       }
 
-      const compressedDataUrl = await compressMenuImageFallback(file);
-      setImageUrl(compressedDataUrl);
-      onToast('Foto adicionada');
-    } catch {
-      setPhotoError('Não foi possível carregar essa foto. Tente outra imagem.');
-    } finally {
-      setUploadingImage(false);
-      e.target.value = '';
+      setPhotoStatus('uploading');
+      const result = await uploadImageToFirebaseStorage({
+        blob: blobToUpload,
+        prefix: 'prod',
+        storeId,
+        onProgress: (pct) => {
+          if (uploadSessionIdRef.current !== mySession) return;
+          setUploadProgress(pct);
+        },
+        onTaskCreated: (task) => {
+          if (uploadSessionIdRef.current !== mySession) {
+            try {
+              task.cancel();
+            } catch {
+              // ignore
+            }
+            return;
+          }
+          activeUploadTaskRef.current = task;
+        },
+      });
+
+      if (uploadSessionIdRef.current !== mySession) {
+        void deleteStorageImageByUrl(result.url, auth.currentUser?.uid || storeId);
+        return;
+      }
+
+      activeUploadTaskRef.current = null;
+      // Remove qualquer upload temporário anterior ainda não salvo neste formulário
+      cleanupPendingUploads(result.url);
+      pendingUploadedUrlsRef.current.add(result.url);
+      setImageUrl(result.url);
+      setUploadedSizeBytes(result.sizeBytes);
+      setUploadProgress(100);
+      setPhotoStatus('done');
+      onToast('Foto enviada com sucesso');
+    } catch (error) {
+      if (uploadSessionIdRef.current !== mySession) return;
+      activeUploadTaskRef.current = null;
+      setPhotoStatus('error');
+      setPhotoError(mapStorageUploadError(error));
     }
+  };
+
+  const handleUploadFoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    pendingBlobRef.current = null;
+    void startPhotoPipeline(file, null);
+  };
+
+  const handleRetryUpload = () => {
+    const file = lastSelectedFileRef.current;
+    if (!file) {
+      galleryInputRef.current?.click();
+      return;
+    }
+    void startPhotoPipeline(file, pendingBlobRef.current);
+  };
+
+  const handleRemoveSelectedPhoto = () => {
+    cancelActiveUpload();
+    cleanupPendingUploads();
+    lastSelectedFileRef.current = null;
+    pendingBlobRef.current = null;
+    revokeLocalPreview();
+    setImageUrl('');
+    setPhotoStatus('idle');
+    setUploadProgress(0);
+    setUploadedSizeBytes(null);
+    setPhotoError('');
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingOrBusy) return;
+    if (photoStatus === 'error') {
+      setPhotoError((prev) => prev || 'Falha no envio da foto. Toque em "Tentar de novo".');
+      return;
+    }
+
     const cleanName = name.trim();
     const parsedPrice = parsePriceBRL(priceText);
     const cleanImg = imageUrl.trim();
@@ -240,7 +369,10 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     }
 
     const requirePhoto = !editingItem || Boolean(editingItem.imageUrl);
-    if (requirePhoto && !cleanImg) {
+    if (cleanImg && !isValidRemoteImageUrl(cleanImg)) {
+      setPhotoError('Use uma foto enviada para o Storage ou um link https:// válido.');
+      hasError = true;
+    } else if (requirePhoto && !cleanImg) {
       setPhotoError('Adicione uma foto');
       hasError = true;
     } else {
@@ -252,22 +384,30 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     const cleanDesc =
       description.trim() || `Preparado na hora em ${storeName}`;
     const cleanTag = tag.trim() || undefined;
+    const ownerUid = auth.currentUser?.uid || storeId;
 
     if (editingItem) {
+      const oldImageUrl = editingItem.imageUrl?.trim() || '';
       onUpdateItem(editingItem.id, {
         name: cleanName,
         price: parsedPrice,
         description: cleanDesc,
         tag: cleanTag,
-        ...(cleanImg ? { imageUrl: cleanImg } : {}),
+        ...(cleanImg ? { imageUrl: cleanImg } : { imageUrl: '' }),
       });
+      // Exclui foto antiga do Storage somente após salvar a substituição/remoção
+      if (oldImageUrl && oldImageUrl !== cleanImg) {
+        void deleteStorageImageByUrl(oldImageUrl, ownerUid);
+      }
+      // Remove da lista de pendentes para não apagar a foto recém-salva ao fechar o modal
+      pendingUploadedUrlsRef.current.delete(cleanImg);
       setBrokenImgIds((prev) => {
         if (!prev[editingItem.id]) return prev;
         const next = { ...prev };
         delete next[editingItem.id];
         return next;
       });
-      closeSheet();
+      closeSheet(cleanImg);
       return;
     }
 
@@ -281,12 +421,20 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
       available: true,
     };
     onAddItem(newItem);
-    closeSheet();
+    pendingUploadedUrlsRef.current.delete(cleanImg);
+    closeSheet(cleanImg);
   };
 
   const handleConfirmDelete = () => {
     if (!editingItem) return;
+    const ownerUid = auth.currentUser?.uid || storeId;
+    const oldImageUrl = editingItem.imageUrl?.trim() || '';
+    cancelActiveUpload();
+    cleanupPendingUploads();
     onDeleteItem(editingItem.id);
+    if (oldImageUrl) {
+      void deleteStorageImageByUrl(oldImageUrl, ownerUid);
+    }
     closeSheet();
   };
 
@@ -435,7 +583,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={editingItem ? 'Editar produto' : 'Novo produto'}
-          onClick={closeSheet}
+          onClick={() => closeSheet()}
           className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center"
         >
           <div
@@ -452,7 +600,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
               </h3>
               <button
                 type="button"
-                onClick={closeSheet}
+                onClick={() => closeSheet()}
                 aria-label="Fechar"
                 className="min-w-[44px] min-h-[44px] rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:bg-[#F5E9D6] text-[#1F1A17] flex items-center justify-center transition cursor-pointer"
               >
@@ -577,53 +725,137 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                 </span>
 
                 <input
-                  ref={fileInputRef}
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/*,.heic,.heif"
+                  onChange={handleUploadFoto}
+                  disabled={isUploadingOrBusy}
+                  className="sr-only"
+                />
+                <input
+                  ref={cameraInputRef}
                   type="file"
                   accept="image/*"
-                  onChange={(e) => void handleUploadFoto(e)}
-                  disabled={uploadingImage}
+                  capture="environment"
+                  onChange={handleUploadFoto}
+                  disabled={isUploadingOrBusy}
                   className="sr-only"
                 />
 
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploadingImage}
-                  className="w-full min-h-[64px] px-4 py-3 rounded-[20px] border-2 border-dashed border-[#C62F2B] bg-[#FFF5F5] hover:bg-[#FFEBEB] active:scale-[0.99] text-[#C62F2B] text-sm font-bold flex items-center justify-center gap-2.5 transition cursor-pointer disabled:opacity-60"
-                >
-                  <Camera className="w-5 h-5 shrink-0" strokeWidth={2.2} />
-                  <span>
-                    {uploadingImage
-                      ? 'Enviando foto...'
-                      : 'Tirar foto ou escolher da galeria'}
-                  </span>
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => galleryInputRef.current?.click()}
+                    disabled={isUploadingOrBusy}
+                    className="min-h-[56px] px-3 py-2.5 rounded-[20px] border-2 border-dashed border-[#C62F2B] bg-[#FFF5F5] hover:bg-[#FFEBEB] active:scale-[0.99] text-[#C62F2B] text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+                  >
+                    <ImageIcon className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                    <span>{localPreviewUrl || imageUrl ? 'Trocar (Galeria)' : 'Galeria'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    disabled={isUploadingOrBusy}
+                    className="min-h-[56px] px-3 py-2.5 rounded-[20px] border-2 border-dashed border-[#C62F2B] bg-[#FFF5F5] hover:bg-[#FFEBEB] active:scale-[0.99] text-[#C62F2B] text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+                  >
+                    <Camera className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                    <span>Tirar foto</span>
+                  </button>
+                </div>
 
-                {photoError && (
+                {(isUploadingOrBusy || photoStatus === 'error' || localPreviewUrl || imageUrl) && (
+                  <div className="p-3 rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] space-y-2.5">
+                    <div className="flex items-center gap-3">
+                      {localPreviewUrl || imageUrl ? (
+                        <img
+                          src={localPreviewUrl || imageUrl}
+                          alt="Prévia do produto"
+                          referrerPolicy="no-referrer"
+                          className="w-16 h-16 aspect-square rounded-[14px] object-cover border border-[#E9DCC8] shrink-0 bg-white"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 aspect-square rounded-[14px] bg-white border border-[#E9DCC8] flex items-center justify-center shrink-0">
+                          <Camera className="w-5 h-5 text-[#C62F2B]/50" />
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        {photoStatus === 'converting' && (
+                          <p className="text-xs font-bold text-[#1F1A17]">
+                            Convertendo foto do iPhone (HEIC)...
+                          </p>
+                        )}
+                        {photoStatus === 'processing' && (
+                          <p className="text-xs font-bold text-[#1F1A17]">
+                            Ajustando e comprimindo foto...
+                          </p>
+                        )}
+                        {photoStatus === 'uploading' && (
+                          <p className="text-xs font-bold text-[#1F1A17] tabular-nums">
+                            Enviando para a nuvem... {uploadProgress}%
+                          </p>
+                        )}
+                        {photoStatus === 'done' && (
+                          <p className="text-xs font-bold text-[#1E7A3E]">
+                            Foto salva na nuvem
+                            {uploadedSizeBytes ? ` · ${formatFileSizeKB(uploadedSizeBytes)}` : ''}
+                          </p>
+                        )}
+                        {photoStatus === 'idle' && imageUrl && (
+                          <p className="text-xs font-bold text-[#1E7A3E]">
+                            Foto selecionada
+                          </p>
+                        )}
+                        {photoStatus === 'error' && (
+                          <p className="text-xs font-bold text-[#C62F2B] leading-snug">
+                            {photoError || 'Falha ao enviar a foto.'}
+                          </p>
+                        )}
+
+                        {isUploadingOrBusy && (
+                          <div className="w-full h-2 rounded-full bg-[#E9DCC8] overflow-hidden">
+                            <div
+                              className={`h-full rounded-full bg-[#C62F2B] transition-all duration-200 ${
+                                photoStatus === 'uploading' ? '' : 'w-1/3 animate-pulse'
+                              }`}
+                              style={
+                                photoStatus === 'uploading'
+                                  ? { width: `${Math.max(4, uploadProgress)}%` }
+                                  : undefined
+                              }
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {!isUploadingOrBusy && (localPreviewUrl || imageUrl) && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveSelectedPhoto}
+                          className="min-h-[40px] px-2.5 rounded-full text-xs font-bold text-[#C62F2B] hover:bg-[#FFF0F0] cursor-pointer shrink-0"
+                        >
+                          Remover
+                        </button>
+                      )}
+                    </div>
+
+                    {photoStatus === 'error' && (
+                      <button
+                        type="button"
+                        onClick={handleRetryUpload}
+                        className="w-full min-h-[40px] px-3 rounded-full bg-white border border-[#C62F2B] text-[#C62F2B] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-[#FFF0F0] transition cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                        <span>Tentar de novo</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {photoError && photoStatus !== 'error' && (
                   <p className="text-xs font-semibold text-[#C62F2B] px-1">
                     {photoError}
                   </p>
-                )}
-
-                {imageUrl && (
-                  <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8]">
-                    <img
-                      src={imageUrl}
-                      alt="Prévia do produto"
-                      referrerPolicy="no-referrer"
-                      className="w-12 h-12 rounded-[12px] object-cover border border-[#E9DCC8] shrink-0"
-                    />
-                    <span className="text-xs font-bold text-[#1E7A3E] truncate flex-1">
-                      Foto selecionada
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setImageUrl('')}
-                      className="min-h-[44px] px-3 rounded-full text-xs font-bold text-[#C62F2B] hover:bg-[#FFF0F0] cursor-pointer"
-                    >
-                      Remover
-                    </button>
-                  </div>
                 )}
 
                 <div className="space-y-1.5">
@@ -637,11 +869,24 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                         <button
                           key={preset.id}
                           type="button"
+                          disabled={isUploadingOrBusy}
                           onClick={() => {
-                            setImageUrl(selected ? '' : preset.url);
-                            if (photoError) setPhotoError('');
+                            if (selected) {
+                              handleRemoveSelectedPhoto();
+                            } else {
+                              cancelActiveUpload();
+                              cleanupPendingUploads();
+                              lastSelectedFileRef.current = null;
+                              pendingBlobRef.current = null;
+                              revokeLocalPreview();
+                              setPhotoStatus('idle');
+                              setUploadProgress(0);
+                              setUploadedSizeBytes(null);
+                              setImageUrl(preset.url);
+                              if (photoError) setPhotoError('');
+                            }
                           }}
-                          className={`min-h-[44px] shrink-0 flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border text-xs font-bold transition cursor-pointer ${
+                          className={`min-h-[44px] shrink-0 flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border text-xs font-bold transition cursor-pointer disabled:opacity-60 ${
                             selected
                               ? 'border-[#C62F2B] bg-[#FFF0F0] text-[#C62F2B]'
                               : 'border-[#E9DCC8] bg-white text-[#1F1A17] hover:bg-[#FDF6EC]'
@@ -673,7 +918,16 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                       type="url"
                       value={imageUrl}
                       onChange={(e) => {
-                        setImageUrl(e.target.value);
+                        const val = e.target.value;
+                        if (isDataImageUrl(val)) {
+                          setPhotoError('Links base64 não são permitidos. Envie a foto ou use https://');
+                          return;
+                        }
+                        revokeLocalPreview();
+                        setPhotoStatus('idle');
+                        setUploadProgress(0);
+                        setUploadedSizeBytes(null);
+                        setImageUrl(val);
                         if (photoError) setPhotoError('');
                       }}
                       placeholder="https://..."
@@ -687,17 +941,22 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
               <div className="pt-1 space-y-2">
                 <button
                   type="submit"
-                  disabled={uploadingImage}
+                  disabled={isUploadingOrBusy || photoStatus === 'error'}
                   className="w-full min-h-[56px] rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.99] text-white text-sm font-bold transition cursor-pointer disabled:opacity-50"
                 >
-                  {editingItem ? 'Salvar alterações' : 'Adicionar ao Cardápio'}
+                  {isUploadingOrBusy
+                    ? 'Aguardando envio da foto...'
+                    : editingItem
+                      ? 'Salvar alterações'
+                      : 'Adicionar ao Cardápio'}
                 </button>
 
                 {editingItem && !confirmingDelete && (
                   <button
                     type="button"
+                    disabled={isUploadingOrBusy}
                     onClick={() => setConfirmingDelete(true)}
-                    className="w-full min-h-[44px] rounded-full text-sm font-bold text-[#C62F2B] hover:bg-[#FFF0F0] transition cursor-pointer"
+                    className="w-full min-h-[44px] rounded-full text-sm font-bold text-[#C62F2B] hover:bg-[#FFF0F0] transition cursor-pointer disabled:opacity-50"
                   >
                     Excluir produto
                   </button>

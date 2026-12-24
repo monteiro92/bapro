@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
   Check,
   CheckCircle2,
@@ -16,8 +15,13 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { auth, storage } from '../firebase';
+import { auth } from '../firebase';
 import { isDemoStoreId } from '../utils/demoMode';
+import {
+  mapStorageUploadError,
+  processImageForUpload,
+  uploadImageToFirebaseStorage,
+} from '../utils/imageUpload';
 import {
   computePacoteCompletoPrices,
   DEFAULT_BOOST_PACKAGES,
@@ -126,7 +130,6 @@ export interface OwnerTurbinarSectionProps {
 }
 
 const STORY_BADGE_OPTIONS = ['-40%', 'Combo', 'Novo', '20m', 'Oferta'];
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 function cleanSpaceTitle(rawTitle: string): string {
   return rawTitle
@@ -158,50 +161,6 @@ function formatRemainingDuration(spaceKey: TurbinarSpaceKey, expiresAt?: string,
   }
   const days = Math.max(1, Math.ceil(diffMs / 86400000));
   return days === 1 ? '1 dia restante' : `${days} dias restantes`;
-}
-
-async function compressImageToDataUrl(file: File, maxDimension = 1080, quality = 0.82): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          URL.revokeObjectURL(objectUrl);
-          reject(new Error('Falha ao processar imagem.'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        const isPng = file.type === 'image/png';
-        let output = isPng
-          ? canvas.toDataURL('image/png')
-          : canvas.toDataURL('image/jpeg', quality);
-        let nextQuality = quality;
-        const fallbackType = isPng ? 'image/webp' : 'image/jpeg';
-        while (output.length > 360000 && nextQuality > 0.45) {
-          nextQuality = Math.max(0.42, nextQuality - 0.12);
-          output = canvas.toDataURL(fallbackType, nextQuality);
-        }
-        URL.revokeObjectURL(objectUrl);
-        resolve(output);
-      } catch (err) {
-        URL.revokeObjectURL(objectUrl);
-        reject(err);
-      }
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error('Não foi possível ler a imagem selecionada.'));
-    };
-    img.src = objectUrl;
-  });
 }
 
 export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
@@ -767,34 +726,23 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
   const handleStoryPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type) || file.size > 8 * 1024 * 1024) {
-      setFormError('Selecione uma imagem PNG, JPG ou WebP de até 8 MB.');
-      e.target.value = '';
-      return;
-    }
     setUploadingStoryImg(true);
     try {
-      const currentUser = getAuthUser();
-      if (!isDemoMode && currentUser && !currentUser.isAnonymous) {
-        const storagePath = `destaques/${store.id}/story-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-        const imageRef = ref(storage, storagePath);
-        await uploadBytes(imageRef, file, { contentType: file.type });
-        const downloadUrl = await getDownloadURL(imageRef);
-        setStoryImageUrl(downloadUrl);
+      const processed = await processImageForUpload(file);
+      try {
+        const uploaded = await uploadImageToFirebaseStorage({
+          blob: processed.blob,
+          prefix: 'story',
+          storeId: store.id,
+        });
+        setStoryImageUrl(uploaded.url);
         setFormError('');
         onToast('Imagem carregada para o Story.');
-        return;
+      } finally {
+        URL.revokeObjectURL(processed.previewUrl);
       }
-      throw new Error('offline');
-    } catch {
-      try {
-        const compressed = await compressImageToDataUrl(file, 1080, 0.78);
-        setStoryImageUrl(compressed);
-        setFormError('');
-        onToast('Imagem aplicada na prévia do Story.');
-      } catch {
-        setFormError('Não foi possível processar esta foto. Tente outra imagem.');
-      }
+    } catch (err) {
+      setFormError(mapStorageUploadError(err));
     } finally {
       setUploadingStoryImg(false);
       e.target.value = '';
@@ -804,32 +752,22 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
   const handleCardPngUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type) || file.size > 5 * 1024 * 1024) {
-      onToast('Envie uma imagem PNG, JPG ou WebP de até 5 MB.');
-      e.target.value = '';
-      return;
-    }
     setUploadingCardImg(true);
     try {
-      const currentUser = getAuthUser();
-      if (!isDemoMode && currentUser && !currentUser.isAnonymous) {
-        const storagePath = `destaques/${store.id}/card-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-        const imageRef = ref(storage, storagePath);
-        await uploadBytes(imageRef, file, { contentType: file.type });
-        const downloadUrl = await getDownloadURL(imageRef);
-        setCardCustomImageUrl(downloadUrl);
-        onToast('Imagem enviada para o card.');
-        return;
-      }
-      throw new Error('offline');
-    } catch {
+      const processed = await processImageForUpload(file);
       try {
-        const compressed = await compressImageToDataUrl(file, 720, 0.8);
-        setCardCustomImageUrl(compressed);
-        onToast('Imagem aplicada na prévia do card.');
-      } catch {
-        onToast('Não foi possível carregar a imagem.');
+        const uploaded = await uploadImageToFirebaseStorage({
+          blob: processed.blob,
+          prefix: 'story',
+          storeId: store.id,
+        });
+        setCardCustomImageUrl(uploaded.url);
+        onToast('Imagem enviada para o card.');
+      } finally {
+        URL.revokeObjectURL(processed.previewUrl);
       }
+    } catch (err) {
+      onToast(mapStorageUploadError(err));
     } finally {
       setUploadingCardImg(false);
       e.target.value = '';

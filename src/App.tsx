@@ -21,6 +21,7 @@ import { SaboroAdsRestaurantPanel } from './components/SaboroAdsRestaurantPanel'
 import { SaboroMotoboyApp } from './components/SaboroMotoboyApp';
 import {
   CustomerAddressModal,
+  hydrateCustomerCloudAddressState,
   loadSavedCustomerAddressFields,
   loadSavedCustomerAddresses,
 } from './components/CustomerAddressModal';
@@ -78,8 +79,10 @@ import {
   getCustomerAvatarId,
   getPartnerStoreByUid,
   isVerifiedAdminUser,
+  loadUserCloudProfile,
   PartnerStoreDoc,
   saveAdminCouponFirestore,
+  saveUserCloudProfilePatch,
   saveAppLaunchConfigFirestore,
   saveFreeAdGrantFirestore,
   savePromoBoostConfigFirestore,
@@ -149,7 +152,6 @@ import { isDeliveredOrderStatus } from './utils/orderIntegrity';
 import { CustomerReviewModal } from './components/reputation/CustomerReviewModal';
 import type { DemoAdArtifactsPayload } from './components/OwnerTurbinarSection';
 import {
-  DEMO_NOTICE_SESSION_KEY,
   DEMO_STORE_ID,
   DemoWorkspaceState,
   isAnyDemoStore,
@@ -160,33 +162,9 @@ import {
   saveDemoSessionActive,
   saveDemoWorkspaceState,
 } from './utils/demoMode';
+import { deleteStorageImageByUrl, isValidRemoteImageUrl } from './utils/imageUpload';
 
-const STORAGE_KEYS = {
-  CART: 'saboro_cart_v1',
-  ORDERS: 'saboro_orders_v2',
-  COUPON: 'saboro_coupon_v1',
-  NEIGHBORHOOD: 'saboro_neighborhood_v1',
-  NEIGHBORHOOD_CHOSEN: 'saboro_neighborhood_chosen_v1',
-  STORES: 'saboro_stores_v2',
-  COUPONS_LIST: 'saboro_coupons_list_v2',
-  COMMISSION: 'saboro_commission_v1',
-  STORIES: 'saboro_stories_v1',
-  VIEWED_STORIES: 'saboro_viewed_stories_v1',
-  BOOST_PACKAGES: 'saboro_boost_packages_v1',
-  BOOST_REQUESTS: 'saboro_boost_requests_v1',
-  PROMO_CARDS: 'saboro_promo_cards_v1',
-  PROMO_BOOST_CONFIG: 'saboro_promo_boost_config_v1',
-  TURBINAR_MASTER_PRICING: 'saboro_turbinar_master_pricing_v1',
-  MASTER_PIX: 'saboro_master_pix_v1',
-  MASTER_WA: 'saboro_master_wa_v1',
-  NOTIFICATIONS: 'saboro_notifications_v1',
-  CUSTOMER_PHOTO: 'saboro_customer_photo_v1',
-  CUSTOMER_PHOTO_OWNER: 'saboro_customer_photo_owner_v1',
-  CUSTOMER_NAME_PREFIX: 'saboro_customer_name_v1_',
-  CUSTOMER_PREFER_AVATAR_PREFIX: 'saboro_customer_prefer_avatar_v1_',
-  STORE_ADS_ENABLED: 'saboro_store_ads_enabled_v1',
-  CUSTOMER_VITRINE_ENABLED: 'saboro_customer_vitrine_v1',
-};
+let demoNoticeSeenThisSession = false;
 
 function extractTrackedOrderIdFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
@@ -357,310 +335,47 @@ export default function App() {
   const lojasSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    try {
-      localStorage.removeItem('saboro_theme_v1');
-    } catch {
-      // ignore
-    }
     document.documentElement.classList.remove('dark');
     document.documentElement.dataset.themePref = 'light';
   }, []);
 
-  const [selectedNeighborhoodId, setSelectedNeighborhoodId] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.NEIGHBORHOOD) || 'centro-redencao';
-    } catch {
-      return 'centro-redencao';
-    }
-  });
-  const [hasChosenNeighborhood, setHasChosenNeighborhood] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.NEIGHBORHOOD_CHOSEN) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [selectedRedencaoNeighborhoodId, setSelectedRedencaoNeighborhoodId] = useState<string>(
-    () => {
-      try {
-        const saved = localStorage.getItem(STORAGE_KEYS.NEIGHBORHOOD);
-        if (saved && REDENCAO_NEIGHBORHOOD_OPTIONS.some((n) => n.id === saved)) {
-          return saved;
-        }
-      } catch {
-        // ignore
-      }
-      return 'centro-redencao';
-    }
+  const [selectedNeighborhoodId, setSelectedNeighborhoodId] = useState<string>('centro-redencao');
+  const [hasChosenNeighborhood, setHasChosenNeighborhood] = useState<boolean>(false);
+  const [selectedRedencaoNeighborhoodId, setSelectedRedencaoNeighborhoodId] =
+    useState<string>('centro-redencao');
+
+  const [activeCouponId, setActiveCouponId] = useState<string | null>(null);
+
+  const [cart, setCart] = useState<CartState>({ restaurantId: null, items: [] });
+
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+
+  const [stores, setStores] = useState<Restaurant[]>(RESTAURANTS);
+
+  const [coupons, setCoupons] = useState<Coupon[]>(() =>
+    COUPONS.map((c) => ({ ...c, active: true, isPopup: true }))
   );
 
-  const [activeCouponId, setActiveCouponId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.COUPON) || null;
-    } catch {
-      return null;
-    }
-  });
+  const [commissionPct, setCommissionPct] = useState<number>(10);
 
-  const [cart, setCart] = useState<CartState>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.CART);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return { restaurantId: null, items: [] };
-  });
+  const [stories, setStories] = useState<PromoStory[]>(INITIAL_STORIES);
 
-  const [orders, setOrders] = useState<OrderRecord[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.ORDERS);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return [];
-  });
-
-  const [stores, setStores] = useState<Restaurant[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.STORES);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Restaurant[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((store) => {
-            const defaultStore = RESTAURANTS.find((r) => r.id === store.id);
-            const normalizedIcon =
-              store.id === 'brasa' && store.icon === '🔥'
-                ? '🍔'
-                : store.id === 'saboro-express' && store.icon === '🥩'
-                  ? '🍛'
-                  : store.icon || getStoreAvatarTheme(store).icon;
-            const resolvedBoosts =
-              typeof store.boosts !== 'undefined'
-                ? store.boosts
-                : defaultStore?.boosts ||
-                  (typeof store.turboDelivery === 'boolean'
-                    ? {
-                        fome_20m: {
-                          status: store.turboDelivery ? 'ativo' : 'inativo',
-                        },
-                      }
-                    : undefined);
-            const resolvedLogoUrl = store.logoUrl?.trim() || defaultStore?.logoUrl;
-            const resolvedCity =
-              !defaultStore && !store.id.startsWith('loja-') && store.city === 'Balsas - MA'
-                ? 'Redenção - PA'
-                : store.city;
-            return {
-              ...store,
-              ...(isExampleDemoStoreId(store.id) ? { isDemo: true } : {}),
-              city: resolvedCity,
-              icon: normalizedIcon,
-              ...(resolvedLogoUrl ? { logoUrl: resolvedLogoUrl } : {}),
-              ...(resolvedBoosts ? { boosts: resolvedBoosts } : {}),
-              menu: (store.menu || []).map((item) => {
-                const defaultItem = defaultStore?.menu.find((m) => m.id === item.id);
-                const isLegacyAcaiNinhoUrl =
-                  item.id === 'acai-700-ninho' &&
-                  typeof item.imageUrl === 'string' &&
-                  item.imageUrl.includes('photo-1501443762994');
-                const resolvedImg =
-                  (!isLegacyAcaiNinhoUrl ? item.imageUrl : undefined) ||
-                  defaultItem?.imageUrl ||
-                  resolveMenuItemImage(item, store.category);
-                return { ...item, imageUrl: resolvedImg };
-              }),
-            };
-          });
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return RESTAURANTS;
-  });
-
-  const [coupons, setCoupons] = useState<Coupon[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.COUPONS_LIST);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return COUPONS.map((c) => ({ ...c, active: true, isPopup: true }));
-  });
-
-  const [commissionPct, setCommissionPct] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.COMMISSION);
-      if (saved) return Number(saved) || 10;
-    } catch {
-      // ignore
-    }
-    return 10;
-  });
-
-  const [stories, setStories] = useState<PromoStory[]>(() => {
-    const now = Date.now();
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.STORIES);
-      if (saved) {
-        const parsed = JSON.parse(saved) as PromoStory[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const defaultMap = new Map(INITIAL_STORIES.map((s) => [s.id, s]));
-          const refreshed = parsed.map((story) => {
-            if (story.active === false) return story;
-            const exp = Date.parse(story.expiresAt);
-            const isExpired = Number.isFinite(exp) && exp <= now;
-            const fallbackDefault = defaultMap.get(story.id);
-            let nextStory = story;
-            if (
-              story.id === 'story-oficial-saboro' &&
-              fallbackDefault &&
-              (!story.avatarUrl || story.shortLabel === 'Saborô.')
-            ) {
-              nextStory = {
-                ...story,
-                storeName: fallbackDefault.storeName,
-                shortLabel: fallbackDefault.shortLabel,
-                avatarUrl: fallbackDefault.avatarUrl,
-                avatarBgHex: fallbackDefault.avatarBgHex,
-                badgeText: fallbackDefault.badgeText,
-              };
-            }
-            if (isExpired && fallbackDefault) {
-              return {
-                ...nextStory,
-                createdAt: fallbackDefault.createdAt,
-                expiresAt: fallbackDefault.expiresAt,
-              };
-            }
-            return nextStory;
-          });
-          const hasAnyActive = refreshed.some((s) => {
-            if (s.active === false) return false;
-            const exp = Date.parse(s.expiresAt);
-            return !Number.isFinite(exp) || exp > now;
-          });
-          return hasAnyActive ? refreshed : INITIAL_STORIES;
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return INITIAL_STORIES;
-  });
-
-  const [viewedStoryIds, setViewedStoryIds] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.VIEWED_STORIES);
-      if (saved) {
-        const parsed = JSON.parse(saved) as string[];
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return [];
-  });
+  const [viewedStoryIds, setViewedStoryIds] = useState<string[]>([]);
   const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
 
-  const [boostPackages, setBoostPackages] = useState<BoostPackageConfig[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.BOOST_PACKAGES);
-      if (saved) {
-        const parsed = JSON.parse(saved) as BoostPackageConfig[];
-        if (Array.isArray(parsed) && parsed.length === 3) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return DEFAULT_BOOST_PACKAGES;
-  });
+  const [boostPackages, setBoostPackages] = useState<BoostPackageConfig[]>(DEFAULT_BOOST_PACKAGES);
 
-  const [boostRequests, setBoostRequests] = useState<BoostRequest[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.BOOST_REQUESTS);
-      if (saved) {
-        const parsed = JSON.parse(saved) as BoostRequest[];
-        if (Array.isArray(parsed)) {
-          return parsed.map((req) =>
-            (req.spaceId as string) === 'story_24h'
-              ? { ...req, spaceId: 'story_48h' as const }
-              : req
-          );
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return [];
-  });
+  const [boostRequests, setBoostRequests] = useState<BoostRequest[]>([]);
 
-  const [promoCards, setPromoCards] = useState<PromoCarouselCard[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.PROMO_CARDS);
-      if (saved) {
-        const parsed = JSON.parse(saved) as PromoCarouselCard[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((card) => ({
-            ...card,
-            status: resolveEffectivePromoCardStatus(card),
-          }));
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return INITIAL_PROMO_CARDS;
-  });
+  const [promoCards, setPromoCards] = useState<PromoCarouselCard[]>(INITIAL_PROMO_CARDS);
 
-  const [promoBoostConfig, setPromoBoostConfig] = useState<PromoBoostConfig>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.PROMO_BOOST_CONFIG);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Partial<PromoBoostConfig>;
-        return {
-          pricePerPeriod: Number(parsed.pricePerPeriod) > 0 ? Number(parsed.pricePerPeriod) : DEFAULT_PROMO_BOOST_CONFIG.pricePerPeriod,
-          durationDays: Number(parsed.durationDays) >= 1 ? Number(parsed.durationDays) : DEFAULT_PROMO_BOOST_CONFIG.durationDays,
-          approvalMode: parsed.approvalMode === 'automatico' ? 'automatico' : 'manual',
-          updatedAt: parsed.updatedAt,
-        };
-      }
-    } catch {
-      // ignore
-    }
-    return DEFAULT_PROMO_BOOST_CONFIG;
-  });
+  const [promoBoostConfig, setPromoBoostConfig] = useState<PromoBoostConfig>(
+    DEFAULT_PROMO_BOOST_CONFIG
+  );
 
-  const [turbinarMasterPricing, setTurbinarMasterPricing] = useState<TurbinarMasterPricing>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.TURBINAR_MASTER_PRICING);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Partial<TurbinarMasterPricing> & {
-          story24hPrice?: number | null;
-        };
-        const rawStory =
-          parsed.story48hPrice !== undefined ? parsed.story48hPrice : parsed.story24hPrice;
-        const story48hPrice =
-          typeof rawStory === 'number' && Number.isFinite(rawStory) && rawStory > 0
-            ? Math.round(rawStory * 100) / 100
-            : rawStory === null && parsed.updatedAt
-              ? null
-              : DEFAULT_TURBINAR_MASTER_PRICING.story48hPrice;
-        const rawDiscount = Number(parsed.packageDiscountPct);
-        const packageDiscountPct =
-          Number.isFinite(rawDiscount) && rawDiscount > 0 && rawDiscount < 100
-            ? Math.round(rawDiscount * 100) / 100
-            : DEFAULT_TURBINAR_MASTER_PRICING.packageDiscountPct;
-        return { story48hPrice, packageDiscountPct, updatedAt: parsed.updatedAt };
-      }
-    } catch {
-      // ignore
-    }
-    return DEFAULT_TURBINAR_MASTER_PRICING;
-  });
+  const [turbinarMasterPricing, setTurbinarMasterPricing] = useState<TurbinarMasterPricing>(
+    DEFAULT_TURBINAR_MASTER_PRICING
+  );
 
   const [turbinarAds, setTurbinarAds] = useState<TurbinarAdDoc[]>([]);
   const [publicStoreBoosts, setPublicStoreBoosts] = useState<Record<string, PublicStoreBoostDoc>>(
@@ -675,30 +390,11 @@ export default function App() {
   const [storeReviews, setStoreReviews] = useState<StoreReview[]>([]);
   const [reviewOrderTarget, setReviewOrderTarget] = useState<OrderRecord | null>(null);
 
-  const [masterPixKey, setMasterPixKey] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.MASTER_PIX) || DEFAULT_MASTER_PIX_KEY;
-    } catch {
-      return DEFAULT_MASTER_PIX_KEY;
-    }
-  });
+  const [masterPixKey, setMasterPixKey] = useState<string>(DEFAULT_MASTER_PIX_KEY);
 
-  const [masterWhatsapp, setMasterWhatsapp] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.MASTER_WA) || DEFAULT_MASTER_WHATSAPP;
-    } catch {
-      return DEFAULT_MASTER_WHATSAPP;
-    }
-  });
+  const [masterWhatsapp, setMasterWhatsapp] = useState<string>(DEFAULT_MASTER_WHATSAPP);
 
-  const [storeAdsEnabled, setStoreAdsEnabled] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.STORE_ADS_ENABLED);
-      return saved === null ? true : saved === '1';
-    } catch {
-      return true;
-    }
-  });
+  const [storeAdsEnabled, setStoreAdsEnabled] = useState<boolean>(true);
 
   const handleToggleStoreAdsEnabled = () => {
     setStoreAdsEnabled((prev) => {
@@ -748,26 +444,7 @@ export default function App() {
   const [isRoleResolved, setIsRoleResolved] = useState<boolean>(false);
   const [isMasterUnlocked, setIsMasterUnlocked] = useState<boolean>(false);
   const [activeRouteGate, setActiveRouteGate] = useState<'admin' | 'gestao' | null>(null);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
-      if (saved !== null) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return INITIAL_NOTIFICATIONS;
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifications));
-    } catch {
-      // ignore
-    }
-  }, [notifications]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [showSplash, setShowSplash] = useState(false);
   const [isCouponsPopupOpen, setIsCouponsPopupOpen] = useState(false);
   const [isNeighborhoodModalOpen, setIsNeighborhoodModalOpen] = useState(false);
@@ -797,13 +474,7 @@ export default function App() {
   const [profilePhotoError, setProfilePhotoError] = useState(false);
   const [isProfileSigningOut, setIsProfileSigningOut] = useState(false);
   const [isAccountPhotoModalOpen, setIsAccountPhotoModalOpen] = useState(false);
-  const [isCustomerVitrineEnabled, setIsCustomerVitrineEnabled] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.CUSTOMER_VITRINE_ENABLED) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [isCustomerVitrineEnabled, setIsCustomerVitrineEnabled] = useState<boolean>(false);
   const [isBusinessSignupOpen, setIsBusinessSignupOpen] = useState<boolean>(false);
   const [isPartnerAuthOpen, setIsPartnerAuthOpen] = useState<boolean>(false);
   const [isPartnerStoreOwner, setIsPartnerStoreOwner] = useState(false);
@@ -862,105 +533,116 @@ export default function App() {
     setProfilePhotoError(false);
   }, [activeUserPhotoUrl]);
 
-  // Carrega foto, nome editado e preferência de avatar isolados por conta (evita vazamento entre usuários).
+  // Carrega perfil, foto, nome, avatar, endereço, bairro e stories vistos da nuvem (Firestore).
   useEffect(() => {
     const uid = authUser?.uid || null;
-    const scopeKey = uid || 'guest';
     let cancelled = false;
-    try {
-      const scopedPhotoKey = `${STORAGE_KEYS.CUSTOMER_PHOTO}_${scopeKey}`;
-      let savedPhoto = localStorage.getItem(scopedPhotoKey);
-      if (!savedPhoto && uid) {
-        const legacyPhoto = localStorage.getItem(STORAGE_KEYS.CUSTOMER_PHOTO);
-        const legacyOwner = localStorage.getItem(STORAGE_KEYS.CUSTOMER_PHOTO_OWNER);
-        if (legacyPhoto && (!legacyOwner || legacyOwner === uid)) {
-          savedPhoto = legacyPhoto;
-          localStorage.setItem(scopedPhotoKey, legacyPhoto);
-          localStorage.setItem(STORAGE_KEYS.CUSTOMER_PHOTO_OWNER, uid);
-        }
-      }
-      setCustomerPhotoUrl(savedPhoto && savedPhoto.trim() ? savedPhoto : null);
 
-      const savedName = localStorage.getItem(`${STORAGE_KEYS.CUSTOMER_NAME_PREFIX}${scopeKey}`);
-      setCustomerDisplayName(savedName && savedName.trim() ? savedName.trim() : null);
-
-      const savedPreferAvatar =
-        localStorage.getItem(`${STORAGE_KEYS.CUSTOMER_PREFER_AVATAR_PREFIX}${scopeKey}`) === '1';
-      setCustomerPreferAvatar(savedPreferAvatar);
-    } catch {
+    if (!uid) {
       setCustomerPhotoUrl(null);
       setCustomerDisplayName(null);
       setCustomerPreferAvatar(false);
+      setCustomerAvatarId('chef-laranja');
+      setViewedStoryIds([]);
+      return;
     }
 
-    if (uid) {
-      void getCustomerAvatarId(uid).then((savedAvatar) => {
-        if (!cancelled && savedAvatar) {
-          setCustomerAvatarId(savedAvatar);
+    void loadUserCloudProfile(uid).then((profile) => {
+      if (cancelled || !profile) return;
+
+      if (profile.photoUrl && isValidRemoteImageUrl(profile.photoUrl)) {
+        setCustomerPhotoUrl(profile.photoUrl.trim());
+      } else {
+        setCustomerPhotoUrl(null);
+      }
+
+      if (typeof profile.displayName === 'string' && profile.displayName.trim()) {
+        setCustomerDisplayName(profile.displayName.trim());
+      } else {
+        setCustomerDisplayName(null);
+      }
+
+      setCustomerPreferAvatar(Boolean(profile.preferAvatar));
+
+      if (profile.avatarId) {
+        setCustomerAvatarId(profile.avatarId);
+      }
+
+      if (profile.neighborhoodId && profile.neighborhoodId.trim()) {
+        const nextHood = profile.neighborhoodId.trim();
+        setSelectedNeighborhoodId(nextHood);
+        setHasChosenNeighborhood(true);
+        if (REDENCAO_NEIGHBORHOOD_OPTIONS.some((n) => n.id === nextHood)) {
+          setSelectedRedencaoNeighborhoodId(nextHood);
         }
+      }
+
+      if (Array.isArray(profile.viewedStoryIds)) {
+        setViewedStoryIds(profile.viewedStoryIds);
+      }
+
+      hydrateCustomerCloudAddressState({
+        uid,
+        checkoutCustomer: profile.checkoutCustomer,
+        savedAddresses: profile.savedAddresses,
       });
-    } else {
-      setCustomerAvatarId('chef-laranja');
-    }
+
+      if (profile.checkoutCustomer?.enderecoNumero?.trim()) {
+        setSavedCustomerStreet(profile.checkoutCustomer.enderecoNumero.trim());
+      }
+    });
+
+    void getCustomerAvatarId(uid).then((savedAvatar) => {
+      if (!cancelled && savedAvatar) {
+        setCustomerAvatarId(savedAvatar);
+      }
+    });
 
     return () => {
       cancelled = true;
     };
   }, [authUser?.uid]);
 
-  const handleSaveCustomerPhoto = (dataUrl: string): boolean => {
-    const uid = authUser?.uid || null;
-    const scopeKey = uid || 'guest';
-    try {
-      localStorage.setItem(`${STORAGE_KEYS.CUSTOMER_PHOTO}_${scopeKey}`, dataUrl);
-      if (uid) {
-        localStorage.setItem(STORAGE_KEYS.CUSTOMER_PHOTO_OWNER, uid);
-      }
-      setCustomerPhotoUrl(dataUrl);
-      return true;
-    } catch {
+  const handleSaveCustomerPhoto = (photoUrl: string): boolean => {
+    const cleanUrl = photoUrl.trim();
+    if (!isValidRemoteImageUrl(cleanUrl)) {
       return false;
     }
+    const uid = authUser?.uid || null;
+    setCustomerPhotoUrl(cleanUrl);
+    if (uid) {
+      void saveUserCloudProfilePatch(uid, { photoUrl: cleanUrl });
+    }
+    return true;
   };
 
   const handleClearCustomerPhoto = () => {
     const uid = authUser?.uid || null;
-    const scopeKey = uid || 'guest';
-    try {
-      localStorage.removeItem(`${STORAGE_KEYS.CUSTOMER_PHOTO}_${scopeKey}`);
-      if (uid && localStorage.getItem(STORAGE_KEYS.CUSTOMER_PHOTO_OWNER) === uid) {
-        localStorage.removeItem(STORAGE_KEYS.CUSTOMER_PHOTO);
-        localStorage.removeItem(STORAGE_KEYS.CUSTOMER_PHOTO_OWNER);
-      }
-    } catch {
-      // ignore storage errors
-    }
+    const previousUrl = customerPhotoUrl;
     setCustomerPhotoUrl(null);
+    if (previousUrl) {
+      void deleteStorageImageByUrl(previousUrl);
+    }
+    if (uid) {
+      void saveUserCloudProfilePatch(uid, { photoUrl: '' });
+    }
   };
 
   const handleTogglePreferAvatar = (useAvatar: boolean) => {
-    const scopeKey = authUser?.uid || 'guest';
+    const uid = authUser?.uid || null;
     setCustomerPreferAvatar(useAvatar);
-    try {
-      if (useAvatar) {
-        localStorage.setItem(`${STORAGE_KEYS.CUSTOMER_PREFER_AVATAR_PREFIX}${scopeKey}`, '1');
-      } else {
-        localStorage.removeItem(`${STORAGE_KEYS.CUSTOMER_PREFER_AVATAR_PREFIX}${scopeKey}`);
-      }
-    } catch {
-      // ignore storage errors
+    if (uid) {
+      void saveUserCloudProfilePatch(uid, { preferAvatar: useAvatar });
     }
   };
 
   const handleSaveCustomerDisplayName = async (rawName: string): Promise<boolean> => {
-    const scopeKey = authUser?.uid || 'guest';
+    const uid = authUser?.uid || null;
     try {
       const cleanName = await updateCustomerDisplayName(rawName);
       setCustomerDisplayName(cleanName);
-      try {
-        localStorage.setItem(`${STORAGE_KEYS.CUSTOMER_NAME_PREFIX}${scopeKey}`, cleanName);
-      } catch {
-        // ignore storage errors
+      if (uid) {
+        void saveUserCloudProfilePatch(uid, { displayName: cleanName });
       }
       return true;
     } catch {
@@ -1470,16 +1152,7 @@ export default function App() {
     };
   }, [isManagementViewActive]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEYS.CUSTOMER_VITRINE_ENABLED,
-        isCustomerVitrineEnabled ? '1' : '0'
-      );
-    } catch {
-      // ignore
-    }
-  }, [isCustomerVitrineEnabled]);
+
 
   useEffect(() => {
     return subscribeAppLaunchConfig((remoteEnabled) => {
@@ -1514,11 +1187,7 @@ export default function App() {
       setIsDemoNoticeOpen(false);
       return;
     }
-    try {
-      if (window.sessionStorage.getItem(DEMO_NOTICE_SESSION_KEY) === '1') return;
-    } catch {
-      // ignore storage errors
-    }
+    if (demoNoticeSeenThisSession) return;
     setIsDemoNoticeOpen(true);
   }, [isDemoMode]);
 
@@ -1956,201 +1625,7 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart));
-    } catch {
-      // ignore
-    }
-  }, [cart]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
-    } catch {
-      // ignore
-    }
-  }, [orders]);
-
-  useEffect(() => {
-    try {
-      if (activeCouponId) localStorage.setItem(STORAGE_KEYS.COUPON, activeCouponId);
-      else localStorage.removeItem(STORAGE_KEYS.COUPON);
-    } catch {
-      // ignore
-    }
-  }, [activeCouponId]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.NEIGHBORHOOD, selectedNeighborhoodId);
-    } catch {
-      // ignore
-    }
-  }, [selectedNeighborhoodId]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEYS.NEIGHBORHOOD_CHOSEN,
-        hasChosenNeighborhood ? '1' : '0'
-      );
-    } catch {
-      // ignore
-    }
-  }, [hasChosenNeighborhood]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(stores));
-    } catch {
-      // ignore
-    }
-  }, [stores]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.COUPONS_LIST, JSON.stringify(coupons));
-    } catch {
-      // ignore
-    }
-  }, [coupons]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.COMMISSION, String(commissionPct));
-    } catch {
-      // ignore
-    }
-  }, [commissionPct]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.STORIES, JSON.stringify(stories));
-    } catch {
-      // ignore
-    }
-  }, [stories]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.VIEWED_STORIES, JSON.stringify(viewedStoryIds));
-    } catch {
-      // ignore
-    }
-  }, [viewedStoryIds]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.BOOST_PACKAGES, JSON.stringify(boostPackages));
-    } catch {
-      // ignore
-    }
-  }, [boostPackages]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.BOOST_REQUESTS, JSON.stringify(boostRequests));
-    } catch {
-      // ignore
-    }
-  }, [boostRequests]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.MASTER_PIX, masterPixKey);
-    } catch {
-      // ignore
-    }
-  }, [masterPixKey]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.MASTER_WA, masterWhatsapp);
-    } catch {
-      // ignore
-    }
-  }, [masterWhatsapp]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PROMO_CARDS, JSON.stringify(promoCards));
-    } catch {
-      // ignore
-    }
-  }, [promoCards]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PROMO_BOOST_CONFIG, JSON.stringify(promoBoostConfig));
-    } catch {
-      // ignore
-    }
-  }, [promoBoostConfig]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEYS.TURBINAR_MASTER_PRICING,
-        JSON.stringify(turbinarMasterPricing)
-      );
-    } catch {
-      // ignore
-    }
-  }, [turbinarMasterPricing]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.STORE_ADS_ENABLED, storeAdsEnabled ? '1' : '0');
-    } catch {
-      // ignore
-    }
-  }, [storeAdsEnabled]);
-
-  useEffect(() => {
-    const onStorageSync = (e: StorageEvent) => {
-      if (!e.newValue) return;
-      try {
-        if (e.key === STORAGE_KEYS.STORES) {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) setStores(parsed);
-        } else if (e.key === STORAGE_KEYS.STORIES) {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) setStories(parsed);
-        } else if (e.key === STORAGE_KEYS.BOOST_PACKAGES) {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) setBoostPackages(parsed);
-        } else if (e.key === STORAGE_KEYS.BOOST_REQUESTS) {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) setBoostRequests(parsed);
-        } else if (e.key === STORAGE_KEYS.PROMO_CARDS) {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) setPromoCards(parsed);
-        } else if (e.key === STORAGE_KEYS.PROMO_BOOST_CONFIG) {
-          const parsed = JSON.parse(e.newValue);
-          if (parsed && typeof parsed === 'object') setPromoBoostConfig(parsed);
-        } else if (e.key === STORAGE_KEYS.TURBINAR_MASTER_PRICING) {
-          const parsed = JSON.parse(e.newValue);
-          if (parsed && typeof parsed === 'object') setTurbinarMasterPricing(parsed);
-        } else if (e.key === STORAGE_KEYS.COUPONS_LIST) {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) setCoupons(parsed);
-        } else if (e.key === STORAGE_KEYS.MASTER_PIX) {
-          setMasterPixKey(e.newValue);
-        } else if (e.key === STORAGE_KEYS.MASTER_WA) {
-          setMasterWhatsapp(e.newValue);
-        } else if (e.key === STORAGE_KEYS.COMMISSION) {
-          setCommissionPct(Number(e.newValue) || 10);
-        } else if (e.key === STORAGE_KEYS.STORE_ADS_ENABLED) {
-          setStoreAdsEnabled(e.newValue === '1');
-        }
-      } catch {
-        // ignore malformed storage sync
-      }
-    };
-    window.addEventListener('storage', onStorageSync);
-    return () => window.removeEventListener('storage', onStorageSync);
-  }, []);
 
   const availableNeighborhoods = useMemo<Neighborhood[]>(() => {
     const seen = new Set<string>();
@@ -5487,6 +4962,9 @@ export default function App() {
             setSelectedRedencaoNeighborhoodId(option.id);
             setSelectedNeighborhoodId(option.id);
             setHasChosenNeighborhood(true);
+            if (authUser?.uid) {
+              void saveUserCloudProfilePatch(authUser.uid, { neighborhoodId: option.id });
+            }
           }}
         />
       ) : isSaboroAdsOwnerOpen ? (
@@ -6649,9 +6127,14 @@ export default function App() {
           initialStoryId={activeStoryId}
           onClose={() => setActiveStoryId(null)}
           onMarkViewed={(storyId) => {
-            setViewedStoryIds((prev) =>
-              prev.includes(storyId) ? prev : [...prev, storyId]
-            );
+            setViewedStoryIds((prev) => {
+              if (prev.includes(storyId)) return prev;
+              const next = [...prev, storyId];
+              if (authUser?.uid) {
+                void saveUserCloudProfilePatch(authUser.uid, { viewedStoryIds: next });
+              }
+              return next;
+            });
           }}
           onOpenOffer={(story) => {
             setActiveStoryId(null);
@@ -6697,7 +6180,12 @@ export default function App() {
         onSaveCustomPhoto={handleSaveCustomerPhoto}
         onClearCustomPhoto={handleClearCustomerPhoto}
         onSaveDisplayName={handleSaveCustomerDisplayName}
-        onSelectAvatar={(novoAvatarId) => setCustomerAvatarId(novoAvatarId)}
+        onSelectAvatar={(novoAvatarId) => {
+          setCustomerAvatarId(novoAvatarId);
+          if (authUser?.uid) {
+            void saveUserCloudProfilePatch(authUser.uid, { avatarId: novoAvatarId });
+          }
+        }}
         onTogglePreferAvatar={handleTogglePreferAvatar}
         onOpenFullProfile={() => setActiveTab('perfil')}
         onOpenPartnerPortal={canShowStorePanelButton ? handleOpenPartnerPortal : undefined}
@@ -6727,6 +6215,9 @@ export default function App() {
           setSelectedNeighborhoodId(neighborhoodId);
           setSelectedRedencaoNeighborhoodId(neighborhoodId);
           setHasChosenNeighborhood(true);
+          if (authUser?.uid) {
+            void saveUserCloudProfilePatch(authUser.uid, { neighborhoodId });
+          }
         }}
         onOpenNeighborhoodModal={() => {
           setIsNeighborhoodModalOpen(true);
@@ -6756,6 +6247,9 @@ export default function App() {
           setSelectedNeighborhoodId(neighborhood.id);
           setSelectedRedencaoNeighborhoodId(neighborhood.id);
           setHasChosenNeighborhood(true);
+          if (authUser?.uid) {
+            void saveUserCloudProfilePatch(authUser.uid, { neighborhoodId: neighborhood.id });
+          }
           if (closeAfter) {
             setIsNeighborhoodModalOpen(false);
             showToast(
@@ -6769,6 +6263,9 @@ export default function App() {
           setSelectedNeighborhoodId(neighborhood.id);
           setSelectedRedencaoNeighborhoodId(neighborhood.id);
           setHasChosenNeighborhood(true);
+          if (authUser?.uid) {
+            void saveUserCloudProfilePatch(authUser.uid, { neighborhoodId: neighborhood.id });
+          }
         }}
         onToast={showToast}
       />
@@ -6845,11 +6342,7 @@ export default function App() {
       <DemoModeNoticeModal
         isOpen={isDemoMode && isDemoNoticeOpen}
         onAcknowledge={() => {
-          try {
-            window.sessionStorage.setItem(DEMO_NOTICE_SESSION_KEY, '1');
-          } catch {
-            // ignore storage errors
-          }
+          demoNoticeSeenThisSession = true;
           setIsDemoNoticeOpen(false);
         }}
       />

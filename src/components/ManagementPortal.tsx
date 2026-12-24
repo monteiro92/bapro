@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowLeft, ArrowRight, LogOut, ShieldCheck, Sparkles, Store } from 'lucide-react';
+import { ArrowLeft, ArrowRight, LogOut, ShieldCheck, Store } from 'lucide-react';
 import { isVerifiedAdminUser } from '../firebase';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 
@@ -178,7 +178,12 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
                   onClick={onEnterDemoMode}
                   className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-[#FFF7EC] border border-[#E5CFA9] hover:bg-[#F7EBDC] active:scale-[0.99] text-xs sm:text-sm font-extrabold text-[#7A3E00] inline-flex items-center justify-center gap-2 transition cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4 shrink-0 text-[#B45309]" />
+                  <img
+                    src="/pwa-512x512.png?v=3"
+                    alt=""
+                    aria-hidden="true"
+                    className="w-5 h-5 rounded-full object-cover object-top bg-[#FFF6E0] shrink-0"
+                  />
                   <span>Entrar no Modo Demo (Saborô Demo)</span>
                 </button>
               )}

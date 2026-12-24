@@ -36,6 +36,7 @@ import {
   FreeAdDurationDays,
   FreeAdGrantDoc,
   FreeAdSpaceKey,
+  MenuItem,
   PromoBoostConfig,
   PromoCarouselCard,
   PromoStory,
@@ -1913,6 +1914,227 @@ export async function syncDestaqueAtivoForFreeAdFirestore(input: {
     return true;
   } catch (error) {
     console.warn('Não foi possível sincronizar destaque patrocinado grátis:', error);
+    return false;
+  }
+}
+
+// ---------- Cloud Store Menu Items (stores/{storeId}/menu_items/{itemId}) ----------
+
+function sanitizeRemotePhotoUrl(url?: string): string {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed || /^data:/i.test(trimmed)) return '';
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')) {
+    return trimmed.slice(0, 600);
+  }
+  return '';
+}
+
+export function subscribeStoreMenuItems(
+  storeId: string,
+  onData: (items: MenuItem[]) => void
+): Unsubscribe {
+  const cleanStoreId = sanitizeId(storeId, '');
+  if (!cleanStoreId) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(collection(db, 'stores', cleanStoreId, 'menu_items'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((snap) => snap.data() as MenuItem)
+        .filter((it) => it && typeof it.id === 'string' && typeof it.name === 'string');
+      onData(list);
+    },
+    (error) => {
+      console.warn('Cardápio na nuvem indisponível no momento:', error);
+    }
+  );
+}
+
+export async function saveStoreMenuItemFirestore(
+  storeId: string,
+  item: MenuItem
+): Promise<boolean> {
+  const user = auth.currentUser;
+  const cleanStoreId = sanitizeId(storeId, '');
+  const cleanItemId = sanitizeId(item.id, `item-${Date.now()}`);
+  if (!user || !cleanStoreId) return false;
+  if (!isVerifiedAdminUser(user) && user.uid !== cleanStoreId) return false;
+
+  const payload: Record<string, unknown> = {
+    id: cleanItemId,
+    name: clampStr(item.name || 'Produto', 'Produto', 1, 140),
+    description: clampStr(item.description || '', 'Preparado na hora', 0, 500),
+    price: Math.max(0, Math.min(100000, Number(item.price) || 0)),
+    imageUrl: sanitizeRemotePhotoUrl(item.imageUrl),
+    available: item.available !== false,
+    updatedAt: serverTimestamp(),
+  };
+  if (item.tag) payload.tag = clampStr(item.tag, '', 0, 40);
+  if (typeof item.isOfferActive === 'boolean') payload.isOfferActive = item.isOfferActive;
+  if (typeof item.offerPrice === 'number' && Number.isFinite(item.offerPrice) && item.offerPrice > 0) {
+    payload.offerPrice = Math.min(100000, Math.max(0, item.offerPrice));
+  }
+  if (item.offerLabel) payload.offerLabel = clampStr(item.offerLabel, '', 0, 60);
+
+  try {
+    await setDoc(doc(db, 'stores', cleanStoreId, 'menu_items', cleanItemId), payload, {
+      merge: true,
+    });
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar produto no Firestore:', error);
+    return false;
+  }
+}
+
+export async function deleteStoreMenuItemFirestore(
+  storeId: string,
+  itemId: string
+): Promise<boolean> {
+  const user = auth.currentUser;
+  const cleanStoreId = sanitizeId(storeId, '');
+  const cleanItemId = sanitizeId(itemId, '');
+  if (!user || !cleanStoreId || !cleanItemId) return false;
+  if (!isVerifiedAdminUser(user) && user.uid !== cleanStoreId) return false;
+
+  try {
+    await deleteDoc(doc(db, 'stores', cleanStoreId, 'menu_items', cleanItemId));
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível excluir produto no Firestore:', error);
+    return false;
+  }
+}
+
+// ---------- Cloud User Profile / Addresses / Preferences (users/{uid}) ----------
+
+export interface CloudSavedAddress {
+  id: string;
+  label: string;
+  cityState: string;
+  neighborhoodId: string;
+  neighborhoodLabel: string;
+  streetAddress: string;
+  referencePoint?: string;
+}
+
+export interface CloudCheckoutCustomer {
+  nome?: string;
+  whatsapp?: string;
+  enderecoNumero?: string;
+  referencia?: string;
+}
+
+export interface CloudUserProfileDoc {
+  uid: string;
+  avatarId?: string;
+  photoUrl?: string;
+  displayName?: string;
+  preferAvatar?: boolean;
+  neighborhoodId?: string;
+  savedAddresses?: CloudSavedAddress[];
+  checkoutCustomer?: CloudCheckoutCustomer;
+  viewedStoryIds?: string[];
+  waitlistCities?: string[];
+}
+
+export async function loadUserCloudProfile(uid: string): Promise<CloudUserProfileDoc | null> {
+  if (!uid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    return snap.data() as CloudUserProfileDoc;
+  } catch (error) {
+    console.warn('Não foi possível carregar perfil na nuvem:', error);
+    return null;
+  }
+}
+
+export async function saveUserCloudProfilePatch(
+  uid: string,
+  patch: Partial<Omit<CloudUserProfileDoc, 'uid'>>
+): Promise<boolean> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !uid || currentUser.uid !== uid) return false;
+
+  const cleanPatch: Record<string, unknown> = {
+    uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (patch.avatarId !== undefined) cleanPatch.avatarId = String(patch.avatarId).slice(0, 40);
+  if (patch.photoUrl !== undefined) {
+    cleanPatch.photoUrl = sanitizeRemotePhotoUrl(patch.photoUrl);
+  }
+  if (patch.displayName !== undefined) {
+    cleanPatch.displayName = clampStr(patch.displayName, '', 0, 80);
+  }
+  if (patch.preferAvatar !== undefined) {
+    cleanPatch.preferAvatar = Boolean(patch.preferAvatar);
+  }
+  if (patch.neighborhoodId !== undefined) {
+    cleanPatch.neighborhoodId = clampStr(patch.neighborhoodId, '', 0, 80);
+  }
+  if (Array.isArray(patch.savedAddresses)) {
+    cleanPatch.savedAddresses = patch.savedAddresses.slice(0, 20).map((addr) => ({
+      id: sanitizeId(addr.id, `addr-${Date.now()}`),
+      label: clampStr(addr.label || 'Casa', 'Casa', 1, 40),
+      cityState: clampStr(addr.cityState || 'Redenção - PA', 'Redenção - PA', 1, 80),
+      neighborhoodId: clampStr(addr.neighborhoodId || 'centro-redencao', 'centro-redencao', 1, 80),
+      neighborhoodLabel: clampStr(addr.neighborhoodLabel || 'Centro', 'Centro', 1, 100),
+      streetAddress: clampStr(addr.streetAddress || '', '', 0, 200),
+      ...(addr.referencePoint ? { referencePoint: clampStr(addr.referencePoint, '', 0, 160) } : {}),
+    }));
+  }
+  if (patch.checkoutCustomer !== undefined) {
+    cleanPatch.checkoutCustomer = {
+      nome: clampStr(patch.checkoutCustomer.nome || '', '', 0, 120),
+      whatsapp: clampStr(patch.checkoutCustomer.whatsapp || '', '', 0, 30),
+      enderecoNumero: clampStr(patch.checkoutCustomer.enderecoNumero || '', '', 0, 200),
+      referencia: clampStr(patch.checkoutCustomer.referencia || '', '', 0, 160),
+    };
+  }
+  if (Array.isArray(patch.viewedStoryIds)) {
+    cleanPatch.viewedStoryIds = patch.viewedStoryIds.slice(-100).map((id) => String(id).slice(0, 80));
+  }
+  if (Array.isArray(patch.waitlistCities)) {
+    cleanPatch.waitlistCities = patch.waitlistCities.slice(0, 30).map((c) => String(c).slice(0, 80));
+  }
+
+  try {
+    await setDoc(doc(db, 'users', uid), cleanPatch, { merge: true });
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar perfil na nuvem:', error);
+    return false;
+  }
+}
+
+export async function saveUserRouletteCloudState(
+  uid: string,
+  storeId: string,
+  payload: Record<string, unknown>
+): Promise<boolean> {
+  const currentUser = auth.currentUser;
+  const cleanStoreId = sanitizeId(storeId, '');
+  if (!currentUser || !uid || currentUser.uid !== uid || !cleanStoreId) return false;
+  try {
+    await setDoc(
+      doc(db, 'users', uid, 'roulette_state', cleanStoreId),
+      {
+        ...payload,
+        storeId: cleanStoreId,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar estado da roleta na nuvem:', error);
     return false;
   }
 }

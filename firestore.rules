@@ -88,23 +88,55 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Customer profile: each authenticated user can read and update only their own avatar.
+    // Customer profile: each authenticated user can read and update only their own profile & preferences.
     match /users/{userId} {
+      function isValidUserProfile(data) {
+        return data.keys().hasAll(['uid', 'updatedAt']) &&
+          data.keys().hasOnly([
+            'uid', 'avatarId', 'photoUrl', 'displayName', 'preferAvatar',
+            'neighborhoodId', 'savedAddresses', 'checkoutCustomer',
+            'viewedStoryIds', 'waitlistCities', 'updatedAt'
+          ]) &&
+          data.uid == request.auth.uid &&
+          (!('avatarId' in data) || data.avatarId in ['chef-laranja', 'burger-lover', 'pizza-fan', 'motoboy-turbo', 'cliente-vip', 'acai-energy', 'sorriso-sabor', 'churras-brasa']) &&
+          (!('photoUrl' in data) || (
+            data.photoUrl is string &&
+            data.photoUrl.size() <= 600 &&
+            (data.photoUrl == '' || data.photoUrl.matches('^https?://.*') || data.photoUrl.matches('^/.*'))
+          )) &&
+          (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80)) &&
+          (!('preferAvatar' in data) || data.preferAvatar is bool) &&
+          (!('neighborhoodId' in data) || (data.neighborhoodId is string && data.neighborhoodId.size() <= 80)) &&
+          (!('savedAddresses' in data) || (data.savedAddresses is list && data.savedAddresses.size() <= 20)) &&
+          (!('checkoutCustomer' in data) || (
+            data.checkoutCustomer is map &&
+            data.checkoutCustomer.keys().hasOnly(['nome', 'whatsapp', 'enderecoNumero', 'referencia'])
+          )) &&
+          (!('viewedStoryIds' in data) || (data.viewedStoryIds is list && data.viewedStoryIds.size() <= 100)) &&
+          (!('waitlistCities' in data) || (data.waitlistCities is list && data.waitlistCities.size() <= 30)) &&
+          data.updatedAt == request.time;
+      }
+
       allow get: if isSignedIn() && request.auth.uid == userId;
       allow list: if false;
       allow create: if isSignedIn() &&
         request.auth.uid == userId &&
-        request.resource.data.keys().hasAll(['uid', 'avatarId', 'updatedAt']) &&
-        request.resource.data.keys().hasOnly(['uid', 'avatarId', 'updatedAt']) &&
-        request.resource.data.uid == request.auth.uid &&
-        request.resource.data.avatarId in ['chef-laranja', 'burger-lover', 'pizza-fan', 'motoboy-turbo', 'cliente-vip', 'acai-energy', 'sorriso-sabor', 'churras-brasa'] &&
-        request.resource.data.updatedAt == request.time;
+        isValidUserProfile(request.resource.data);
       allow update: if isSignedIn() &&
         request.auth.uid == userId &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['avatarId', 'updatedAt']) &&
-        request.resource.data.avatarId in ['chef-laranja', 'burger-lover', 'pizza-fan', 'motoboy-turbo', 'cliente-vip', 'acai-energy', 'sorriso-sabor', 'churras-brasa'] &&
-        request.resource.data.updatedAt == request.time;
+        isValidUserProfile(request.resource.data);
       allow delete: if false;
+
+      match /roulette_state/{storeId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+          request.auth.uid == userId &&
+          isValidId(storeId) &&
+          request.resource.data.keys().hasOnly(['storeId', 'dailyState', 'wonCoupon', 'updatedAt']) &&
+          request.resource.data.storeId == storeId &&
+          request.resource.data.updatedAt == request.time;
+        allow delete: if isSignedIn() && request.auth.uid == userId;
+      }
     }
 
     // 4. Partner Stores Collection (PII isolated to owner & admin; strict profile & block separation)
@@ -223,6 +255,46 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      // Cloud Menu Items Subcollection (public read for customers; owner/admin write; no base64 URLs)
+      match /menu_items/{itemId} {
+        function isValidMenuItem(data) {
+          return isValidId(storeId) &&
+            isValidId(itemId) &&
+            data.keys().hasAll(['id', 'name', 'price', 'available', 'updatedAt']) &&
+            data.keys().hasOnly([
+              'id', 'name', 'description', 'price', 'imageUrl', 'available',
+              'tag', 'isOfferActive', 'offerPrice', 'offerLabel', 'updatedAt'
+            ]) &&
+            data.id == itemId &&
+            isNonEmptyString(data.name, 140) &&
+            (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+            (data.price is int || data.price is float) &&
+            data.price >= 0 &&
+            data.price <= 100000 &&
+            data.available is bool &&
+            (!('imageUrl' in data) || (
+              data.imageUrl is string &&
+              data.imageUrl.size() <= 600 &&
+              (data.imageUrl == '' || data.imageUrl.matches('^https?://.*') || data.imageUrl.matches('^/.*'))
+            )) &&
+            (!('tag' in data) || (data.tag is string && data.tag.size() <= 40)) &&
+            (!('isOfferActive' in data) || data.isOfferActive is bool) &&
+            (!('offerPrice' in data) || (
+              (data.offerPrice is int || data.offerPrice is float) &&
+              data.offerPrice >= 0 &&
+              data.offerPrice <= 100000
+            )) &&
+            (!('offerLabel' in data) || (data.offerLabel is string && data.offerLabel.size() <= 60)) &&
+            data.updatedAt == request.time;
+        }
+
+        allow get, list: if true;
+        allow create, update: if isSignedIn() &&
+          (isAdmin() || isOwnStore(storeId)) &&
+          isValidMenuItem(request.resource.data);
+        allow delete: if isSignedIn() && (isAdmin() || isOwnStore(storeId));
+      }
     }
 
     // Public non-PII store status mirror (aberta, bloqueada, adsTabEnabled)

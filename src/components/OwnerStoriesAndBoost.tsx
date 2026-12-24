@@ -1,4 +1,9 @@
 import React, { useState } from 'react';
+import {
+  mapStorageUploadError,
+  processImageForUpload,
+  uploadImageToFirebaseStorage,
+} from '../utils/imageUpload';
 import { Check, Copy, ExternalLink, ImagePlus, Sparkles, Trash2 } from 'lucide-react';
 import {
   formatBRL,
@@ -53,21 +58,26 @@ export const OwnerStoriesSection: React.FC<OwnerStoriesSectionProps> = ({
   const [couponCode, setCouponCode] = useState('');
   const [imageUrl, setImageUrl] = useState(defaultPreset);
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      onToast('Selecione uma imagem válida (JPG, PNG ou WebP).');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageUrl(reader.result);
-        onToast('Imagem carregada para o Story!');
+    try {
+      const processed = await processImageForUpload(file);
+      try {
+        const uploaded = await uploadImageToFirebaseStorage({
+          blob: processed.blob,
+          prefix: 'story',
+          storeId: store.id,
+        });
+        setImageUrl(uploaded.url);
+        onToast('Imagem enviada para o Story na nuvem!');
+      } finally {
+        URL.revokeObjectURL(processed.previewUrl);
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (error) {
+      onToast(mapStorageUploadError(error));
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {

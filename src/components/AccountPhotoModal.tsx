@@ -13,6 +13,12 @@ import {
   X,
 } from 'lucide-react';
 import { AvatarBadge, SeletorAvatarPerfil, type AvatarSaboroId } from './SeletorAvatarPerfil';
+import {
+  deleteStorageImageByUrl,
+  mapStorageUploadError,
+  processImageForUpload,
+  uploadImageToFirebaseStorage,
+} from '../utils/imageUpload';
 
 interface AccountPhotoModalProps {
   isOpen: boolean;
@@ -38,48 +44,7 @@ interface AccountPhotoModalProps {
   onToast: (msg: string) => void;
 }
 
-const MAX_DATA_URL_LENGTH = 420_000;
 
-async function compressProfileImage(file: File): Promise<string> {
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('Falha ao ler imagem'));
-      image.src = objectUrl;
-    });
-
-    const targetSize = 256;
-    const canvas = document.createElement('canvas');
-    canvas.width = targetSize;
-    canvas.height = targetSize;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas indisponível');
-
-    const minSide = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
-    if (!minSide || !Number.isFinite(minSide)) {
-      throw new Error('Dimensões inválidas');
-    }
-    const sx = Math.max(0, ((img.naturalWidth || img.width) - minSide) / 2);
-    const sy = Math.max(0, ((img.naturalHeight || img.height) - minSide) / 2);
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, targetSize, targetSize);
-    ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, targetSize, targetSize);
-
-    let dataUrl = canvas.toDataURL('image/jpeg', 0.84);
-    if (dataUrl.length > MAX_DATA_URL_LENGTH) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.68);
-    }
-    if (!dataUrl || dataUrl.length < 32 || dataUrl.length > MAX_DATA_URL_LENGTH) {
-      throw new Error('Imagem excedeu o tamanho suportado.');
-    }
-    return dataUrl;
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
 
 export const AccountPhotoModal: React.FC<AccountPhotoModalProps> = ({
   isOpen,
@@ -183,27 +148,34 @@ export const AccountPhotoModal: React.FC<AccountPhotoModalProps> = ({
     e.target.value = '';
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      onToast('Escolha uma imagem JPG, PNG ou WebP.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      onToast('Escolha uma foto de até 10 MB.');
-      return;
-    }
-
     setIsProcessingPhoto(true);
     try {
-      const dataUrl = await compressProfileImage(file);
-      const saved = onSaveCustomPhoto(dataUrl);
-      if (saved) {
-        onTogglePreferAvatar?.(false);
-        onToast('Foto de perfil atualizada!');
-      } else {
-        onToast('Não foi possível salvar a foto neste aparelho. Libere espaço e tente novamente.');
+      const processed = await processImageForUpload(file);
+      let uploadedUrl = '';
+      try {
+        const uploaded = await uploadImageToFirebaseStorage({
+          blob: processed.blob,
+          prefix: 'avatar',
+        });
+        uploadedUrl = uploaded.url;
+      } finally {
+        URL.revokeObjectURL(processed.previewUrl);
       }
-    } catch {
-      onToast('Não foi possível processar essa foto. Tente uma imagem JPG ou PNG.');
+
+      const previousPhotoUrl = activePhotoUrl || '';
+      const saved = onSaveCustomPhoto(uploadedUrl);
+      if (saved) {
+        if (previousPhotoUrl && previousPhotoUrl !== uploadedUrl) {
+          void deleteStorageImageByUrl(previousPhotoUrl, authUser?.uid);
+        }
+        onTogglePreferAvatar?.(false);
+        onToast('Foto de perfil salva na nuvem!');
+      } else {
+        void deleteStorageImageByUrl(uploadedUrl, authUser?.uid);
+        onToast('Não foi possível salvar a foto agora. Tente novamente.');
+      }
+    } catch (error) {
+      onToast(mapStorageUploadError(error));
     } finally {
       setIsProcessingPhoto(false);
     }

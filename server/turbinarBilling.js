@@ -194,7 +194,7 @@ export const DEMO_STORE_ID = 'gelae-demo-store';
 
 export const DEMO_STORE_DOC = {
   ownerId: DEMO_STORE_ID,
-  nome: 'Gelaê Demo',
+  nome: 'Saborô Demo',
   whatsapp: '94999990000',
   email: 'demo@gelae.app',
   aberta: true,

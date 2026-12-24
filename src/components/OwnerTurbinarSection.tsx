@@ -946,7 +946,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
       const paymentId = `demo-pix-${now}`;
       const durationHours = activeSpaceKey === 'story_48h' ? 48 : 168;
       const qrExpiresAt = new Date(now + 30 * 60000).toISOString();
-      const simulatedPayload = `00020126580014BR.GOV.BCB.PIX0136gelae-demo-${adId}5204000053039865802BR5910GELAE DEMO6009REDENCAO6304DEMO`;
+      const simulatedPayload = `00020126580014BR.GOV.BCB.PIX0136gelae-demo-${adId}5204000053039865802BR5911SABORO DEMO6009REDENCAO6304DEMO`;
       const subtitle =
         storyDraftPayload?.title ||
         (typeof promoCardPayload?.title === 'string' ? promoCardPayload.title : '') ||

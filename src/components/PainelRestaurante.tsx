@@ -1132,7 +1132,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                   <span>MODO DEMO</span>
                 </span>
                 <h2 className="text-sm font-extrabold text-[#3E2000]">
-                  Loja fictícia Gelaê Demo ativa
+                  Loja fictícia Saborô Demo ativa
                 </h2>
               </div>
               <p className="text-xs leading-relaxed text-[#6E4008]">

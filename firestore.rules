@@ -1295,5 +1295,53 @@ service cloud.firestore {
         isNonEmptyString(request.resource.data.updatedByEmail, 160);
       allow update, delete: if false;
     }
+
+    // Public non-PII free ad grants (read by Home/Owner to auto-expire ads; writes restricted to verified Master admins)
+    match /free_ad_grants/{storeId} {
+      function isValidFreeAdGrant(data) {
+        return isValidId(storeId) &&
+          data.keys().hasAll([
+            'storeId', 'storeName', 'city', 'spaces', 'durationDays',
+            'status', 'startedAt', 'endsAt', 'noAutoCharge', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'storeId', 'storeName', 'city', 'spaces', 'durationDays',
+            'status', 'startedAt', 'endsAt', 'noAutoCharge', 'createdAt', 'updatedAt', 'endedAt'
+          ]) &&
+          data.storeId == storeId &&
+          isNonEmptyString(data.storeName, 120) &&
+          data.city is string &&
+          data.city.size() <= 100 &&
+          data.spaces is list &&
+          data.spaces.size() >= 1 &&
+          data.spaces.size() <= 6 &&
+          data.spaces.hasOnly([
+            'stories', 'cards_topo', 'banner_topo',
+            'patrocinado', 'entrega_gratis', 'fome_20m'
+          ]) &&
+          data.durationDays in [3, 7, 30, 60] &&
+          data.status in ['active', 'ended', 'expired'] &&
+          isNonEmptyString(data.startedAt, 64) &&
+          isNonEmptyString(data.endsAt, 64) &&
+          data.noAutoCharge == true &&
+          isNonEmptyString(data.createdAt, 64) &&
+          isNonEmptyString(data.updatedAt, 64) &&
+          (!('endedAt' in data) || (data.endedAt is string && data.endedAt.size() <= 64));
+      }
+
+      allow get: if isValidId(storeId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(storeId) && isValidFreeAdGrant(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidId(storeId) &&
+        isValidFreeAdGrant(request.resource.data) &&
+        request.resource.data.storeId == resource.data.storeId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'storeName', 'city', 'spaces', 'durationDays', 'status',
+          'startedAt', 'endsAt', 'noAutoCharge', 'updatedAt', 'endedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(storeId);
+    }
   }
 }

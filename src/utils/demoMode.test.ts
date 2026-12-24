@@ -12,12 +12,12 @@ import {
   isDemoUser,
 } from './demoMode';
 
-test('createInitialDemoState creates Gelaê Demo store isolated from real data', () => {
+test('createInitialDemoState creates Saborô Demo store isolated from real data', () => {
   const fixedNow = Date.UTC(2026, 11, 14, 15, 0, 0);
   const state = createInitialDemoState(fixedNow);
 
   assert.equal(state.store.id, DEMO_STORE_ID);
-  assert.equal(state.store.name, 'Gelaê Demo');
+  assert.equal(state.store.name, 'Saborô Demo');
   assert.equal(state.store.isDemo, true);
   assert.equal(state.store.isOpen, true);
   assert.ok(state.store.menu.length >= 5);

@@ -179,7 +179,7 @@ export const ManagementPortal: React.FC<ManagementPortalProps> = ({
                   className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-[#FFF7EC] border border-[#E5CFA9] hover:bg-[#F7EBDC] active:scale-[0.99] text-xs sm:text-sm font-extrabold text-[#7A3E00] inline-flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4 shrink-0 text-[#B45309]" />
-                  <span>Entrar no Modo Demo (Gelaê Demo)</span>
+                  <span>Entrar no Modo Demo (Saborô Demo)</span>
                 </button>
               )}
             </div>

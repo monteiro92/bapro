@@ -363,7 +363,7 @@ export function HeaderSaboro({
                     >
                       <Store className="w-5 h-5 text-[#8A5600] shrink-0" strokeWidth={2.1} />
                       <span className="text-sm font-bold text-[#5C3000] whitespace-nowrap">
-                        Painel Gelaê Demo
+                        Painel Saborô Demo
                       </span>
                     </button>
                   )}

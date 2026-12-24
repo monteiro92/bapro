@@ -14,8 +14,8 @@ test('defines all 8 requested category palettes', () => {
 });
 
 test('auto-detects every food category accurately from category, name, or description', () => {
-  assert.equal(detectProductFlyerPalette({ name: 'Barca Tropical Gelaê 1L' })?.id, 'acai');
-  assert.equal(detectProductFlyerPalette({ name: 'Copo Açaí Gelaê 500ml' })?.id, 'acai');
+  assert.equal(detectProductFlyerPalette({ name: 'Barca Tropical Saborô 1L' })?.id, 'acai');
+  assert.equal(detectProductFlyerPalette({ name: 'Copo Açaí Saborô 500ml' })?.id, 'acai');
   assert.equal(detectProductFlyerPalette({ name: 'Pizza Calabresa Grande' })?.id, 'pizza');
   assert.equal(detectProductFlyerPalette({ name: 'X-Bacon Smash Duplo' })?.id, 'hamburguer');
   assert.equal(detectProductFlyerPalette({ name: 'Suco Natural de Laranja 500ml' })?.id, 'sucos');

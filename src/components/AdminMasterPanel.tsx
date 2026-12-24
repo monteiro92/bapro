@@ -28,6 +28,9 @@ import {
   BoostSpaceId,
   CategoryKey,
   Coupon,
+  FreeAdDurationDays,
+  FreeAdGrantDoc,
+  FreeAdSpaceKey,
   MenuItem,
   OrderStatus,
   PromoBoostConfig,
@@ -47,6 +50,7 @@ import { AdminMasterAsaasSection } from './AdminMasterAsaasSection';
 import { AdminMasterDivulgacaoSection } from './AdminMasterDivulgacaoSection';
 import { AdminMasterCidades } from './AdminMasterCidades';
 import { AdminMasterDestaques } from './AdminMasterDestaques';
+import { AdminMasterFreeAdsSection } from './AdminMasterFreeAdsSection';
 import { OwnerIsolatedPanel } from './OwnerIsolatedPanel';
 import { OwnerCouponInput } from './OwnerMenuAndCoupons';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
@@ -117,6 +121,15 @@ interface AdminMasterPanelProps {
   onToggleCustomerVitrine?: (nextEnabled: boolean) => Promise<void> | void;
   platformDemoModeEnabled?: boolean;
   onPlatformDemoModeChanged?: (enabled: boolean) => void;
+  freeAdGrants?: Record<string, FreeAdGrantDoc>;
+  freeAdNowMs?: number;
+  onActivateFreeAds?: (input: {
+    storeIds: string[];
+    durationDays: FreeAdDurationDays;
+    spaces: FreeAdSpaceKey[];
+  }) => Promise<void> | void;
+  onExtendFreeAd?: (storeId: string, addDays: FreeAdDurationDays) => Promise<void> | void;
+  onEndFreeAd?: (storeId: string) => Promise<void> | void;
   onToggleStoreBlocked?: (storeId: string) => void;
   onCreateMasterCoupon?: (input: {
     targetStoreId: string | 'all';
@@ -136,7 +149,7 @@ interface AdminMasterPanelProps {
   onToast: (msg: string) => void;
 }
 
-type MasterSubTab = 'stores' | 'launch' | 'boosts' | 'stories' | 'popup' | 'divulgacao' | 'payments' | 'settings';
+type MasterSubTab = 'stores' | 'launch' | 'boosts' | 'free_ads' | 'stories' | 'popup' | 'divulgacao' | 'payments' | 'settings';
 
 const CATEGORY_GRADIENTS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Lanches: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
@@ -200,6 +213,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onToggleCustomerVitrine,
   platformDemoModeEnabled = false,
   onPlatformDemoModeChanged,
+  freeAdGrants = {},
+  freeAdNowMs,
+  onActivateFreeAds,
+  onExtendFreeAd,
+  onEndFreeAd,
   onToggleStoreBlocked,
   onCreateMasterCoupon,
   authUser,
@@ -920,6 +938,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   ? `🚀 Cards, Destaques & PIX (${pendingBoostsCount})`
                   : '🚀 Cards, Destaques & PIX',
             },
+            { id: 'free_ads' as const, label: '🎁 Anúncios grátis' },
             { id: 'stories' as const, label: `📸 Stories Oficiais (${stories.length})` },
             { id: 'popup' as const, label: `🎟️ Todos os Cupons (${coupons.length})` },
             { id: 'divulgacao' as const, label: '📣 Divulgação' },
@@ -1339,6 +1358,19 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               <AdminMasterDestaques user={authUser} lojas={stores} onToast={onToast} />
             )}
           </div>
+        )}
+
+        {/* ABA ANÚNCIOS GRÁTIS */}
+        {masterSubTab === 'free_ads' && (
+          <AdminMasterFreeAdsSection
+            stores={stores}
+            grants={freeAdGrants}
+            nowMs={freeAdNowMs}
+            onActivateFreeAds={(input) => onActivateFreeAds?.(input)}
+            onExtendFreeAd={(storeId, addDays) => onExtendFreeAd?.(storeId, addDays)}
+            onEndFreeAd={(storeId) => onEndFreeAd?.(storeId)}
+            onToast={onToast}
+          />
         )}
 
         {/* ABA 3: STORIES OFICIAIS */}

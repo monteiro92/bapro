@@ -235,7 +235,7 @@ test('7) REST 403 when adminDb has PERMISSION_DENIED surfaces permission error i
   }
 });
 
-test('8) Demo user resolves Gelaê Demo without Firestore/Admin SDK and never returns store_not_found', async () => {
+test('8) Demo user resolves Saborô Demo without Firestore/Admin SDK and never returns store_not_found', async () => {
   const brokenDb = {
     collection() {
       throw new Error('Firestore should not be called in Demo Mode');
@@ -252,7 +252,7 @@ test('8) Demo user resolves Gelaê Demo without Firestore/Admin SDK and never re
   assert.equal(res.ok, true);
   assert.equal(res.isDemo, true);
   assert.equal(res.storeId, 'gelae-demo-store');
-  assert.equal(res.store.nome, 'Gelaê Demo');
+  assert.equal(res.store.nome, 'Saborô Demo');
 });
 
 test('9) Non-demo user requesting gelae-demo-store returns forbidden cleanly', async () => {

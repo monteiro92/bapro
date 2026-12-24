@@ -39,7 +39,13 @@ function normalizarCidade(valor?: string) {
 export function BannerCarrossel3({ stores, cidadeFiltro, onSelecionarLoja, dadosLoja = {} }: Props) {
   const [remoteBanners, setRemoteBanners] = useState<BannerDestaque[]>([]);
   const [indiceAtivo, setIndiceAtivo] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
@@ -90,6 +96,8 @@ export function BannerCarrossel3({ stores, cidadeFiltro, onSelecionarLoja, dados
       ...remoteBanners.filter((rb) => {
         if (seenStoreIds.has(rb.lojaId)) return false;
         if (isExampleDemoStoreId(rb.lojaId) && !visibleStoreIds.has(rb.lojaId)) return false;
+        const expiracao = Date.parse(rb.expiraEm || '');
+        if (!Number.isFinite(expiracao) || expiracao <= nowMs) return false;
         return true;
       }),
     ];
@@ -102,7 +110,7 @@ export function BannerCarrossel3({ stores, cidadeFiltro, onSelecionarLoja, dados
     }
 
     return merged;
-  }, [stores, remoteBanners, cidadeFiltro]);
+  }, [stores, remoteBanners, cidadeFiltro, nowMs]);
 
   useEffect(() => {
     setIndiceAtivo(0);

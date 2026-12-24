@@ -166,6 +166,33 @@ export interface TurbinarMasterPricing {
   updatedAt?: string;
 }
 
+export type FreeAdDurationDays = 3 | 7 | 30 | 60;
+
+export type FreeAdSpaceKey =
+  | 'stories'
+  | 'cards_topo'
+  | 'banner_topo'
+  | 'patrocinado'
+  | 'entrega_gratis'
+  | 'fome_20m';
+
+export type FreeAdGrantStatus = 'active' | 'ended' | 'expired';
+
+export interface FreeAdGrantDoc {
+  storeId: string;
+  storeName: string;
+  city: string;
+  spaces: FreeAdSpaceKey[];
+  durationDays: FreeAdDurationDays;
+  status: FreeAdGrantStatus;
+  startedAt: string;
+  endsAt: string;
+  noAutoCharge: true;
+  createdAt: string;
+  updatedAt: string;
+  endedAt?: string;
+}
+
 export type PromoCardStatus =
   | 'rascunho'
   | 'aguardando_pagamento'

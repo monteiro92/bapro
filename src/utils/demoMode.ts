@@ -19,7 +19,7 @@ import {
 export const DEMO_STORE_ID = 'gelae-demo-store';
 export const DEMO_USER_UID = 'gelae-demo-store';
 export const DEMO_USER_EMAIL = 'demo@gelae.app';
-export const DEMO_USER_NAME = 'Equipe Gelaê Demo';
+export const DEMO_USER_NAME = 'Equipe Saborô Demo';
 
 export const DEMO_SESSION_STORAGE_KEY = 'gelae_demo_session_v1';
 export const DEMO_DATA_STORAGE_KEY = 'gelae_demo_state_v1';
@@ -119,13 +119,13 @@ function buildDemoRouletteConfig(nowMs: number): StoreRouletteConfig {
 const DEFAULT_DEMO_ACAI_IMG =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4A0E2E"/><stop offset="100%" stop-color="#8B1D52"/></linearGradient></defs><rect width="400" height="300" fill="url(#g)"/><circle cx="200" cy="145" r="78" fill="#2A071A"/><circle cx="200" cy="138" r="66" fill="#5D1039"/><text x="200" y="255" text-anchor="middle" fill="#FFF7EC" font-family="sans-serif" font-size="22" font-weight="bold">Gelaê Demo · Açaí</text></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4A0E2E"/><stop offset="100%" stop-color="#8B1D52"/></linearGradient></defs><rect width="400" height="300" fill="url(#g)"/><circle cx="200" cy="145" r="78" fill="#2A071A"/><circle cx="200" cy="138" r="66" fill="#5D1039"/><text x="200" y="255" text-anchor="middle" fill="#FFF7EC" font-family="sans-serif" font-size="22" font-weight="bold">Saborô Demo · Açaí</text></svg>'
   );
 
 const DEFAULT_DEMO_BEBIDA_IMG =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7C1D42"/><stop offset="100%" stop-color="#D97706"/></linearGradient></defs><rect width="400" height="300" fill="url(#g)"/><rect x="155" y="65" width="90" height="145" rx="22" fill="#FFF7EC" fill-opacity="0.92"/><text x="200" y="255" text-anchor="middle" fill="#FFF7EC" font-family="sans-serif" font-size="22" font-weight="bold">Gelaê Demo · Gelatos</text></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7C1D42"/><stop offset="100%" stop-color="#D97706"/></linearGradient></defs><rect width="400" height="300" fill="url(#g)"/><rect x="155" y="65" width="90" height="145" rx="22" fill="#FFF7EC" fill-opacity="0.92"/><text x="200" y="255" text-anchor="middle" fill="#FFF7EC" font-family="sans-serif" font-size="22" font-weight="bold">Saborô Demo · Gelatos</text></svg>'
   );
 
 function createDemoMenu(): MenuItem[] {
@@ -135,7 +135,7 @@ function createDemoMenu(): MenuItem[] {
   return [
     {
       id: 'demo-item-acai-500',
-      name: 'Copo Açaí Gelaê 500ml',
+      name: 'Copo Açaí Saborô 500ml',
       description: 'Açaí cremoso batido na hora com leite ninho, granola crocante e morango.',
       price: 24.9,
       offerPrice: 21.9,
@@ -148,7 +148,7 @@ function createDemoMenu(): MenuItem[] {
     },
     {
       id: 'demo-item-barca-1l',
-      name: 'Barca Tropical Gelaê 1L',
+      name: 'Barca Tropical Saborô 1L',
       description: '1 litro de açaí premium com 5 acompanhamentos à sua escolha.',
       price: 46.9,
       category: 'Açaí',
@@ -211,12 +211,12 @@ function createDemoOrders(nowMs: number): BranchOrder[] {
       customer: 'Maria Clara (Demo)',
       phone: '5594991000001',
       address: 'Av. Brasil, 420 · Centro',
-      items: '2x Copo Açaí Gelaê 500ml',
+      items: '2x Copo Açaí Saborô 500ml',
       itemsDetail: [
         {
           id: 'dm-i1',
           productId: 'demo-item-acai-500',
-          name: 'Copo Açaí Gelaê 500ml',
+          name: 'Copo Açaí Saborô 500ml',
           quantity: 2,
           unitPrice: 21.9,
           totalPrice: 43.8,
@@ -227,7 +227,7 @@ function createDemoOrders(nowMs: number): BranchOrder[] {
       status: 'aguardando_pix',
       horario: timeAgo(8),
       restaurantId: DEMO_STORE_ID,
-      lojaNome: 'Gelaê Demo',
+      lojaNome: 'Saborô Demo',
       checkoutSessionId: 'demo-sess-901',
       createdAt: isoAgo(0.15),
       printCount: 0,
@@ -238,12 +238,12 @@ function createDemoOrders(nowMs: number): BranchOrder[] {
       customer: 'Lucas Ferreira (Demo)',
       phone: '5594991000002',
       address: 'Rua das Palmeiras, 88 · Jardim Ariane',
-      items: '1x Barca Tropical Gelaê 1L, 1x Milk-Shake Ovomaltine 400ml',
+      items: '1x Barca Tropical Saborô 1L, 1x Milk-Shake Ovomaltine 400ml',
       itemsDetail: [
         {
           id: 'dm-i2',
           productId: 'demo-item-barca-1l',
-          name: 'Barca Tropical Gelaê 1L',
+          name: 'Barca Tropical Saborô 1L',
           quantity: 1,
           unitPrice: 46.9,
           totalPrice: 46.9,
@@ -262,7 +262,7 @@ function createDemoOrders(nowMs: number): BranchOrder[] {
       status: 'pix_recebido',
       horario: timeAgo(24),
       restaurantId: DEMO_STORE_ID,
-      lojaNome: 'Gelaê Demo',
+      lojaNome: 'Saborô Demo',
       checkoutSessionId: 'demo-sess-902',
       createdAt: isoAgo(0.4),
       printCount: 1,
@@ -289,7 +289,7 @@ function createDemoOrders(nowMs: number): BranchOrder[] {
       status: 'em_rota',
       horario: timeAgo(50),
       restaurantId: DEMO_STORE_ID,
-      lojaNome: 'Gelaê Demo',
+      lojaNome: 'Saborô Demo',
       checkoutSessionId: 'demo-sess-903',
       createdAt: isoAgo(0.85),
       printCount: 1,
@@ -324,7 +324,7 @@ function createDemoOrders(nowMs: number): BranchOrder[] {
       status: 'concluido',
       horario: 'Ontem · 19:40',
       restaurantId: DEMO_STORE_ID,
-      lojaNome: 'Gelaê Demo',
+      lojaNome: 'Saborô Demo',
       checkoutSessionId: 'demo-sess-904',
       createdAt: isoAgo(26),
       printCount: 1,
@@ -335,12 +335,12 @@ function createDemoOrders(nowMs: number): BranchOrder[] {
       customer: 'Fernanda Souza (Demo)',
       phone: '5594991000005',
       address: 'Rua Pará, 602 · Alto Paraná',
-      items: '2x Copo Açaí Gelaê 500ml, 1x Milk-Shake Ovomaltine 400ml',
+      items: '2x Copo Açaí Saborô 500ml, 1x Milk-Shake Ovomaltine 400ml',
       itemsDetail: [
         {
           id: 'dm-i7',
           productId: 'demo-item-acai-500',
-          name: 'Copo Açaí Gelaê 500ml',
+          name: 'Copo Açaí Saborô 500ml',
           quantity: 2,
           unitPrice: 21.9,
           totalPrice: 43.8,
@@ -359,7 +359,7 @@ function createDemoOrders(nowMs: number): BranchOrder[] {
       status: 'concluido',
       horario: 'Há 3 dias',
       restaurantId: DEMO_STORE_ID,
-      lojaNome: 'Gelaê Demo',
+      lojaNome: 'Saborô Demo',
       checkoutSessionId: 'demo-sess-905',
       createdAt: isoAgo(72),
       printCount: 1,
@@ -370,12 +370,12 @@ function createDemoOrders(nowMs: number): BranchOrder[] {
       customer: 'Rafael Mendes (Demo)',
       phone: '5594991000006',
       address: 'Av. Santa Tereza, 910 · Centro',
-      items: '1x Barca Tropical Gelaê 1L',
+      items: '1x Barca Tropical Saborô 1L',
       itemsDetail: [
         {
           id: 'dm-i9',
           productId: 'demo-item-barca-1l',
-          name: 'Barca Tropical Gelaê 1L',
+          name: 'Barca Tropical Saborô 1L',
           quantity: 1,
           unitPrice: 46.9,
           totalPrice: 46.9,
@@ -386,7 +386,7 @@ function createDemoOrders(nowMs: number): BranchOrder[] {
       status: 'concluido',
       horario: 'Há 5 dias',
       restaurantId: DEMO_STORE_ID,
-      lojaNome: 'Gelaê Demo',
+      lojaNome: 'Saborô Demo',
       checkoutSessionId: 'demo-sess-906',
       createdAt: isoAgo(120),
       printCount: 1,
@@ -406,8 +406,8 @@ export function createInitialDemoState(nowMs: number = Date.now()): DemoWorkspac
   const store: Restaurant = {
     id: DEMO_STORE_ID,
     isDemo: true,
-    name: 'Gelaê Demo',
-    displayPart1: 'Gelaê',
+    name: 'Saborô Demo',
+    displayPart1: 'Saborô',
     displayPart2: 'Demo',
     subtitle: 'Sorvetes, Açaí & Gelatos Artesanais',
     city: 'Redenção - PA',
@@ -454,12 +454,12 @@ export function createInitialDemoState(nowMs: number = Date.now()): DemoWorkspac
       id: 'demo-coupon-gelae10',
       code: 'GELAEDEMO10',
       restaurantId: DEMO_STORE_ID,
-      storeTitle: 'Gelaê Demo',
+      storeTitle: 'Saborô Demo',
       storeSub: 'Exclusivo nesta loja (Demo)',
       discountLabel: '10%',
       discountSuffix: 'OFF',
       conditionLabel: 'Pedidos acima de R$ 20',
-      description: 'Cupom fictício de demonstração válido na loja Gelaê Demo.',
+      description: 'Cupom fictício de demonstração válido na loja Saborô Demo.',
       type: 'percent',
       value: 10,
       minOrder: 20,
@@ -476,8 +476,8 @@ export function createInitialDemoState(nowMs: number = Date.now()): DemoWorkspac
     {
       id: 'demo-story-1',
       storeId: DEMO_STORE_ID,
-      storeName: 'Gelaê Demo',
-      shortLabel: 'Gelaê Demo',
+      storeName: 'Saborô Demo',
+      shortLabel: 'Saborô Demo',
       avatarIcon: '🍨',
       badgeText: 'Demo',
       title: 'Açaí 500ml geladinho por R$ 21,90',
@@ -498,12 +498,12 @@ export function createInitialDemoState(nowMs: number = Date.now()): DemoWorkspac
       id: 'demo-card-1',
       isOfficial: false,
       storeId: DEMO_STORE_ID,
-      storeName: 'Gelaê Demo',
+      storeName: 'Saborô Demo',
       variant: 'standard',
-      title: 'açaí gelaê 500ml',
+      title: 'açaí saborô 500ml',
       themeKey: 'rosa',
       imageKey: 'acai',
-      imageAlt: 'Oferta Gelaê Demo',
+      imageAlt: 'Oferta Saborô Demo',
       status: 'ativo',
       priority: 99,
       starts_at: nowIso,
@@ -521,7 +521,7 @@ export function createInitialDemoState(nowMs: number = Date.now()): DemoWorkspac
     {
       id: 'demo-tad-story-1',
       storeId: DEMO_STORE_ID,
-      storeName: 'Gelaê Demo',
+      storeName: 'Saborô Demo',
       spaceId: 'story_48h',
       spaceTitle: 'Story Ads (Demo)',
       subtitle: 'Açaí 500ml geladinho por R$ 21,90',
@@ -622,17 +622,51 @@ export function loadDemoWorkspaceState(): DemoWorkspaceState {
     if (!raw) return initial;
     const parsed = JSON.parse(raw) as Partial<DemoWorkspaceState> | null;
     if (!parsed || typeof parsed !== 'object' || !parsed.store) return initial;
+    const normalizeDisplayBrand = (val?: string): string =>
+      typeof val === 'string'
+        ? val
+            .replace(/Gela[eê]\s+Demo/gi, 'Saborô Demo')
+            .replace(/Gela[eê]/g, 'Saborô')
+            .replace(/gela[eê]/g, 'saborô')
+        : '';
     return {
       store: {
         ...initial.store,
         ...parsed.store,
+        name: normalizeDisplayBrand(parsed.store.name) || initial.store.name,
+        displayPart1: normalizeDisplayBrand(parsed.store.displayPart1) || initial.store.displayPart1,
+        ownerName: normalizeDisplayBrand(parsed.store.ownerName) || initial.store.ownerName,
         id: DEMO_STORE_ID,
         isDemo: true,
       },
-      coupons: Array.isArray(parsed.coupons) ? parsed.coupons : initial.coupons,
-      stories: Array.isArray(parsed.stories) ? parsed.stories : initial.stories,
-      promoCards: Array.isArray(parsed.promoCards) ? parsed.promoCards : initial.promoCards,
-      turbinarAds: Array.isArray(parsed.turbinarAds) ? parsed.turbinarAds : initial.turbinarAds,
+      coupons: Array.isArray(parsed.coupons)
+        ? parsed.coupons.map((c) => ({
+            ...c,
+            storeTitle: normalizeDisplayBrand(c.storeTitle),
+            description: normalizeDisplayBrand(c.description),
+          }))
+        : initial.coupons,
+      stories: Array.isArray(parsed.stories)
+        ? parsed.stories.map((st) => ({
+            ...st,
+            storeName: normalizeDisplayBrand(st.storeName),
+            shortLabel: normalizeDisplayBrand(st.shortLabel),
+          }))
+        : initial.stories,
+      promoCards: Array.isArray(parsed.promoCards)
+        ? parsed.promoCards.map((pc) => ({
+            ...pc,
+            storeName: pc.storeName ? normalizeDisplayBrand(pc.storeName) : pc.storeName,
+            title: normalizeDisplayBrand(pc.title),
+            imageAlt: normalizeDisplayBrand(pc.imageAlt),
+          }))
+        : initial.promoCards,
+      turbinarAds: Array.isArray(parsed.turbinarAds)
+        ? parsed.turbinarAds.map((ad) => ({
+            ...ad,
+            storeName: normalizeDisplayBrand(ad.storeName),
+          }))
+        : initial.turbinarAds,
       reviews: Array.isArray(parsed.reviews) ? parsed.reviews : initial.reviews,
       customerOrders: Array.isArray(parsed.customerOrders) ? parsed.customerOrders : [],
     };

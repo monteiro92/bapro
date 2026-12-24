@@ -118,14 +118,9 @@ export const PromoCardInner: React.FC<PromoCardContentProps> = ({ card, compact 
 
         <div className="relative z-10 w-full flex flex-col items-start justify-start text-left pr-10">
           {isTopSaborCard ? (
-            <>
-              <span className="text-[15px] font-black uppercase text-white leading-[1.06] tracking-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)]">
-                TOP SABOR
-              </span>
-              <span className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-extrabold text-white/95 leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)]">
-                Ver mais &gt;
-              </span>
-            </>
+            <span className="text-[15px] font-black uppercase text-white leading-[1.06] tracking-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)]">
+              TOP SABOR
+            </span>
           ) : card.variant === 'coupon' ? (
             <>
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/95 leading-none">

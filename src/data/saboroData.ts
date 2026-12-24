@@ -49,7 +49,7 @@ export function computePacoteCompletoPrices(
   packages: BoostPackageConfig[],
   discountPct: number
 ): { singleSum: number; packagePrice: number; savings: number; discountPct: number } {
-  const banner = packages.find((p) => p.id === 'banner_topo')?.weeklyPrice ?? 49.9;
+  const banner = packages.find((p) => p.id === 'banner_topo')?.weeklyPrice ?? 49.99;
   const fome = packages.find((p) => p.id === 'fome_20m')?.weeklyPrice ?? 39.9;
   const vitrine = packages.find((p) => p.id === 'vitrine_gratis')?.weeklyPrice ?? 29.9;
   const safeCard = Number.isFinite(cardPrice) && cardPrice > 0 ? cardPrice : 24.9;
@@ -211,7 +211,7 @@ export const DEFAULT_BOOST_PACKAGES: BoostPackageConfig[] = [
     badge: '🏆 Espaço 1',
     title: '🏆 Banner em Destaque (Topo)',
     description: 'Sua loja no banner principal do App Cliente com selo de oferta ou patrocinado.',
-    weeklyPrice: 49.9,
+    weeklyPrice: 49.99,
   },
   {
     id: 'fome_20m',
@@ -447,7 +447,7 @@ export const RESTAURANTS: Restaurant[] = [
       banner_topo: {
         status: 'ativo',
         expiresAt: plusMsIso(SEVEN_DAYS_MS),
-        pricePaid: 49.9,
+        pricePaid: 49.99,
         discountBadge: '60%',
         bannerUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=80',
       },
@@ -609,7 +609,7 @@ export const RESTAURANTS: Restaurant[] = [
       banner_topo: {
         status: 'ativo',
         expiresAt: plusMsIso(SEVEN_DAYS_MS),
-        pricePaid: 49.9,
+        pricePaid: 49.99,
         discountBadge: '50%',
         bannerUrl: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=800&q=80',
       },

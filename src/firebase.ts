@@ -33,6 +33,9 @@ import {
   AdminOrderLifecycleStatus,
   CategoryKey,
   Coupon,
+  FreeAdDurationDays,
+  FreeAdGrantDoc,
+  FreeAdSpaceKey,
   PromoBoostConfig,
   PromoCarouselCard,
   PromoStory,
@@ -1143,7 +1146,7 @@ export function subscribeTurbinarPricing(
           typeof d.cardDurationDays === 'number' && d.cardDurationDays >= 1
             ? Math.round(d.cardDurationDays)
             : 7,
-        bannerPrice: typeof d.bannerPrice === 'number' && d.bannerPrice >= 0 ? d.bannerPrice : 49.9,
+        bannerPrice: typeof d.bannerPrice === 'number' && d.bannerPrice >= 0 ? d.bannerPrice : 49.99,
         fomePrice: typeof d.fomePrice === 'number' && d.fomePrice >= 0 ? d.fomePrice : 39.9,
         vitrinePrice: typeof d.vitrinePrice === 'number' && d.vitrinePrice >= 0 ? d.vitrinePrice : 29.9,
         packageDiscountPct:
@@ -1739,6 +1742,179 @@ export async function flagStoreReviewFirestore(
     updatedAt: nowIso,
   });
   return true;
+}
+
+// ---------- Free Ad Grants (Admin Master only; PII-free; no auto-charge) ----------
+
+const VALID_FREE_AD_SPACE_SET = new Set<FreeAdSpaceKey>([
+  'stories',
+  'cards_topo',
+  'banner_topo',
+  'patrocinado',
+  'entrega_gratis',
+  'fome_20m',
+]);
+
+const VALID_FREE_AD_DURATIONS = new Set<number>([3, 7, 30, 60]);
+
+export function subscribeFreeAdGrants(
+  onData: (map: Record<string, FreeAdGrantDoc>) => void
+): Unsubscribe {
+  const q = query(collection(db, 'free_ad_grants'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Record<string, FreeAdGrantDoc> = {};
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as FreeAdGrantDoc;
+        if (data && data.storeId) {
+          map[data.storeId] = {
+            ...data,
+            noAutoCharge: true,
+          };
+        }
+      });
+      onData(map);
+    },
+    (error) => {
+      console.warn('Anúncios grátis indisponíveis no momento:', error);
+    }
+  );
+}
+
+export async function saveFreeAdGrantFirestore(
+  grant: FreeAdGrantDoc
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!isVerifiedAdminUser(user)) return false;
+
+  const cleanId = sanitizeId(grant.storeId, '');
+  if (!cleanId) return false;
+
+  const cleanSpaces = Array.from(
+    new Set(
+      (Array.isArray(grant.spaces) ? grant.spaces : []).filter((sp) =>
+        VALID_FREE_AD_SPACE_SET.has(sp)
+      )
+    )
+  ).slice(0, 6);
+  if (cleanSpaces.length === 0) return false;
+
+  const durationDays: FreeAdDurationDays = VALID_FREE_AD_DURATIONS.has(
+    Number(grant.durationDays)
+  )
+    ? (Number(grant.durationDays) as FreeAdDurationDays)
+    : 7;
+
+  const nowIso = new Date().toISOString();
+  const status =
+    grant.status === 'ended' || grant.status === 'expired'
+      ? grant.status
+      : 'active';
+
+  const payload: FreeAdGrantDoc = {
+    storeId: cleanId,
+    storeName: clampStr(grant.storeName || 'Empresa', 'Empresa', 1, 120),
+    city: String(grant.city || '').trim().slice(0, 100),
+    spaces: cleanSpaces,
+    durationDays,
+    status,
+    startedAt: clampStr(grant.startedAt || nowIso, nowIso, 1, 64),
+    endsAt: clampStr(grant.endsAt || nowIso, nowIso, 1, 64),
+    noAutoCharge: true,
+    createdAt: clampStr(grant.createdAt || nowIso, nowIso, 1, 64),
+    updatedAt: clampStr(grant.updatedAt || nowIso, nowIso, 1, 64),
+    ...(grant.endedAt
+      ? { endedAt: clampStr(grant.endedAt, nowIso, 1, 64) }
+      : {}),
+  };
+
+  try {
+    const refDoc = doc(db, 'free_ad_grants', cleanId);
+    const existing = await getDoc(refDoc);
+    if (existing.exists()) {
+      const existingData = existing.data() as Partial<FreeAdGrantDoc>;
+      const updatePayload: Record<string, unknown> = {
+        storeName: payload.storeName,
+        city: payload.city,
+        spaces: payload.spaces,
+        durationDays: payload.durationDays,
+        status: payload.status,
+        startedAt: payload.startedAt,
+        endsAt: payload.endsAt,
+        noAutoCharge: true,
+        updatedAt: payload.updatedAt,
+        ...(existingData.createdAt ? {} : { createdAt: payload.createdAt }),
+      };
+      if (payload.endedAt) {
+        updatePayload.endedAt = payload.endedAt;
+      }
+      await updateDoc(refDoc, updatePayload);
+    } else {
+      await setDoc(refDoc, payload);
+    }
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível salvar período de anúncios grátis:', error);
+    return false;
+  }
+}
+
+export async function syncDestaqueAtivoForFreeAdFirestore(input: {
+  storeId: string;
+  storeName: string;
+  city: string;
+  bannerUrl: string;
+  active: boolean;
+  expiresAt: string;
+  discountText?: string;
+  icon?: string;
+}): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!isVerifiedAdminUser(user)) return false;
+
+  const cleanId = sanitizeId(input.storeId, '');
+  if (!cleanId) return false;
+
+  try {
+    const refDoc = doc(db, 'destaques_ativos', cleanId);
+    if (!input.active) {
+      const existing = await getDoc(refDoc);
+      if (!existing.exists()) return true;
+      await updateDoc(refDoc, {
+        ativo: false,
+        expiraEm: input.expiresAt,
+        updatedAt: serverTimestamp(),
+      });
+      return true;
+    }
+
+    const safeBannerUrl =
+      typeof input.bannerUrl === 'string' && input.bannerUrl.startsWith('https://')
+        ? input.bannerUrl.slice(0, 500)
+        : 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=800&q=80';
+
+    await setDoc(
+      refDoc,
+      {
+        lojaId: cleanId,
+        lojaNome: clampStr(input.storeName || 'Saborô', 'Saborô', 1, 120),
+        cidade: clampStr(input.city || 'Redenção - PA', 'Redenção - PA', 1, 100),
+        descontoTexto: clampStr(input.discountText || 'Grátis', 'Grátis', 1, 20),
+        bannerUrl: safeBannerUrl,
+        icone: clampStr(input.icon || '🏆', '🏆', 1, 16),
+        ativo: true,
+        expiraEm: clampStr(input.expiresAt, new Date().toISOString(), 1, 64),
+        criadoPorMaster: true,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    console.warn('Não foi possível sincronizar destaque patrocinado grátis:', error);
+    return false;
+  }
 }
 
 

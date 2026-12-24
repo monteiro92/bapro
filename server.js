@@ -185,7 +185,7 @@ const DEFAULT_TURBINAR_PRICING = {
   story48hPrice: 14.9,
   cardPrice: 24.9,
   cardDurationDays: 7,
-  bannerPrice: 49.9,
+  bannerPrice: 49.99,
   fomePrice: 39.9,
   vitrinePrice: 29.9,
   packageDiscountPct: 25,

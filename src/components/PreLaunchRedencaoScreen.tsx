@@ -187,7 +187,7 @@ export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = (
               className="w-full min-h-[46px] px-6 py-2.5 rounded-full bg-[#F2B632]/15 hover:bg-[#F2B632]/25 active:scale-[0.98] border border-[#F2B632]/45 text-[#F2B632] font-extrabold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <Sparkles className="w-4 h-4 shrink-0" strokeWidth={2.3} />
-              <span>Testar Modo Demo (Gelaê Demo)</span>
+              <span>Testar Modo Demo (Saborô Demo)</span>
             </button>
           )}
 

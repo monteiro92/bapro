@@ -81,6 +81,7 @@ import {
   PartnerStoreDoc,
   saveAdminCouponFirestore,
   saveAppLaunchConfigFirestore,
+  saveFreeAdGrantFirestore,
   savePromoBoostConfigFirestore,
   savePublicStoreBoostFirestore,
   saveStoryFirestore,
@@ -96,6 +97,7 @@ import {
   subscribeDemoModeConfig,
   subscribeAuthState,
   subscribeEntregaTurbo,
+  subscribeFreeAdGrants,
   subscribeOrdersForUser,
   subscribePromoBoostConfig,
   subscribePublicCoupons,
@@ -106,6 +108,7 @@ import {
   subscribeAllPublicReviews,
   subscribeStoreStatus,
   subscribeTurbinarPricing,
+  syncDestaqueAtivoForFreeAdFirestore,
   syncStoreTurboDelivery,
   TurbinarPricingConfigDoc,
   updateCustomerDisplayName,
@@ -120,6 +123,9 @@ import {
   CartState,
   CategoryKey,
   Coupon,
+  FreeAdDurationDays,
+  FreeAdGrantDoc,
+  FreeAdSpaceKey,
   MenuItem,
   Neighborhood,
   NotificationItem,
@@ -136,6 +142,7 @@ import {
   TurbinarAdDoc,
   TurbinarMasterPricing,
 } from './types/saboro';
+import { getFreeAdDurationLabel } from './utils/freeAds';
 import type { OrderItem, PublicStoreFeaturesDoc } from './types/saboro-modules';
 import { computeStoreReputationSummary, type StoreReview } from './types/reputation';
 import { isDeliveredOrderStatus } from './utils/orderIntegrity';
@@ -660,6 +667,9 @@ export default function App() {
   const [publicStoreBoosts, setPublicStoreBoosts] = useState<Record<string, PublicStoreBoostDoc>>(
     {}
   );
+  const [freeAdGrants, setFreeAdGrants] = useState<Record<string, FreeAdGrantDoc>>({});
+  const [freeAdNowMs, setFreeAdNowMs] = useState<number>(() => Date.now());
+  const expiredFreeGrantsHandledRef = useRef<Set<string>>(new Set());
   const [publicStoreFeatures, setPublicStoreFeatures] = useState<
     Record<string, PublicStoreFeaturesDoc>
   >({});
@@ -1331,6 +1341,10 @@ export default function App() {
       setPublicStoreBoosts(boostMap);
     });
 
+    const unsubFreeAdGrants = subscribeFreeAdGrants((grantMap) => {
+      setFreeAdGrants(grantMap);
+    });
+
     const unsubPublicFeatures = subscribePublicStoreFeatures((featuresMap) => {
       setPublicStoreFeatures(featuresMap);
     });
@@ -1339,12 +1353,18 @@ export default function App() {
       setStoreReviews(reviewsList);
     });
 
+    const tickTimer = window.setInterval(() => {
+      setFreeAdNowMs(Date.now());
+    }, 60000);
+
     return () => {
       unsubPricing();
       unsubStories();
       unsubPublicBoosts();
+      unsubFreeAdGrants();
       unsubPublicFeatures();
       unsubAllReviews();
+      window.clearInterval(tickTimer);
     };
   }, []);
 
@@ -1352,7 +1372,7 @@ export default function App() {
     const boostStoreIds = Object.keys(publicStoreBoosts);
     if (boostStoreIds.length === 0) return;
 
-    const nowMs = Date.now();
+    const nowMs = freeAdNowMs;
     const resolveSlot = (
       active?: boolean,
       expiresAt?: string,
@@ -1410,7 +1430,7 @@ export default function App() {
       });
       return changed ? next : prev;
     });
-  }, [publicStoreBoosts]);
+  }, [publicStoreBoosts, freeAdNowMs]);
 
   useEffect(() => {
     if (!isRoleResolved || !isAdminSessionActive) {
@@ -1491,41 +1511,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!platformDemoModeEnabled) {
+    if (!isDemoMode) {
       setIsDemoNoticeOpen(false);
       return;
     }
-    const isHomeVisible =
-      effectiveCustomerVitrineEnabled &&
-      activeTab === 'inicio' &&
-      !isManagementViewActive &&
-      !activeRouteGate &&
-      !trackedOrderId &&
-      !activeMenuRestaurant &&
-      !isBusinessSignupOpen &&
-      !isSaboroAdsOwnerOpen &&
-      !isSaboroAdsRestaurantOpen &&
-      !isSaboroMotoboyOpen;
-    if (!isHomeVisible) return;
     try {
       if (window.sessionStorage.getItem(DEMO_NOTICE_SESSION_KEY) === '1') return;
     } catch {
       // ignore storage errors
     }
     setIsDemoNoticeOpen(true);
-  }, [
-    platformDemoModeEnabled,
-    effectiveCustomerVitrineEnabled,
-    activeTab,
-    isManagementViewActive,
-    activeRouteGate,
-    trackedOrderId,
-    isBusinessSignupOpen,
-    isSaboroAdsOwnerOpen,
-    isSaboroAdsRestaurantOpen,
-    isSaboroMotoboyOpen,
-    openMenuRestaurantId,
-  ]);
+  }, [isDemoMode]);
 
   const handleToggleCustomerVitrine = async (nextEnabled: boolean) => {
     setIsCustomerVitrineEnabled(nextEnabled);
@@ -2298,54 +2294,62 @@ export default function App() {
     () =>
       customerStores.filter((s) => {
         if (s.bloqueada) return false;
-        if (!platformDemoModeEnabled && isExampleDemoStoreId(s.id)) return false;
-        if (!platformDemoModeEnabled && s.isDemo === true && !isDemoStoreId(s.id)) return false;
+        if (!isDemoMode && isExampleDemoStoreId(s.id)) return false;
+        if (!isDemoMode && s.isDemo === true) return false;
         return true;
       }),
-    [customerStores, platformDemoModeEnabled]
-  );
-
-  const visibleDemoAwareStoreIds = useMemo(
-    () => new Set(visibleStores.map((s) => s.id)),
-    [visibleStores]
+    [customerStores, isDemoMode]
   );
 
   const customerCoupons = useMemo(() => {
     const base = isDemoMode ? [...demoWorkspace.coupons, ...coupons] : coupons;
-    if (platformDemoModeEnabled) return base;
+    if (isDemoMode) return base;
     return base.filter(
       (c) =>
         c.restaurantId === 'all' ||
-        isDemoStoreId(c.restaurantId) ||
-        (!isExampleDemoStoreId(c.restaurantId) && c.isDemo !== true)
+        (!isDemoStoreId(c.restaurantId) &&
+          !isExampleDemoStoreId(c.restaurantId) &&
+          c.isDemo !== true)
     );
-  }, [isDemoMode, demoWorkspace.coupons, coupons, platformDemoModeEnabled]);
+  }, [isDemoMode, demoWorkspace.coupons, coupons]);
 
   const customerStories = useMemo(() => {
-    const base = isDemoMode ? [...demoWorkspace.stories, ...stories] : stories;
-    if (platformDemoModeEnabled) return base;
+    const base = (isDemoMode ? [...demoWorkspace.stories, ...stories] : stories).filter((st) => {
+      if (st.active === false) return false;
+      const expMs = st.expiresAt ? Date.parse(st.expiresAt) : NaN;
+      if (Number.isFinite(expMs) && expMs <= freeAdNowMs) return false;
+      return true;
+    });
+    if (isDemoMode) return base;
     return base.filter(
       (st) =>
         !st.storeId ||
-        isDemoStoreId(st.storeId) ||
-        (!isExampleDemoStoreId(st.storeId) && st.isDemo !== true)
+        (!isDemoStoreId(st.storeId) &&
+          !isExampleDemoStoreId(st.storeId) &&
+          st.isDemo !== true)
     );
-  }, [isDemoMode, demoWorkspace.stories, stories, platformDemoModeEnabled]);
+  }, [isDemoMode, demoWorkspace.stories, stories, freeAdNowMs]);
 
   const customerPromoCards = useMemo(() => {
-    const base = isDemoMode
-      ? sortPromoCardsForHome([...demoWorkspace.promoCards, ...promoCards])
-      : promoCards;
-    if (platformDemoModeEnabled) return base;
-    return base.filter((card) => {
-      const targetId = card.targetStoreId || card.storeId;
-      if (!targetId) return true;
-      if (isDemoStoreId(targetId)) return true;
-      if (isExampleDemoStoreId(targetId)) return false;
-      if (card.isDemo === true && !visibleDemoAwareStoreIds.has(targetId)) return false;
+    const base = (
+      isDemoMode
+        ? sortPromoCardsForHome([...demoWorkspace.promoCards, ...promoCards])
+        : promoCards
+    ).filter((card) => {
+      if (card.status !== 'ativo') return false;
+      const endsMs = card.ends_at ? Date.parse(card.ends_at) : NaN;
+      if (Number.isFinite(endsMs) && endsMs <= freeAdNowMs) return false;
       return true;
     });
-  }, [isDemoMode, demoWorkspace.promoCards, promoCards, platformDemoModeEnabled, visibleDemoAwareStoreIds]);
+    if (isDemoMode) return base;
+    return base.filter((card) => {
+      if (card.isDemo === true) return false;
+      const targetId = card.targetStoreId || card.storeId;
+      if (!targetId) return true;
+      if (isDemoStoreId(targetId) || isExampleDemoStoreId(targetId)) return false;
+      return true;
+    });
+  }, [isDemoMode, demoWorkspace.promoCards, promoCards, freeAdNowMs]);
 
   const customerOrdersView = useMemo(
     () => (isDemoMode ? demoWorkspace.customerOrders : orders),
@@ -2601,7 +2605,7 @@ export default function App() {
       (store) =>
         store.isOpen &&
         (isStoreBoostActive(store, 'vitrine_gratis') ||
-          (platformDemoModeEnabled && isExampleDemoStoreId(store.id)))
+          (isDemoMode && isExampleDemoStoreId(store.id)))
     );
 
     const ordenadas = [...elegiveis].sort((a, b) => {
@@ -2636,7 +2640,7 @@ export default function App() {
           };
         });
     });
-  }, [visibleStores, currentNeighborhood, platformDemoModeEnabled]);
+  }, [visibleStores, currentNeighborhood, isDemoMode]);
 
   const searchTabResults = useMemo(() => {
     const q = tabSearch.trim().toLowerCase();
@@ -3486,7 +3490,7 @@ export default function App() {
 
   const buildCurrentTurbinarPricingDoc = (overrides?: Partial<TurbinarPricingConfigDoc>): TurbinarPricingConfigDoc => {
     const bannerPrice =
-      boostPackages.find((p) => p.id === 'banner_topo')?.weeklyPrice ?? 49.9;
+      boostPackages.find((p) => p.id === 'banner_topo')?.weeklyPrice ?? 49.99;
     const fomePrice =
       boostPackages.find((p) => p.id === 'fome_20m')?.weeklyPrice ?? 39.9;
     const vitrinePrice =
@@ -3701,6 +3705,569 @@ export default function App() {
     );
   };
 
+  const applyFreeAdSpacesToStore = async (
+    store: Restaurant,
+    spaces: FreeAdSpaceKey[],
+    startedAt: string,
+    endsAt: string,
+    durationDays: FreeAdDurationDays
+  ) => {
+    const spaceSet = new Set(spaces);
+    const hasBannerSpace = spaceSet.has('banner_topo') || spaceSet.has('patrocinado');
+    const hasFomeSpace = spaceSet.has('fome_20m');
+    const hasVitrineSpace = spaceSet.has('entrega_gratis');
+    const hasStorySpace = spaceSet.has('stories');
+    const hasCardSpace = spaceSet.has('cards_topo');
+
+    const candidateBannerUrl =
+      store.boosts?.banner_topo?.bannerUrl ||
+      store.menu.find((m) => typeof m.imageUrl === 'string' && m.imageUrl.startsWith('https://'))
+        ?.imageUrl ||
+      (typeof store.logoUrl === 'string' && store.logoUrl.startsWith('https://')
+        ? store.logoUrl
+        : '');
+
+    setStores((prev) =>
+      prev.map((s) => {
+        if (s.id !== store.id) return s;
+        const nextBoosts = { ...(s.boosts || {}) };
+        if (hasBannerSpace) {
+          nextBoosts.banner_topo = {
+            ...(nextBoosts.banner_topo || {}),
+            status: 'ativo',
+            expiresAt: endsAt,
+            pausedRemainingMs: undefined,
+            pricePaid: 0,
+            isFreeTrial: true,
+            ...(candidateBannerUrl ? { bannerUrl: candidateBannerUrl } : {}),
+          };
+        }
+        if (hasFomeSpace) {
+          nextBoosts.fome_20m = {
+            ...(nextBoosts.fome_20m || {}),
+            status: 'ativo',
+            expiresAt: endsAt,
+            pausedRemainingMs: undefined,
+            pricePaid: 0,
+            isFreeTrial: true,
+          };
+        }
+        if (hasVitrineSpace) {
+          nextBoosts.vitrine_gratis = {
+            ...(nextBoosts.vitrine_gratis || {}),
+            status: 'ativo',
+            expiresAt: endsAt,
+            pausedRemainingMs: undefined,
+            pricePaid: 0,
+            isFreeTrial: true,
+          };
+        }
+        return {
+          ...s,
+          ...(hasFomeSpace ? { turboDelivery: true } : {}),
+          boosts: nextBoosts,
+        };
+      })
+    );
+
+    const tasks: Promise<unknown>[] = [];
+
+    if (hasBannerSpace || hasFomeSpace || hasVitrineSpace) {
+      const boostPatch: Partial<PublicStoreBoostDoc> = {
+        storeName: store.name,
+        city: store.city,
+        ...(hasBannerSpace
+          ? {
+              bannerActive: true,
+              bannerExpiresAt: endsAt,
+              bannerPausedRemainingMs: 0,
+              ...(candidateBannerUrl ? { bannerUrl: candidateBannerUrl } : {}),
+            }
+          : {}),
+        ...(hasFomeSpace
+          ? {
+              fomeActive: true,
+              fomeExpiresAt: endsAt,
+              fomePausedRemainingMs: 0,
+            }
+          : {}),
+        ...(hasVitrineSpace
+          ? {
+              vitrineActive: true,
+              vitrineExpiresAt: endsAt,
+              vitrinePausedRemainingMs: 0,
+            }
+          : {}),
+      };
+      tasks.push(savePublicStoreBoostFirestore(store.id, boostPatch));
+    }
+
+    if (hasFomeSpace) {
+      tasks.push(syncStoreTurboDelivery(store.id, true));
+    }
+
+    if (spaceSet.has('patrocinado')) {
+      tasks.push(
+        syncDestaqueAtivoForFreeAdFirestore({
+          storeId: store.id,
+          storeName: store.name,
+          city: store.city,
+          bannerUrl: candidateBannerUrl,
+          active: true,
+          expiresAt: endsAt,
+          discountText: store.promoBadge?.trim() || 'Grátis',
+          icon: store.icon || '🏆',
+        })
+      );
+    }
+
+    if (hasStorySpace) {
+      const existingFreeStory = stories.find(
+        (st) =>
+          st.storeId === store.id &&
+          (st.turbinarAdId === 'free_grant' || st.id === `story-free-${store.id}`)
+      );
+      const storyImageUrl =
+        existingFreeStory?.imageUrl ||
+        candidateBannerUrl ||
+        'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=800&q=80';
+      const theme = getStoreAvatarTheme(store);
+      const freeStory: PromoStory = existingFreeStory
+        ? {
+            ...existingFreeStory,
+            active: true,
+            expiresAt: endsAt,
+            pausedRemainingMs: undefined,
+            turbinarAdId: 'free_grant',
+          }
+        : {
+            id: `story-free-${store.id}`,
+            storeId: store.id,
+            storeName: store.name,
+            shortLabel: (store.displayPart1 || store.name.split(' ')[0] || 'Loja').slice(0, 18),
+            avatarIcon: theme.icon,
+            avatarUrl: store.logoUrl,
+            avatarBgHex: theme.bgHex,
+            badgeText: 'Grátis',
+            title: `${store.name}`.slice(0, 60),
+            subtitle: `Destaque por ${durationDays} dias`,
+            imageUrl: storyImageUrl,
+            isOfficial: false,
+            createdAt: startedAt,
+            expiresAt: endsAt,
+            active: true,
+            turbinarAdId: 'free_grant',
+          };
+      setStories((prev) => {
+        const idx = prev.findIndex((st) => st.id === freeStory.id);
+        if (idx >= 0) {
+          return prev.map((st) => (st.id === freeStory.id ? freeStory : st));
+        }
+        return [freeStory, ...prev];
+      });
+      tasks.push(saveStoryFirestore(freeStory));
+    }
+
+    if (hasCardSpace) {
+      const cardId = `promo-free-${store.id}`;
+      const existingCard = promoCards.find((c) => c.id === cardId);
+      const themeKey =
+        store.category === 'Pizzas'
+          ? 'vermelho'
+          : store.category === 'Bebidas'
+            ? 'rosa'
+            : store.category === 'Restaurantes'
+              ? 'verde'
+              : 'laranja';
+      const imageKey =
+        store.category === 'Pizzas'
+          ? 'pizza'
+          : store.category === 'Bebidas'
+            ? 'acai'
+            : store.category === 'Restaurantes'
+              ? 'padaria'
+              : 'burger';
+      const safeTitle = (store.displayPart1 || store.name || 'Destaque')
+        .trim()
+        .slice(0, 28);
+      const safeImgUrl =
+        typeof store.logoUrl === 'string' && store.logoUrl.startsWith('https://')
+          ? store.logoUrl.slice(0, 500)
+          : undefined;
+      const freeCard: PromoCarouselCard = existingCard
+        ? {
+            ...existingCard,
+            status: 'ativo',
+            starts_at: startedAt,
+            ends_at: endsAt,
+            pricePaid: 0,
+            durationDays,
+            pausedRemainingMs: undefined,
+            updatedAt: new Date().toISOString(),
+          }
+        : {
+            id: cardId,
+            isOfficial: false,
+            storeId: store.id,
+            storeName: store.name.slice(0, 120),
+            variant: 'standard',
+            title: safeTitle,
+            themeKey,
+            imageKey,
+            ...(safeImgUrl ? { imageUrl: safeImgUrl } : {}),
+            imageAlt: `Destaque grátis de ${store.name}`.slice(0, 120),
+            status: 'ativo',
+            priority: 120,
+            starts_at: startedAt,
+            ends_at: endsAt,
+            destinationType: 'loja',
+            targetStoreId: store.id,
+            pricePaid: 0,
+            durationDays,
+            createdAt: startedAt,
+            updatedAt: new Date().toISOString(),
+          };
+      setPromoCards((prev) => {
+        const idx = prev.findIndex((c) => c.id === cardId);
+        const next =
+          idx >= 0
+            ? prev.map((c) => (c.id === cardId ? freeCard : c))
+            : [...prev, freeCard];
+        return sortPromoCardsForHome(next);
+      });
+      tasks.push(upsertPromoCardFirestore(freeCard));
+    }
+
+    await Promise.allSettled(tasks);
+  };
+
+  const deactivateFreeAdSpacesForStore = async (
+    grant: FreeAdGrantDoc,
+    endedAtIso: string
+  ) => {
+    const spaceSet = new Set(grant.spaces || []);
+    const store = stores.find((s) => s.id === grant.storeId);
+    const canDisableBanner =
+      (spaceSet.has('banner_topo') || spaceSet.has('patrocinado')) &&
+      store?.boosts?.banner_topo?.isFreeTrial !== false;
+    const canDisableFome =
+      spaceSet.has('fome_20m') && store?.boosts?.fome_20m?.isFreeTrial !== false;
+    const canDisableVitrine =
+      spaceSet.has('entrega_gratis') &&
+      store?.boosts?.vitrine_gratis?.isFreeTrial !== false;
+
+    setStores((prev) =>
+      prev.map((s) => {
+        if (s.id !== grant.storeId) return s;
+        const nextBoosts = { ...(s.boosts || {}) };
+        if (canDisableBanner && nextBoosts.banner_topo) {
+          nextBoosts.banner_topo = {
+            ...nextBoosts.banner_topo,
+            status: 'inativo',
+            expiresAt: endedAtIso,
+            pausedRemainingMs: undefined,
+          };
+        }
+        if (canDisableFome && nextBoosts.fome_20m) {
+          nextBoosts.fome_20m = {
+            ...nextBoosts.fome_20m,
+            status: 'inativo',
+            expiresAt: endedAtIso,
+            pausedRemainingMs: undefined,
+          };
+        }
+        if (canDisableVitrine && nextBoosts.vitrine_gratis) {
+          nextBoosts.vitrine_gratis = {
+            ...nextBoosts.vitrine_gratis,
+            status: 'inativo',
+            expiresAt: endedAtIso,
+            pausedRemainingMs: undefined,
+          };
+        }
+        return {
+          ...s,
+          ...(canDisableFome ? { turboDelivery: false } : {}),
+          boosts: nextBoosts,
+        };
+      })
+    );
+
+    const tasks: Promise<unknown>[] = [];
+
+    if (canDisableBanner || canDisableFome || canDisableVitrine) {
+      const boostPatch: Partial<PublicStoreBoostDoc> = {
+        storeName: store?.name || grant.storeName,
+        city: store?.city || grant.city,
+        ...(canDisableBanner
+          ? { bannerActive: false, bannerExpiresAt: endedAtIso, bannerPausedRemainingMs: 0 }
+          : {}),
+        ...(canDisableFome
+          ? { fomeActive: false, fomeExpiresAt: endedAtIso, fomePausedRemainingMs: 0 }
+          : {}),
+        ...(canDisableVitrine
+          ? { vitrineActive: false, vitrineExpiresAt: endedAtIso, vitrinePausedRemainingMs: 0 }
+          : {}),
+      };
+      tasks.push(savePublicStoreBoostFirestore(grant.storeId, boostPatch));
+    }
+
+    if (canDisableFome) {
+      tasks.push(syncStoreTurboDelivery(grant.storeId, false));
+    }
+
+    if (spaceSet.has('patrocinado')) {
+      tasks.push(
+        syncDestaqueAtivoForFreeAdFirestore({
+          storeId: grant.storeId,
+          storeName: store?.name || grant.storeName,
+          city: store?.city || grant.city,
+          bannerUrl: '',
+          active: false,
+          expiresAt: endedAtIso,
+        })
+      );
+    }
+
+    if (spaceSet.has('stories')) {
+      const targetStories = stories.filter(
+        (st) =>
+          st.storeId === grant.storeId &&
+          (st.turbinarAdId === 'free_grant' || st.id === `story-free-${grant.storeId}`)
+      );
+      if (targetStories.length > 0) {
+        setStories((prev) =>
+          prev.map((st) =>
+            targetStories.some((t) => t.id === st.id)
+              ? { ...st, active: false, expiresAt: endedAtIso, pausedRemainingMs: undefined }
+              : st
+          )
+        );
+        targetStories.forEach((st) => {
+          tasks.push(
+            saveStoryFirestore({
+              ...st,
+              active: false,
+              expiresAt: endedAtIso,
+              pausedRemainingMs: undefined,
+            })
+          );
+        });
+      }
+    }
+
+    if (spaceSet.has('cards_topo')) {
+      const cardId = `promo-free-${grant.storeId}`;
+      const existingCard = promoCards.find((c) => c.id === cardId);
+      if (existingCard) {
+        const expiredCard: PromoCarouselCard = {
+          ...existingCard,
+          status: 'expirado',
+          ends_at: endedAtIso,
+          pausedRemainingMs: undefined,
+          updatedAt: endedAtIso,
+        };
+        setPromoCards((prev) =>
+          prev.map((c) => (c.id === cardId ? expiredCard : c))
+        );
+        tasks.push(upsertPromoCardFirestore(expiredCard));
+      }
+    }
+
+    await Promise.allSettled(tasks);
+  };
+
+  const handleActivateFreeAds = async (input: {
+    storeIds: string[];
+    durationDays: FreeAdDurationDays;
+    spaces: FreeAdSpaceKey[];
+  }) => {
+    if (!isVerifiedAdminUser(authUser)) {
+      showToast('Entre com a conta Admin Master para liberar anúncios grátis.');
+      return;
+    }
+    const cleanSpaces = Array.from(new Set(input.spaces));
+    if (cleanSpaces.length === 0) {
+      showToast('Escolha pelo menos 1 espaço de anúncio.');
+      return;
+    }
+    const targetStores = stores.filter((s) => input.storeIds.includes(s.id));
+    if (targetStores.length === 0) {
+      showToast('Nenhuma empresa selecionada.');
+      return;
+    }
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const endsAt = new Date(nowMs + input.durationDays * 86400000).toISOString();
+
+    let savedCount = 0;
+    for (const store of targetStores) {
+      Array.from(expiredFreeGrantsHandledRef.current).forEach((key) => {
+        if (key.startsWith(`${store.id}:`)) {
+          expiredFreeGrantsHandledRef.current.delete(key);
+        }
+      });
+      const existing = freeAdGrants[store.id];
+      const grant: FreeAdGrantDoc = {
+        storeId: store.id,
+        storeName: store.name,
+        city: store.city || '',
+        spaces: cleanSpaces,
+        durationDays: input.durationDays,
+        status: 'active',
+        startedAt: nowIso,
+        endsAt,
+        noAutoCharge: true,
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      const ok = await saveFreeAdGrantFirestore(grant);
+      if (ok) {
+        savedCount += 1;
+        setFreeAdGrants((prev) => ({ ...prev, [store.id]: grant }));
+        await applyFreeAdSpacesToStore(
+          store,
+          cleanSpaces,
+          nowIso,
+          endsAt,
+          input.durationDays
+        );
+      }
+    }
+
+    if (savedCount > 0) {
+      showToast(
+        `${getFreeAdDurationLabel(input.durationDays)} de anúncios grátis ativado em ${savedCount} ${savedCount === 1 ? 'empresa' : 'empresas'} (sem cobrança automática).`
+      );
+    } else {
+      showToast('Não foi possível salvar os anúncios grátis. Tente novamente.');
+    }
+  };
+
+  const handleExtendFreeAd = async (storeId: string, addDays: FreeAdDurationDays) => {
+    if (!isVerifiedAdminUser(authUser)) {
+      showToast('Entre com a conta Admin Master para prorrogar anúncios grátis.');
+      return;
+    }
+    const existing = freeAdGrants[storeId];
+    const store = stores.find((s) => s.id === storeId);
+    if (!existing) return;
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const currentEndsMs = Date.parse(existing.endsAt || '');
+    const baseMs =
+      existing.status === 'active' && Number.isFinite(currentEndsMs) && currentEndsMs > nowMs
+        ? currentEndsMs
+        : nowMs;
+    const nextEndsAt = new Date(baseMs + addDays * 86400000).toISOString();
+    const nextStartedAt =
+      existing.status === 'active' && Number.isFinite(currentEndsMs) && currentEndsMs > nowMs
+        ? existing.startedAt
+        : nowIso;
+
+    Array.from(expiredFreeGrantsHandledRef.current).forEach((key) => {
+      if (key.startsWith(`${storeId}:`)) {
+        expiredFreeGrantsHandledRef.current.delete(key);
+      }
+    });
+
+    const updated: FreeAdGrantDoc = {
+      ...existing,
+      storeName: store?.name || existing.storeName,
+      city: store?.city || existing.city,
+      durationDays: addDays,
+      status: 'active',
+      startedAt: nextStartedAt,
+      endsAt: nextEndsAt,
+      noAutoCharge: true,
+      updatedAt: nowIso,
+    };
+
+    const ok = await saveFreeAdGrantFirestore(updated);
+    if (!ok) {
+      showToast('Não foi possível prorrogar o período grátis.');
+      return;
+    }
+
+    setFreeAdGrants((prev) => ({ ...prev, [storeId]: updated }));
+    if (store) {
+      await applyFreeAdSpacesToStore(
+        store,
+        updated.spaces,
+        nextStartedAt,
+        nextEndsAt,
+        addDays
+      );
+    }
+    showToast(
+      `Prorrogado em +${addDays} dias para ${updated.storeName} (sem cobrança).`
+    );
+  };
+
+  const handleEndFreeAd = async (storeId: string) => {
+    if (!isVerifiedAdminUser(authUser)) {
+      showToast('Entre com a conta Admin Master para encerrar anúncios grátis.');
+      return;
+    }
+    const existing = freeAdGrants[storeId];
+    if (!existing) return;
+
+    const nowIso = new Date().toISOString();
+    const ended: FreeAdGrantDoc = {
+      ...existing,
+      status: 'ended',
+      endsAt: nowIso,
+      endedAt: nowIso,
+      noAutoCharge: true,
+      updatedAt: nowIso,
+    };
+
+    const ok = await saveFreeAdGrantFirestore(ended);
+    if (!ok) {
+      showToast('Não foi possível encerrar o período grátis.');
+      return;
+    }
+
+    setFreeAdGrants((prev) => ({ ...prev, [storeId]: ended }));
+    await deactivateFreeAdSpacesForStore(existing, nowIso);
+    showToast(
+      `Anúncios grátis encerrados em ${existing.storeName}. Saíram do ar sem cobrança.`
+    );
+  };
+
+  useEffect(() => {
+    if (!isVerifiedAdminUser(authUser)) return;
+    const grants = Object.values(freeAdGrants);
+    if (grants.length === 0) return;
+
+    const expiredOnes = grants.filter((grant) => {
+      if (grant.status !== 'active') return false;
+      const endsMs = Date.parse(grant.endsAt || '');
+      if (!Number.isFinite(endsMs) || endsMs > freeAdNowMs) return false;
+      const key = `${grant.storeId}:${grant.endsAt}`;
+      return !expiredFreeGrantsHandledRef.current.has(key);
+    });
+
+    if (expiredOnes.length === 0) return;
+
+    expiredOnes.forEach((grant) => {
+      const key = `${grant.storeId}:${grant.endsAt}`;
+      expiredFreeGrantsHandledRef.current.add(key);
+      const nowIso = new Date().toISOString();
+      const expiredDoc: FreeAdGrantDoc = {
+        ...grant,
+        status: 'expired',
+        endedAt: grant.endsAt,
+        noAutoCharge: true,
+        updatedAt: nowIso,
+      };
+      setFreeAdGrants((prev) => ({ ...prev, [grant.storeId]: expiredDoc }));
+      void saveFreeAdGrantFirestore(expiredDoc);
+      void deactivateFreeAdSpacesForStore(grant, grant.endsAt);
+    });
+  }, [authUser, freeAdGrants, freeAdNowMs]);
+
   const handleUpdateBoostPackagePrice = (spaceId: BoostSpaceId, price: number) => {
     setBoostPackages((prev) =>
       prev.map((p) => (p.id === spaceId ? { ...p, weeklyPrice: price } : p))
@@ -3877,10 +4444,11 @@ export default function App() {
     setIsSaboroAdsRestaurantOpen(false);
     setIsSaboroMotoboyOpen(false);
     clearPanelRouteFromUrl();
-    showToast('Modo Demo ativado com a loja fictícia Gelaê Demo!');
+    showToast('Modo Demo ativado com a loja fictícia Saborô Demo!');
   };
 
   const handleExitDemoMode = () => {
+    setIsDemoNoticeOpen(false);
     setIsDemoPanelOpen(false);
     setIsDemoMode(false);
     setCart((prev) =>
@@ -3907,7 +4475,7 @@ export default function App() {
     setCart((prev) =>
       isDemoStoreId(prev.restaurantId) ? { restaurantId: null, items: [] } : prev
     );
-    showToast('Dados fictícios da Gelaê Demo restaurados!');
+    showToast('Dados fictícios da Saborô Demo restaurados!');
   };
 
   const handleDemoUpdateStore = (patch: Partial<Restaurant>) => {
@@ -3939,7 +4507,7 @@ export default function App() {
       discountLabel: `${safePercent}%`,
       discountSuffix: 'OFF',
       conditionLabel: `exclusivo ${demoWorkspace.store.name}`,
-      description: `Cupom fictício ${cleanCode} válido na loja Gelaê Demo.`,
+      description: `Cupom fictício ${cleanCode} válido na loja Saborô Demo.`,
       type: 'percent',
       value: safePercent,
       minOrder: 0,
@@ -3983,8 +4551,8 @@ export default function App() {
       storeSub: 'Exclusivo nesta loja (Demo)',
       discountLabel: isPercent ? `${numValue}%` : `R$ ${numValue}`,
       discountSuffix: 'OFF',
-      conditionLabel: details?.conditionLabel || 'exclusivo Gelaê Demo',
-      description: details?.description || `Cupom fictício ${cleanCode} da Gelaê Demo.`,
+      conditionLabel: details?.conditionLabel || 'exclusivo Saborô Demo',
+      description: details?.description || `Cupom fictício ${cleanCode} da Saborô Demo.`,
       type: isPercent ? 'percent' : 'fixed',
       value: numValue,
       minOrder: Math.max(0, details?.minOrder ?? 0),
@@ -4062,7 +4630,7 @@ export default function App() {
       id: `demo-story-${Date.now()}`,
       storeId: DEMO_STORE_ID,
       storeName: store.name,
-      shortLabel: store.displayPart1 || 'Gelaê',
+      shortLabel: store.displayPart1 || 'Saborô',
       avatarIcon: theme.icon,
       avatarUrl: store.logoUrl,
       avatarBgHex: theme.bgHex,
@@ -4129,7 +4697,7 @@ export default function App() {
           id: storyId,
           storeId: DEMO_STORE_ID,
           storeName: store.name,
-          shortLabel: store.displayPart1 || 'Gelaê',
+          shortLabel: store.displayPart1 || 'Saborô',
           avatarIcon: theme.icon,
           avatarUrl: store.logoUrl,
           avatarBgHex: theme.bgHex,
@@ -4162,7 +4730,7 @@ export default function App() {
           storeId: DEMO_STORE_ID,
           storeName: store.name,
           variant: rawCard.variant === 'coupon' ? 'coupon' : 'standard',
-          title: String(rawCard.title || targetAd.subtitle || 'oferta gelaê demo'),
+          title: String(rawCard.title || targetAd.subtitle || 'oferta saborô demo'),
           ...(rawCard.couponTopLabel ? { couponTopLabel: String(rawCard.couponTopLabel) } : {}),
           ...(rawCard.couponPrefix ? { couponPrefix: String(rawCard.couponPrefix) } : {}),
           ...(rawCard.couponValue ? { couponValue: String(rawCard.couponValue) } : {}),
@@ -4724,6 +5292,11 @@ export default function App() {
           onToggleCustomerVitrine={handleToggleCustomerVitrine}
           platformDemoModeEnabled={platformDemoModeEnabled}
           onPlatformDemoModeChanged={(enabled) => setPlatformDemoModeEnabled(enabled)}
+          freeAdGrants={freeAdGrants}
+          freeAdNowMs={freeAdNowMs}
+          onActivateFreeAds={handleActivateFreeAds}
+          onExtendFreeAd={handleExtendFreeAd}
+          onEndFreeAd={handleEndFreeAd}
           onToggleStoreBlocked={handleToggleStoreBlocked}
           authUser={authUser}
           onSignInGoogle={() => void handleGoogleSignIn()}
@@ -4840,7 +5413,7 @@ export default function App() {
         <div className="min-h-dvh flex flex-col">
           {isDemoMode && (
             <div className="bg-[#FFF4DC] border-b border-[#E5B85C] px-3 py-2 flex items-center justify-between gap-2 text-xs font-extrabold text-[#5C3000]">
-              <span className="truncate">MODO DEMO · Gelaê Demo (dados fictícios)</span>
+              <span className="truncate">MODO DEMO · Saborô Demo (dados fictícios)</span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
@@ -4910,7 +5483,7 @@ export default function App() {
             story48hPrice: turbinarMasterPricing.story48hPrice,
             cardPrice: promoBoostConfig.pricePerPeriod,
             bannerPrice:
-              boostPackages.find((p) => p.id === 'banner_topo')?.weeklyPrice ?? 49.9,
+              boostPackages.find((p) => p.id === 'banner_topo')?.weeklyPrice ?? 49.99,
             fomePrice:
               boostPackages.find((p) => p.id === 'fome_20m')?.weeklyPrice ?? 39.9,
             vitrinePrice:
@@ -5105,7 +5678,17 @@ export default function App() {
             )}
 
             <div className="px-4 mt-3">
-              <BannerCuponsCarrossel onAbrirTopSabor={handleOpenTopSabor} />
+              <BannerCuponsCarrossel
+                onAbrirTopSabor={handleOpenTopSabor}
+                stores={visibleStores}
+                onSelecionarLoja={(lojaId) => {
+                  if (visibleStores.some((store) => store.id === lojaId)) {
+                    openStorePage(lojaId);
+                  } else {
+                    showToast('Este restaurante ainda não está disponível no cardápio.');
+                  }
+                }}
+              />
             </div>
 
             <div className="mt-4 px-4">
@@ -6243,7 +6826,7 @@ export default function App() {
       )}
 
       <DemoModeNoticeModal
-        isOpen={platformDemoModeEnabled && isDemoNoticeOpen}
+        isOpen={isDemoMode && isDemoNoticeOpen}
         onAcknowledge={() => {
           try {
             window.sessionStorage.setItem(DEMO_NOTICE_SESSION_KEY, '1');

@@ -685,6 +685,30 @@
         "required": ["action", "enabled", "updatedAt", "updatedByUid", "updatedByEmail"]
       },
       "description": "Registro imutável de auditoria de quem ativou/desativou o Modo Demonstração e quando."
+    },
+    "/free_ad_grants/{storeId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "storeId": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+          "storeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "city": { "type": "string", "maxLength": 100 },
+          "spaces": {
+            "type": "array",
+            "description": "Espaços liberados gratuitamente: stories, cards_topo, banner_topo, patrocinado, entrega_gratis, fome_20m."
+          },
+          "durationDays": { "type": "integer", "enum": [3, 7, 30, 60] },
+          "status": { "type": "string", "enum": ["active", "ended", "expired"] },
+          "startedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+          "endsAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+          "noAutoCharge": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+          "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+          "endedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+        },
+        "required": ["storeId", "storeName", "city", "spaces", "durationDays", "status", "startedAt", "endsAt", "noAutoCharge", "createdAt", "updatedAt"]
+      },
+      "description": "Períodos de anúncios grátis concedidos pelo Admin Master por empresa, sem PII e sem cobrança automática."
     }
   }
 }

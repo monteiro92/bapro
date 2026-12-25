@@ -518,7 +518,7 @@ export default function App() {
   const isStoreSessionActive = Boolean(isStoreOwner && isPartnerAuthOpen);
   const isDemoStoreSessionActive = Boolean(isDemoMode && isDemoPanelOpen);
   const showDemoInCustomerApp = platformDemoModeEnabled;
-  const effectiveCustomerVitrineEnabled = isCustomerVitrineEnabled || isDemoMode || platformDemoModeEnabled;
+  const effectiveCustomerVitrineEnabled = isCustomerVitrineEnabled || isDemoMode;
   const isManagementViewActive =
     isStoreSessionActive || isDemoStoreSessionActive || isAdminSessionActive;
 
@@ -1233,27 +1233,36 @@ export default function App() {
     setIsDemoNoticeOpen(true);
   }, [showDemoInCustomerApp, demoWorkspace.coupons]);
 
-  const handleToggleCustomerVitrine = async (nextEnabled: boolean) => {
-    setIsCustomerVitrineEnabled(nextEnabled);
-    const synced = await saveAppLaunchConfigFirestore(nextEnabled);
-    if (synced) {
-      showToast(
-        nextEnabled
-          ? 'App Cliente ativado para todos os usuários!'
-          : 'App voltou para a tela de Pré-lançamento.'
-      );
-    } else {
-      showToast(
-        nextEnabled
-          ? 'Ativado neste dispositivo; conecte o Admin Master para sincronizar na nuvem.'
-          : 'Desativado neste dispositivo; conecte o Admin Master para sincronizar na nuvem.'
-      );
+  const handleToggleCustomerVitrine = async (nextEnabled: boolean): Promise<boolean> => {
+    if (!isVerifiedAdminUser(authUser)) {
+      showToast('Somente o Admin Master autenticado pode alterar o status do App Cliente.');
+      return false;
     }
+    const result = await saveAppLaunchConfigFirestore(nextEnabled);
+    if (!result.ok) {
+      showToast(result.error || 'Não foi possível salvar o status do App Cliente no servidor.');
+      return false;
+    }
+    setIsCustomerVitrineEnabled(nextEnabled);
+    if (!nextEnabled) {
+      setOpenMenuRestaurantId(null);
+      setTrackedOrderId(null);
+      setIsCheckoutOpen(false);
+    }
+    showToast(
+      nextEnabled
+        ? 'App Cliente ativado para todos os usuários!'
+        : 'App voltou para a tela de Pré-lançamento.'
+    );
+    return true;
   };
 
   useEffect(() => {
     const isShowingVitrine =
       effectiveCustomerVitrineEnabled &&
+      !isSaboroAdsOwnerOpen &&
+      !isSaboroAdsRestaurantOpen &&
+      !isSaboroMotoboyOpen &&
       !isStoreSessionActive &&
       !isDemoStoreSessionActive &&
       !isAdminSessionActive &&
@@ -1277,6 +1286,9 @@ export default function App() {
   }, [
     activeTab,
     effectiveCustomerVitrineEnabled,
+    isSaboroAdsOwnerOpen,
+    isSaboroAdsRestaurantOpen,
+    isSaboroMotoboyOpen,
     isStoreSessionActive,
     isDemoStoreSessionActive,
     isAdminSessionActive,
@@ -5073,13 +5085,7 @@ export default function App() {
         />
       ) : !effectiveCustomerVitrineEnabled ? (
         <PreLaunchRedencaoScreen
-          onOpenBusinessSignup={() => {
-            if (isStoreOwner) {
-              handleOpenPartnerPortal();
-            } else {
-              setIsBusinessSignupOpen(true);
-            }
-          }}
+          showBusinessSignup={false}
           onOpenMotoboy={() => {
             setIsSaboroMotoboyOpen(true);
           }}

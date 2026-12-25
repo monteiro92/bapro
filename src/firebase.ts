@@ -699,10 +699,15 @@ export function subscribeAppLaunchConfig(
   return onSnapshot(
     doc(db, 'platform_config', 'app_launch'),
     (snap) => {
-      if (!snap.exists()) return;
+      if (!snap.exists()) {
+        onData(false);
+        return;
+      }
       const data = snap.data() as { customerVitrineEnabled?: unknown };
       if (typeof data.customerVitrineEnabled === 'boolean') {
         onData(data.customerVitrineEnabled);
+      } else {
+        onData(false);
       }
     },
     (error) => {
@@ -713,18 +718,29 @@ export function subscribeAppLaunchConfig(
 
 export async function saveAppLaunchConfigFirestore(
   enabled: boolean
-): Promise<boolean> {
+): Promise<{ ok: boolean; error?: string }> {
   const user = auth.currentUser;
-  if (!user || !isVerifiedAdminUser(user)) return false;
+  if (!user || !isVerifiedAdminUser(user)) {
+    return {
+      ok: false,
+      error: 'Conecte-se com a conta verificada do Admin Master para alterar o status do App Cliente.',
+    };
+  }
   try {
     await setDoc(doc(db, 'platform_config', 'app_launch'), {
       customerVitrineEnabled: Boolean(enabled),
       updatedAt: new Date().toISOString(),
     });
-    return true;
+    return { ok: true };
   } catch (error) {
     console.warn('Não foi possível salvar estado de lançamento do app no Firestore:', error);
-    return false;
+    if (isFirestoreQuotaError(error)) {
+      return { ok: false, error: getFirestoreQuotaMessage() };
+    }
+    return {
+      ok: false,
+      error: 'Não foi possível salvar no servidor agora. Tente novamente em instantes.',
+    };
   }
 }
 

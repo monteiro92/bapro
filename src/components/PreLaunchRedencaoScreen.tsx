@@ -3,13 +3,15 @@ import { Bike, Check, Share2, Store } from 'lucide-react';
 import { InstallAndroidBanner } from './InstallAndroidBanner';
 
 interface PreLaunchRedencaoScreenProps {
-  onOpenBusinessSignup: () => void;
+  onOpenBusinessSignup?: () => void;
+  showBusinessSignup?: boolean;
   onOpenMotoboy?: () => void;
   onEnterDemoMode?: () => void;
 }
 
 export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = ({
   onOpenBusinessSignup,
+  showBusinessSignup = false,
   onOpenMotoboy,
   onEnterDemoMode,
 }) => {
@@ -40,7 +42,9 @@ export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = (
     const shareUrl = window.location.href;
     const shareData = {
       title: 'Saborô — Redenção',
-      text: 'Em breve em Redenção! Cadastro aberto para restaurantes e lojas venderem no Saborô sem taxa e sem mensalidade.',
+      text: showBusinessSignup
+        ? 'Em breve em Redenção! Cadastro aberto para restaurantes e lojas venderem no Saborô sem taxa e sem mensalidade.'
+        : 'Em breve em Redenção! Pediu. Saboreou. Chegou!',
       url: shareUrl,
     };
 
@@ -159,16 +163,18 @@ export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = (
           </div>
         </main>
 
-        {/* Rodapé: Botão CTA dourado + texto de apoio */}
+        {/* Rodapé: Ações */}
         <footer className="w-full flex flex-col items-center gap-3 pb-1">
-          <button
-            type="button"
-            onClick={onOpenBusinessSignup}
-            className="w-full min-h-[54px] px-6 py-3.5 rounded-full bg-[#F2B632] hover:bg-[#eab024] active:scale-[0.98] text-[#2B0F10] font-black text-base flex items-center justify-center gap-2.5 shadow-[0_12px_28px_rgba(242,182,50,0.28)] transition cursor-pointer"
-          >
-            <Store className="w-5 h-5 shrink-0" strokeWidth={2.5} />
-            <span>Quero vender no Saborô</span>
-          </button>
+          {showBusinessSignup && onOpenBusinessSignup && (
+            <button
+              type="button"
+              onClick={onOpenBusinessSignup}
+              className="w-full min-h-[54px] px-6 py-3.5 rounded-full bg-[#F2B632] hover:bg-[#eab024] active:scale-[0.98] text-[#2B0F10] font-black text-base flex items-center justify-center gap-2.5 shadow-[0_12px_28px_rgba(242,182,50,0.28)] transition cursor-pointer"
+            >
+              <Store className="w-5 h-5 shrink-0" strokeWidth={2.5} />
+              <span>Quero vender no Saborô</span>
+            </button>
+          )}
 
           {onOpenMotoboy && (
             <button
@@ -199,9 +205,11 @@ export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = (
 
           <InstallAndroidBanner className="w-full text-left" />
 
-          <p className="text-xs font-extrabold text-[#FFF6E6]/85 leading-relaxed">
-            Cadastro aberto para restaurantes e lojas de Redenção
-          </p>
+          {showBusinessSignup && (
+            <p className="text-xs font-extrabold text-[#FFF6E6]/85 leading-relaxed">
+              Cadastro aberto para restaurantes e lojas de Redenção
+            </p>
+          )}
         </footer>
       </div>
     </div>

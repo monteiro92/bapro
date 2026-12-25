@@ -120,7 +120,7 @@ interface AdminMasterPanelProps {
   storeAdsEnabled?: boolean;
   onToggleStoreAdsEnabled?: () => void;
   customerVitrineEnabled?: boolean;
-  onToggleCustomerVitrine?: (nextEnabled: boolean) => Promise<void> | void;
+  onToggleCustomerVitrine?: (nextEnabled: boolean) => Promise<boolean | void> | boolean | void;
   platformDemoModeEnabled?: boolean;
   onPlatformDemoModeChanged?: (enabled: boolean) => void;
   freeAdGrants?: Record<string, FreeAdGrantDoc>;
@@ -266,6 +266,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [inspectedStoreId, setInspectedStoreId] = useState<string | null>(null);
   const [confirmVitrineTarget, setConfirmVitrineTarget] = useState<boolean | null>(null);
   const [savingVitrineToggle, setSavingVitrineToggle] = useState(false);
+  const [vitrineToggleError, setVitrineToggleError] = useState<string | null>(null);
   const [confirmDemoModeTarget, setConfirmDemoModeTarget] = useState<boolean | null>(null);
   const [savingDemoModeToggle, setSavingDemoModeToggle] = useState(false);
   const [demoModeError, setDemoModeError] = useState<string | null>(null);
@@ -1000,7 +1001,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   <p className="text-xs text-[#6E5C52] mt-0.5 leading-relaxed">
                     {customerVitrineEnabled
                       ? 'Ligado: clientes visualizam lojas, cardápios, cupons e fazem pedidos.'
-                      : 'Desligado: exibe apenas a tela de pré-lançamento com cadastro para restaurantes e lojas.'}
+                      : 'Desligado: exibe apenas a tela de pré-lançamento.'}
                   </p>
                 </div>
 
@@ -1009,8 +1010,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   role="switch"
                   aria-checked={customerVitrineEnabled}
                   aria-label="Ativar ou desativar App Cliente"
-                  disabled={savingVitrineToggle}
-                  onClick={() => setConfirmVitrineTarget(!customerVitrineEnabled)}
+                  disabled={savingVitrineToggle || !isVerifiedAdminUser(authUser)}
+                  onClick={() => {
+                    setVitrineToggleError(null);
+                    setConfirmVitrineTarget(!customerVitrineEnabled);
+                  }}
                   className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition-colors cursor-pointer disabled:opacity-60 ${
                     customerVitrineEnabled ? 'bg-emerald-600' : 'bg-[#D6C7B5]'
                   }`}
@@ -1023,6 +1027,24 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 </button>
               </div>
 
+              {vitrineToggleError && (
+                <div
+                  role="alert"
+                  className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-bold text-red-800"
+                >
+                  {vitrineToggleError}
+                </div>
+              )}
+
+              {!isVerifiedAdminUser(authUser) && (
+                <div
+                  role="status"
+                  className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs font-bold text-amber-900"
+                >
+                  Conecte-se com a conta verificada do Admin Master para ativar ou desativar o App Cliente.
+                </div>
+              )}
+
               {confirmVitrineTarget !== null ? (
                 <div className="rounded-2xl bg-[#FFF7EC] border border-[#EADFCF] p-4 space-y-3">
                   <div>
@@ -1034,21 +1056,35 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     <p className="text-xs text-[#5C493F] mt-1 leading-relaxed">
                       {confirmVitrineTarget
                         ? 'Todos os visitantes passarão a acessar a vitrine completa do Saborô e poderão enviar pedidos.'
-                        : 'O app voltará para a tela de pré-lançamento em Redenção apenas para captação de lojas.'}
+                        : 'O app voltará para a tela de pré-lançamento em Redenção.'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
-                      disabled={savingVitrineToggle}
+                      disabled={savingVitrineToggle || !isVerifiedAdminUser(authUser)}
                       onClick={async () => {
                         if (!onToggleCustomerVitrine) return;
+                        if (!isVerifiedAdminUser(authUser)) {
+                          setVitrineToggleError('Somente o Admin Master autenticado pode alterar o status do App Cliente.');
+                          setConfirmVitrineTarget(null);
+                          return;
+                        }
                         setSavingVitrineToggle(true);
+                        setVitrineToggleError(null);
                         try {
-                          await onToggleCustomerVitrine(confirmVitrineTarget);
+                          const ok = await onToggleCustomerVitrine(confirmVitrineTarget);
+                          if (ok === false) {
+                            setVitrineToggleError('Não foi possível salvar a alteração no servidor. Tente novamente.');
+                          } else {
+                            setConfirmVitrineTarget(null);
+                          }
+                        } catch (err) {
+                          setVitrineToggleError(
+                            err instanceof Error ? err.message : 'Erro ao salvar o status do App Cliente.'
+                          );
                         } finally {
                           setSavingVitrineToggle(false);
-                          setConfirmVitrineTarget(null);
                         }
                       }}
                       className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-extrabold transition cursor-pointer disabled:opacity-60"
@@ -1062,7 +1098,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     <button
                       type="button"
                       disabled={savingVitrineToggle}
-                      onClick={() => setConfirmVitrineTarget(null)}
+                      onClick={() => {
+                        setVitrineToggleError(null);
+                        setConfirmVitrineTarget(null);
+                      }}
                       className="min-h-[42px] px-4 py-2 rounded-xl bg-white hover:bg-[#F7EBDC] border border-[#EADFCF] text-[#1F1713] text-xs font-bold transition cursor-pointer"
                     >
                       Cancelar
@@ -1073,8 +1112,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    disabled={savingVitrineToggle}
-                    onClick={() => setConfirmVitrineTarget(!customerVitrineEnabled)}
+                    disabled={savingVitrineToggle || !isVerifiedAdminUser(authUser)}
+                    onClick={() => {
+                      setVitrineToggleError(null);
+                      setConfirmVitrineTarget(!customerVitrineEnabled);
+                    }}
                     className={`min-h-[44px] px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold transition cursor-pointer disabled:opacity-60 ${
                       customerVitrineEnabled
                         ? 'bg-[#FFF0F0] hover:bg-[#FFE3E3] border border-[#F3C8CA] text-[#D71920]'
@@ -1643,14 +1685,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     </div>
                     <button
                       type="button"
-                      disabled={savingVitrineToggle}
-                      onClick={async () => {
-                        setSavingVitrineToggle(true);
-                        try {
-                          await onToggleCustomerVitrine(!customerVitrineEnabled);
-                        } finally {
-                          setSavingVitrineToggle(false);
-                        }
+                      disabled={savingVitrineToggle || !isVerifiedAdminUser(authUser)}
+                      onClick={() => {
+                        setVitrineToggleError(null);
+                        setConfirmVitrineTarget(!customerVitrineEnabled);
+                        setMasterSubTab('launch');
                       }}
                       className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition shrink-0 cursor-pointer disabled:opacity-60 ${
                         customerVitrineEnabled

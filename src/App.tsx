@@ -109,6 +109,7 @@ import {
   subscribePublicStoreBoosts,
   subscribePublicStoreFeatures,
   subscribeAllPublicReviews,
+  subscribeStoreMenuItems,
   subscribeStoreStatus,
   subscribeTurbinarPricing,
   syncDestaqueAtivoForFreeAdFirestore,
@@ -1048,6 +1049,30 @@ export default function App() {
       window.clearInterval(tickTimer);
     };
   }, []);
+
+  const cloudMenuHydratedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (
+      !openMenuRestaurantId ||
+      isDemoStoreId(openMenuRestaurantId) ||
+      isExampleDemoStoreId(openMenuRestaurantId)
+    ) {
+      return;
+    }
+    const targetId = openMenuRestaurantId;
+    return subscribeStoreMenuItems(targetId, (cloudItems) => {
+      if (cloudItems.length > 0) {
+        cloudMenuHydratedRef.current.add(targetId);
+      }
+      if (cloudItems.length === 0 && !cloudMenuHydratedRef.current.has(targetId)) {
+        return;
+      }
+      setStores((prev) =>
+        prev.map((store) => (store.id === targetId ? { ...store, menu: cloudItems } : store))
+      );
+    });
+  }, [openMenuRestaurantId]);
 
   useEffect(() => {
     const boostStoreIds = Object.keys(publicStoreBoosts);
@@ -4899,7 +4924,7 @@ export default function App() {
       })() : activeMenuRestaurant ? (
         <div className="min-h-dvh flex flex-col">
           {isDemoMode && (
-            <div className="bg-[#FFF4DC] border-b border-[#E5B85C] px-3 py-2 flex items-center justify-between gap-2 text-xs font-extrabold text-[#5C3000]">
+            <div className="sticky top-0 z-50 bg-[#FFF4DC] border-b border-[#E5B85C] px-3 py-2 flex items-center justify-between gap-2 text-xs font-extrabold text-[#5C3000]">
               <span className="truncate">MODO DEMO · Saborô Demo (dados fictícios)</span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
@@ -4922,6 +4947,7 @@ export default function App() {
           <div className="flex-1">
             <StorePage
               restaurant={activeMenuRestaurant}
+              hasTopBanner={isDemoMode}
               cart={cart}
               effectiveDeliveryFee={getEffectiveDeliveryFee(activeMenuRestaurant, currentNeighborhood)}
               hasChosenNeighborhood={hasChosenNeighborhood}

@@ -17,6 +17,7 @@ import {
   getDocFromServer,
   getFirestore,
   increment,
+  initializeFirestore,
   limit,
   onSnapshot,
   orderBy,
@@ -54,9 +55,32 @@ import {
   StoreRouletteConfig,
 } from './types/saboro-modules';
 import type { ReviewCategoryTag, StoreReview } from './types/reputation';
+import {
+  getFirestoreQuotaMessage,
+  invalidateCacheKey,
+  isFirestoreQuotaError,
+  readWithCache,
+} from './utils/firestoreQuotaCache';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createFirestoreClient() {
+  if (typeof window === 'undefined') {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 20 },
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+export const db = createFirestoreClient();
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 const googleProvider = new GoogleAuthProvider();
@@ -156,9 +180,11 @@ export async function updateCustomerDisplayName(rawName: string): Promise<string
 export async function getCustomerAvatarId(uid: string): Promise<string | null> {
   if (!uid) return null;
   try {
-    const snap = await getDoc(doc(db, 'users', uid));
-    if (!snap.exists()) return null;
-    const avatarId = snap.data()?.avatarId;
+    const { data } = await readWithCache(`user_profile:${uid}`, 60_000, async () => {
+      const snap = await getDoc(doc(db, 'users', uid));
+      return snap.exists() ? (snap.data() as CloudUserProfileDoc) : null;
+    });
+    const avatarId = data?.avatarId;
     return typeof avatarId === 'string' && avatarId.trim() ? avatarId.trim() : null;
   } catch (error) {
     console.warn('Não foi possível carregar avatar do usuário:', error);
@@ -1949,6 +1975,10 @@ export function subscribeStoreMenuItems(
       onData(list);
     },
     (error) => {
+      if (isFirestoreQuotaError(error)) {
+        console.warn(getFirestoreQuotaMessage());
+        return;
+      }
       console.warn('Cardápio na nuvem indisponível no momento:', error);
     }
   );
@@ -1986,7 +2016,12 @@ export async function saveStoreMenuItemFirestore(
     });
     return true;
   } catch (error) {
-    console.warn('Não foi possível salvar produto no Firestore:', error);
+    console.warn(
+      isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível salvar produto no Firestore:',
+      error
+    );
     return false;
   }
 }
@@ -2005,7 +2040,12 @@ export async function deleteStoreMenuItemFirestore(
     await deleteDoc(doc(db, 'stores', cleanStoreId, 'menu_items', cleanItemId));
     return true;
   } catch (error) {
-    console.warn('Não foi possível excluir produto no Firestore:', error);
+    console.warn(
+      isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível excluir produto no Firestore:',
+      error
+    );
     return false;
   }
 }
@@ -2045,9 +2085,18 @@ export interface CloudUserProfileDoc {
 export async function loadUserCloudProfile(uid: string): Promise<CloudUserProfileDoc | null> {
   if (!uid) return null;
   try {
-    const snap = await getDoc(doc(db, 'users', uid));
-    if (!snap.exists()) return null;
-    return snap.data() as CloudUserProfileDoc;
+    const { data, quotaExceeded } = await readWithCache(
+      `user_profile:${uid}`,
+      60_000,
+      async () => {
+        const snap = await getDoc(doc(db, 'users', uid));
+        return snap.exists() ? (snap.data() as CloudUserProfileDoc) : null;
+      }
+    );
+    if (quotaExceeded) {
+      console.warn(getFirestoreQuotaMessage());
+    }
+    return data;
   } catch (error) {
     console.warn('Não foi possível carregar perfil na nuvem:', error);
     return null;
@@ -2107,9 +2156,15 @@ export async function saveUserCloudProfilePatch(
 
   try {
     await setDoc(doc(db, 'users', uid), cleanPatch, { merge: true });
+    invalidateCacheKey(`user_profile:${uid}`);
     return true;
   } catch (error) {
-    console.warn('Não foi possível salvar perfil na nuvem:', error);
+    console.warn(
+      isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível salvar perfil na nuvem:',
+      error
+    );
     return false;
   }
 }

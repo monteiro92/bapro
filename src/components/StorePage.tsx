@@ -62,6 +62,7 @@ interface StorePageProps {
   onUpdateQty: (itemId: string, delta: number) => void;
   onOpenCheckout: () => void;
   onToast?: (msg: string) => void;
+  hasTopBanner?: boolean;
 }
 
 interface PendingReplacePayload {
@@ -283,6 +284,7 @@ export const StorePage: React.FC<StorePageProps> = ({
   onUpdateQty,
   onOpenCheckout,
   onToast,
+  hasTopBanner = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategoryId, setActiveCategoryId] = useState<string>('');
@@ -485,7 +487,7 @@ export const StorePage: React.FC<StorePageProps> = ({
     <div className="min-h-dvh w-full bg-[var(--saboro-bg)] text-[var(--saboro-text)]">
       {/* Barra superior fixa ao rolar + botões fixos Voltar / Compartilhar */}
       <div
-        className={`fixed top-0 left-0 right-0 pt-[env(safe-area-inset-top,0px)] z-30 transition-opacity duration-200 pointer-events-none ${
+        className={`fixed ${hasTopBanner ? 'top-11' : 'top-0'} left-0 right-0 pt-[env(safe-area-inset-top,0px)] z-30 transition-opacity duration-200 pointer-events-none ${
           isHeaderScrolled
             ? 'opacity-100 bg-[var(--saboro-bg)]/95 backdrop-blur-md border-b border-[var(--saboro-border)]'
             : 'opacity-0'
@@ -502,7 +504,11 @@ export const StorePage: React.FC<StorePageProps> = ({
         type="button"
         onClick={onBack}
         aria-label="Voltar para a vitrine"
-        className="fixed top-[calc(env(safe-area-inset-top,0px)+10px)] left-3 z-40 min-h-[44px] px-3.5 rounded-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 text-[#241B19] dark:text-[var(--saboro-text)] border border-black/10 dark:border-[var(--saboro-border)] shadow-sm flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap shrink-0 hover:bg-white active:scale-95 transition"
+        className={`fixed ${
+          hasTopBanner
+            ? 'top-[calc(env(safe-area-inset-top,0px)+54px)]'
+            : 'top-[calc(env(safe-area-inset-top,0px)+10px)]'
+        } left-3 z-40 min-h-[44px] px-3.5 rounded-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 text-[#241B19] dark:text-[var(--saboro-text)] border border-black/10 dark:border-[var(--saboro-border)] shadow-sm flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap shrink-0 hover:bg-white active:scale-95 transition`}
       >
         <ArrowLeft className="w-4 h-4 shrink-0" />
         <span>Voltar</span>
@@ -512,7 +518,11 @@ export const StorePage: React.FC<StorePageProps> = ({
         type="button"
         onClick={() => void handleShareStore()}
         aria-label={`Compartilhar link de ${restaurant.name}`}
-        className="fixed top-[calc(env(safe-area-inset-top,0px)+10px)] right-3 z-40 min-h-[44px] min-w-[44px] px-3 rounded-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 text-[#241B19] dark:text-[var(--saboro-text)] border border-black/10 dark:border-[var(--saboro-border)] shadow-sm flex items-center justify-center gap-1.5 text-xs font-extrabold whitespace-nowrap shrink-0 hover:bg-white active:scale-95 transition"
+        className={`fixed ${
+          hasTopBanner
+            ? 'top-[calc(env(safe-area-inset-top,0px)+54px)]'
+            : 'top-[calc(env(safe-area-inset-top,0px)+10px)]'
+        } right-3 z-40 min-h-[44px] min-w-[44px] px-3 rounded-full bg-white/95 dark:bg-[var(--saboro-surface)]/95 text-[#241B19] dark:text-[var(--saboro-text)] border border-black/10 dark:border-[var(--saboro-border)] shadow-sm flex items-center justify-center gap-1.5 text-xs font-extrabold whitespace-nowrap shrink-0 hover:bg-white active:scale-95 transition`}
       >
         <Share2 className="w-4 h-4 shrink-0" />
         <span className="hidden sm:inline">Compartilhar</span>

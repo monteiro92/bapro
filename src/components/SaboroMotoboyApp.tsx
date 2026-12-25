@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { signInWithGoogle } from '../firebase';
+import { formatarTelefoneDDI } from '../utils/whatsappOrder';
 
 type MotoboyTabKey = 'entregas' | 'ganhos' | 'historico' | 'perfil';
 type ActiveStepIndex = 0 | 1 | 2 | 3;
@@ -198,6 +199,29 @@ function formatKm(km: number): string {
   return `${km.toFixed(1).replace('.', ',')} km`;
 }
 
+function buildMotoboyWhatsAppUrl(
+  rawPhone: string | undefined,
+  message: string
+): string | null {
+  const digits = (rawPhone || '').replace(/\D/g, '');
+  if (digits.length < 10) return null;
+  const normalized = formatarTelefoneDDI(digits);
+  if (!normalized.startsWith('55') || normalized.length < 12) return null;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+}
+
+function openWhatsAppDirect(url: string): void {
+  if (typeof document === 'undefined') return;
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
 interface SaboroMotoboyAppProps {
   onExitToApp?: () => void;
 }
@@ -318,10 +342,21 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   };
 
   const handleAcceptDelivery = (delivery: AvailableDelivery) => {
+    const cleanOrderNumber = (delivery.orderNumber || '').replace(/^#/, '').trim();
+    const message = `Oi! Aceitei o pedido #${cleanOrderNumber} e tô indo buscar.`;
+    const waUrl = buildMotoboyWhatsAppUrl(delivery.restaurantPhone, message);
+    if (waUrl) {
+      openWhatsAppDirect(waUrl);
+    }
+
     setAvailableDeliveries((prev) => prev.filter((item) => item.id !== delivery.id));
     setActiveDelivery(delivery);
     setActiveStep(0);
-    setFeedbackMessage(`Entrega ${delivery.orderNumber} aceita.`);
+    setFeedbackMessage(
+      waUrl
+        ? `Entrega ${delivery.orderNumber} aceita.`
+        : `Entrega ${delivery.orderNumber} aceita. Restaurante sem telefone para abrir o WhatsApp.`
+    );
   };
 
   const handleRejectDelivery = (delivery: AvailableDelivery) => {
@@ -331,6 +366,19 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
 
   const handleAdvanceActiveStep = () => {
     if (!activeDelivery) return;
+
+    if (activeStep === 2) {
+      const customerName = activeDelivery.customerName.trim() || 'cliente';
+      const message = `Oi, ${customerName}! Cheguei com seu pedido, tô aqui na frente.`;
+      const waUrl = buildMotoboyWhatsAppUrl(activeDelivery.customerPhone, message);
+      if (waUrl) {
+        openWhatsAppDirect(waUrl);
+      } else {
+        setFeedbackMessage('Cliente sem telefone para abrir o WhatsApp.');
+      }
+      setActiveStep(3);
+      return;
+    }
 
     if (activeStep < 3) {
       setActiveStep((prev) => (prev + 1) as ActiveStepIndex);

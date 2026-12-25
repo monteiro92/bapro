@@ -243,6 +243,10 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     autoPrinted: boolean;
   } | null>(null);
   const [localMenu, setLocalMenu] = useState<MenuItem[]>([]);
+  const [cloudMenuItems, setCloudMenuItems] = useState<MenuItem[] | null>(null);
+  const hadCloudMenuItemsRef = useRef(false);
+  const onUpdateOwnStoreRef = useRef(onUpdateOwnStore);
+  onUpdateOwnStoreRef.current = onUpdateOwnStore;
   const [localCoupons, setLocalCoupons] = useState<Coupon[]>([]);
   const [turbinarAds, setTurbinarAds] = useState<TurbinarAdDoc[]>([]);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
@@ -313,9 +317,20 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   };
 
   useEffect(() => {
-    if (isDemoMode || !user.uid) return;
+    if (isDemoMode || !user.uid) {
+      setCloudMenuItems(null);
+      hadCloudMenuItemsRef.current = false;
+      return;
+    }
     return subscribeStoreMenuItems(user.uid, (cloudItems) => {
+      if (cloudItems.length > 0) {
+        hadCloudMenuItemsRef.current = true;
+      }
+      setCloudMenuItems(cloudItems);
       setLocalMenu(cloudItems);
+      if (cloudItems.length > 0 || hadCloudMenuItemsRef.current) {
+        onUpdateOwnStoreRef.current?.({ menu: cloudItems });
+      }
     });
   }, [isDemoMode, user.uid]);
 
@@ -569,7 +584,12 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
   const MAX_STORE_COUPONS = 1;
 
-  const menuItems = ownStore?.menu || localMenu;
+  const menuItems =
+    !isDemoMode &&
+    cloudMenuItems !== null &&
+    (cloudMenuItems.length > 0 || hadCloudMenuItemsRef.current)
+      ? cloudMenuItems
+      : ownStore?.menu || localMenu;
   const storeCoupons = useMemo(() => {
     const source =
       firestoreCoupons && firestoreCoupons.length > 0
@@ -615,6 +635,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         ...(resolvedAsaasCustomerId ? { asaasCustomerId: resolvedAsaasCustomerId } : {}),
         isOpen: storeIsOpen,
         bloqueada: isBlocked,
+        menu: menuItems,
         liveOrders: mergedOrders,
       };
     }
@@ -827,62 +848,127 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     }
   };
 
-  const handleAddMenuItem = (newItem: MenuItem) => {
+  const handleAddMenuItem = async (newItem: MenuItem) => {
     if (!ensureNotBlocked()) return;
-    if (ownStore && onUpdateOwnStore) {
-      onUpdateOwnStore({ menu: [newItem, ...ownStore.menu] });
-    } else {
-      setLocalMenu((prev) => [newItem, ...prev]);
+    if (!isDemoMode && user.uid) {
+      const ok = await saveStoreMenuItemFirestore(user.uid, newItem);
+      if (!ok) {
+        notify('Não foi possível salvar o produto na nuvem. Verifique sua conexão e tente novamente.');
+        return;
+      }
+      hadCloudMenuItemsRef.current = true;
+      setCloudMenuItems((prev) => {
+        const base = prev || [];
+        return [newItem, ...base.filter((it) => it.id !== newItem.id)];
+      });
     }
-    if (!isDemoMode && remoteStore) {
-      void saveStoreMenuItemFirestore(user.uid, newItem);
+    if (ownStore && onUpdateOwnStore) {
+      const baseMenu =
+        !isDemoMode && cloudMenuItems && (cloudMenuItems.length > 0 || hadCloudMenuItemsRef.current)
+          ? cloudMenuItems
+          : ownStore.menu;
+      onUpdateOwnStore({ menu: [newItem, ...baseMenu.filter((it) => it.id !== newItem.id)] });
+    } else {
+      setLocalMenu((prev) => [newItem, ...prev.filter((it) => it.id !== newItem.id)]);
     }
     notify('Produto adicionado');
   };
 
-  const handleAddMenuItems = (newItems: MenuItem[]) => {
+  const handleAddMenuItems = async (newItems: MenuItem[]) => {
     if (!ensureNotBlocked() || newItems.length === 0) return;
+    let itemsToCommit = newItems;
+    if (!isDemoMode && user.uid) {
+      const results = await Promise.all(
+        newItems.map(async (it) => ({
+          item: it,
+          ok: await saveStoreMenuItemFirestore(user.uid, it),
+        }))
+      );
+      itemsToCommit = results.filter((r) => r.ok).map((r) => r.item);
+      if (itemsToCommit.length === 0) {
+        notify('Não foi possível salvar os produtos na nuvem. Tente novamente.');
+        return;
+      }
+      hadCloudMenuItemsRef.current = true;
+      const addedIds = new Set(itemsToCommit.map((it) => it.id));
+      setCloudMenuItems((prev) => [
+        ...itemsToCommit,
+        ...(prev || []).filter((it) => !addedIds.has(it.id)),
+      ]);
+      if (itemsToCommit.length < newItems.length) {
+        notify(`${itemsToCommit.length} de ${newItems.length} itens salvos na nuvem.`);
+      }
+    }
+    const addedIds = new Set(itemsToCommit.map((it) => it.id));
     if (ownStore && onUpdateOwnStore) {
-      onUpdateOwnStore({ menu: [...newItems, ...ownStore.menu] });
-    } else {
-      setLocalMenu((prev) => [...newItems, ...prev]);
-    }
-    if (!isDemoMode && remoteStore) {
-      newItems.forEach((it) => {
-        void saveStoreMenuItemFirestore(user.uid, it);
+      const baseMenu =
+        !isDemoMode && cloudMenuItems && (cloudMenuItems.length > 0 || hadCloudMenuItemsRef.current)
+          ? cloudMenuItems
+          : ownStore.menu;
+      onUpdateOwnStore({
+        menu: [...itemsToCommit, ...baseMenu.filter((it) => !addedIds.has(it.id))],
       });
+    } else {
+      setLocalMenu((prev) => [...itemsToCommit, ...prev.filter((it) => !addedIds.has(it.id))]);
     }
-    notify(
-      newItems.length === 1
-        ? '1 item adicionado ao cardápio'
-        : `${newItems.length} itens adicionados ao cardápio`
-    );
+    if (itemsToCommit.length === newItems.length) {
+      notify(
+        itemsToCommit.length === 1
+          ? '1 item adicionado ao cardápio'
+          : `${itemsToCommit.length} itens adicionados ao cardápio`
+      );
+    }
   };
 
-  const handleUpdateMenuItem = (itemId: string, patch: Partial<MenuItem>) => {
+  const handleUpdateMenuItem = async (itemId: string, patch: Partial<MenuItem>) => {
     if (!ensureNotBlocked()) return;
     const existing = menuItems.find((it) => it.id === itemId);
     const updatedItem = existing ? { ...existing, ...patch } : null;
+    if (!isDemoMode && user.uid && updatedItem) {
+      const ok = await saveStoreMenuItemFirestore(user.uid, updatedItem);
+      if (!ok) {
+        notify('Não foi possível atualizar o produto na nuvem. Tente novamente.');
+        return;
+      }
+      hadCloudMenuItemsRef.current = true;
+      setCloudMenuItems((prev) => {
+        const base = prev || [];
+        return base.some((it) => it.id === itemId)
+          ? base.map((it) => (it.id === itemId ? updatedItem : it))
+          : [updatedItem, ...base];
+      });
+    }
     if (ownStore && onUpdateOwnStore) {
+      const baseMenu =
+        !isDemoMode && cloudMenuItems && (cloudMenuItems.length > 0 || hadCloudMenuItemsRef.current)
+          ? cloudMenuItems
+          : ownStore.menu;
       onUpdateOwnStore({
-        menu: ownStore.menu.map((it) =>
-          it.id === itemId ? { ...it, ...patch } : it
-        ),
+        menu: baseMenu.some((it) => it.id === itemId)
+          ? baseMenu.map((it) => (it.id === itemId ? { ...it, ...patch } : it))
+          : updatedItem
+            ? [updatedItem, ...baseMenu]
+            : baseMenu,
       });
     } else {
       setLocalMenu((prev) =>
         prev.map((it) => (it.id === itemId ? { ...it, ...patch } : it))
       );
     }
-    if (!isDemoMode && remoteStore && updatedItem) {
-      void saveStoreMenuItemFirestore(user.uid, updatedItem);
-    }
     notify('Produto atualizado no cardápio!');
   };
 
-  const handleDeleteMenuItem = (itemId: string) => {
+  const handleDeleteMenuItem = async (itemId: string) => {
     if (!ensureNotBlocked()) return;
     const existing = menuItems.find((it) => it.id === itemId);
+    if (!isDemoMode && user.uid) {
+      const ok = await deleteStoreMenuItemFirestore(user.uid, itemId);
+      if (!ok) {
+        notify('Não foi possível excluir o produto na nuvem. Tente novamente.');
+        return;
+      }
+      setCloudMenuItems((prev) => (prev ? prev.filter((it) => it.id !== itemId) : prev));
+    }
     if (ownStore && onUpdateOwnStore) {
       onUpdateOwnStore({
         menu: ownStore.menu.filter((it) => it.id !== itemId),
@@ -890,34 +976,44 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     } else {
       setLocalMenu((prev) => prev.filter((it) => it.id !== itemId));
     }
-    if (!isDemoMode && remoteStore) {
-      void deleteStoreMenuItemFirestore(user.uid, itemId);
-    }
     if (existing?.imageUrl) {
       void deleteStorageImageByUrl(existing.imageUrl, user.uid);
     }
     notify('Produto excluído do cardápio.');
   };
 
-  const handleToggleItemAvailability = (itemId: string) => {
+  const handleToggleItemAvailability = async (itemId: string) => {
     if (!ensureNotBlocked()) return;
     const existing = menuItems.find((it) => it.id === itemId);
     const nextAvailable = existing ? existing.available === false : true;
+    if (!isDemoMode && user.uid && existing) {
+      const ok = await saveStoreMenuItemFirestore(user.uid, {
+        ...existing,
+        available: nextAvailable,
+      });
+      if (!ok) {
+        notify('Não foi possível atualizar disponibilidade na nuvem. Tente novamente.');
+        return;
+      }
+      hadCloudMenuItemsRef.current = true;
+      setCloudMenuItems((prev) =>
+        prev
+          ? prev.map((it) => (it.id === itemId ? { ...it, available: nextAvailable } : it))
+          : prev
+      );
+    }
     if (ownStore && onUpdateOwnStore) {
       onUpdateOwnStore({
         menu: ownStore.menu.map((it) =>
-          it.id === itemId ? { ...it, available: it.available === false } : it
+          it.id === itemId ? { ...it, available: nextAvailable } : it
         ),
       });
     } else {
       setLocalMenu((prev) =>
         prev.map((it) =>
-          it.id === itemId ? { ...it, available: it.available === false } : it
+          it.id === itemId ? { ...it, available: nextAvailable } : it
         )
       );
-    }
-    if (!isDemoMode && remoteStore && existing) {
-      void saveStoreMenuItemFirestore(user.uid, { ...existing, available: nextAvailable });
     }
   };
 

@@ -82,10 +82,168 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // 3b. Motoboys Collection (Read-only self lookup; never client-writable)
+    function isActiveMotoboy() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/motoboys/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/motoboys/$(request.auth.uid)).data.get('ativo', false) == true;
+    }
+
+    // 3b. Motoboys Collection (Self-signup starts pending; only Admin Master activates/deactivates)
     match /motoboys/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
-      allow list, create, update, delete: if false;
+      function isValidMotoboyProfile(data) {
+        return isValidId(userId) &&
+          data.keys().hasAll(['uid', 'name', 'city', 'ativo', 'online', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly([
+            'uid', 'name', 'email', 'photoUrl', 'plate', 'phone',
+            'pixKey', 'city', 'ativo', 'online', 'createdAt', 'updatedAt'
+          ]) &&
+          data.uid == userId &&
+          isNonEmptyString(data.name, 120) &&
+          (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+          (!('photoUrl' in data) || (
+            data.photoUrl is string &&
+            data.photoUrl.size() <= 600 &&
+            (data.photoUrl == '' || data.photoUrl.matches('^https?://.*') || data.photoUrl.matches('^/.*'))
+          )) &&
+          (!('plate' in data) || (data.plate is string && data.plate.size() <= 20)) &&
+          (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+          (!('pixKey' in data) || (data.pixKey is string && data.pixKey.size() <= 160)) &&
+          isNonEmptyString(data.city, 100) &&
+          data.ativo is bool &&
+          data.online is bool &&
+          isNonEmptyString(data.createdAt, 64) &&
+          isNonEmptyString(data.updatedAt, 64);
+      }
+
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(userId) && isValidMotoboyProfile(request.resource.data) && (
+        isAdmin() ||
+        (request.auth.uid == userId && request.resource.data.ativo == false)
+      );
+      allow update: if isSignedIn() && isValidId(userId) &&
+        isValidMotoboyProfile(request.resource.data) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.createdAt == resource.data.createdAt && (
+        isAdmin() ||
+        (
+          request.auth.uid == userId &&
+          request.resource.data.ativo == resource.data.ativo &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'photoUrl', 'plate', 'phone', 'pixKey', 'city', 'online', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 3c. Motoboy Deliveries Collection (Real dispatches & courier earnings; strict PII protection)
+    match /motoboy_deliveries/{deliveryId} {
+      function isValidMotoboyDelivery(data) {
+        return isValidId(deliveryId) &&
+          data.keys().hasAll([
+            'id', 'orderNumber', 'restaurantId', 'restaurantName', 'customerName',
+            'customerAddress', 'city', 'distanceKm', 'baseEarnings', 'isFome20',
+            'bonus', 'status', 'courierUid', 'courierName', 'pixStatus', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'orderId', 'orderNumber', 'restaurantId', 'restaurantName',
+            'restaurantAddress', 'restaurantPhone', 'pickupNeighborhood', 'deliveryNeighborhood',
+            'customerName', 'customerAddress', 'customerPhone', 'city', 'distanceKm',
+            'baseEarnings', 'isFome20', 'bonus', 'status', 'courierUid', 'courierName',
+            'pixStatus', 'createdAt', 'updatedAt', 'completedAt'
+          ]) &&
+          data.id == deliveryId &&
+          (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 140)) &&
+          isNonEmptyString(data.orderNumber, 64) &&
+          isValidId(data.restaurantId) &&
+          isNonEmptyString(data.restaurantName, 120) &&
+          (!('restaurantAddress' in data) || (data.restaurantAddress is string && data.restaurantAddress.size() <= 240)) &&
+          (!('restaurantPhone' in data) || (data.restaurantPhone is string && data.restaurantPhone.size() <= 30)) &&
+          (!('pickupNeighborhood' in data) || (data.pickupNeighborhood is string && data.pickupNeighborhood.size() <= 100)) &&
+          (!('deliveryNeighborhood' in data) || (data.deliveryNeighborhood is string && data.deliveryNeighborhood.size() <= 100)) &&
+          isNonEmptyString(data.customerName, 120) &&
+          isNonEmptyString(data.customerAddress, 240) &&
+          (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 30)) &&
+          isNonEmptyString(data.city, 100) &&
+          (data.distanceKm is int || data.distanceKm is float) &&
+          data.distanceKm >= 0 &&
+          data.distanceKm <= 200 &&
+          (data.baseEarnings is int || data.baseEarnings is float) &&
+          data.baseEarnings >= 0 &&
+          data.baseEarnings <= 1000 &&
+          data.isFome20 is bool &&
+          (data.bonus is int || data.bonus is float) &&
+          data.bonus >= 0 &&
+          data.bonus <= 500 &&
+          data.status in ['disponivel', 'aceita', 'no_restaurante', 'em_rota', 'no_cliente', 'entregue', 'cancelada'] &&
+          data.courierUid is string &&
+          data.courierUid.size() <= 128 &&
+          data.courierName is string &&
+          data.courierName.size() <= 120 &&
+          data.pixStatus in ['aguardando_pix', 'recebido'] &&
+          isNonEmptyString(data.createdAt, 64) &&
+          isNonEmptyString(data.updatedAt, 64) &&
+          (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64));
+      }
+
+      allow get: if isSignedIn() && isValidId(deliveryId) && (
+        isAdmin() ||
+        resource.data.restaurantId == request.auth.uid ||
+        (isActiveMotoboy() && (resource.data.status == 'disponivel' || resource.data.courierUid == request.auth.uid))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.restaurantId == request.auth.uid ||
+        (isActiveMotoboy() && (resource.data.status == 'disponivel' || resource.data.courierUid == request.auth.uid))
+      );
+      allow create: if isSignedIn() && isValidId(deliveryId) &&
+        isValidMotoboyDelivery(request.resource.data) &&
+        request.resource.data.status == 'disponivel' &&
+        request.resource.data.courierUid == '' &&
+        request.resource.data.pixStatus == 'aguardando_pix' && (
+          isAdmin() ||
+          (isOwnStore(request.resource.data.restaurantId) && request.resource.data.restaurantId == request.auth.uid)
+        );
+      allow update: if isSignedIn() && isValidId(deliveryId) &&
+        isValidMotoboyDelivery(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.restaurantId == resource.data.restaurantId &&
+        request.resource.data.createdAt == resource.data.createdAt && (
+        isAdmin() ||
+        (
+          isOwnStore(resource.data.restaurantId) &&
+          resource.data.restaurantId == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'pixStatus', 'updatedAt'])
+        ) ||
+        (
+          isActiveMotoboy() && (
+            (
+              resource.data.status == 'disponivel' &&
+              resource.data.courierUid == '' &&
+              request.resource.data.status == 'aceita' &&
+              request.resource.data.courierUid == request.auth.uid &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'courierUid', 'courierName', 'updatedAt'])
+            ) ||
+            (
+              resource.data.courierUid == request.auth.uid &&
+              request.resource.data.courierUid == request.auth.uid &&
+              !(resource.data.status in ['disponivel', 'entregue', 'cancelada']) &&
+              request.resource.data.status in ['no_restaurante', 'em_rota', 'no_cliente', 'entregue'] &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt', 'updatedAt'])
+            ) ||
+            (
+              resource.data.courierUid == request.auth.uid &&
+              resource.data.status == 'entregue' &&
+              request.resource.data.status == 'entregue' &&
+              resource.data.pixStatus == 'aguardando_pix' &&
+              request.resource.data.pixStatus == 'recebido' &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pixStatus', 'updatedAt'])
+            )
+          )
+        )
+      );
+      allow delete: if isAdmin() && isValidId(deliveryId);
     }
 
     // Customer profile: each authenticated user can read and update only their own profile & preferences.
@@ -1414,6 +1572,66 @@ service cloud.firestore {
           'startedAt', 'endsAt', 'noAutoCharge', 'updatedAt', 'endedAt'
         ]);
       allow delete: if isAdmin() && isValidId(storeId);
+    }
+
+    // MEI Management & Highlight Slot Quotas (Admin Master writes; Master or owning store reads)
+    match /mei_store_quotas/{storeId} {
+      function isValidMeiQuota(data) {
+        return isValidId(storeId) &&
+          data.keys().hasAll([
+            'storeId', 'storeName', 'isMei', 'active',
+            'freePlanEnabled', 'freePlanStartDate', 'freePlanEndDate',
+            'slotStory', 'slotHighlight', 'slotBanner', 'updatedAt', 'updatedByEmail'
+          ]) &&
+          data.keys().hasOnly([
+            'storeId', 'storeName', 'city', 'category', 'neighborhood',
+            'isMei', 'active', 'freePlanEnabled', 'freePlanStartDate', 'freePlanEndDate',
+            'slotStory', 'slotHighlight', 'slotBanner', 'updatedAt', 'updatedByEmail'
+          ]) &&
+          data.storeId == storeId &&
+          isNonEmptyString(data.storeName, 120) &&
+          (!('city' in data) || (data.city is string && data.city.size() <= 100)) &&
+          (!('category' in data) || (data.category is string && data.category.size() <= 40)) &&
+          (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() <= 100)) &&
+          data.isMei is bool &&
+          data.active is bool &&
+          data.freePlanEnabled is bool &&
+          data.freePlanStartDate is string &&
+          data.freePlanStartDate.size() <= 32 &&
+          data.freePlanEndDate is string &&
+          data.freePlanEndDate.size() <= 32 &&
+          data.slotStory in [0, 1] &&
+          data.slotHighlight in [0, 1] &&
+          data.slotBanner in [0, 1] &&
+          isNonEmptyString(data.updatedAt, 64) &&
+          isNonEmptyString(data.updatedByEmail, 160);
+      }
+
+      allow get: if isSignedIn() && isValidId(storeId) && (isAdmin() || request.auth.uid == storeId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidMeiQuota(request.resource.data);
+      allow delete: if isAdmin() && isValidId(storeId);
+    }
+
+    // Immutable MEI & Slot Quota Audit Logs (Admin Master only; append-only)
+    match /mei_audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(logId) &&
+        request.resource.data.keys().hasAll([
+          'id', 'storeId', 'storeName', 'message', 'createdAt', 'updatedByUid', 'updatedByEmail'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'id', 'storeId', 'storeName', 'message', 'createdAt', 'updatedByUid', 'updatedByEmail'
+        ]) &&
+        request.resource.data.id == logId &&
+        isValidId(request.resource.data.storeId) &&
+        isNonEmptyString(request.resource.data.storeName, 120) &&
+        isNonEmptyString(request.resource.data.message, 260) &&
+        isNonEmptyString(request.resource.data.createdAt, 64) &&
+        request.resource.data.updatedByUid == request.auth.uid &&
+        isNonEmptyString(request.resource.data.updatedByEmail, 160);
+      allow update, delete: if false;
     }
   }
 }

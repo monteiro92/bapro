@@ -2,7 +2,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { GoogleGenAI } from '@google/genai';
 
-export const DIVULGACAO_MODEL = 'gemini-helium';
+export const DIVULGACAO_MODEL = 'gemini-3.5-flash-lite';
 export const DIVULGACAO_TIMEOUT_MS = 25_000;
 export const MAX_IMAGE_PROXY_BYTES = 8 * 1024 * 1024;
 export const IMAGE_PROXY_TIMEOUT_MS = 10_000;

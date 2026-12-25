@@ -14,6 +14,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   getDocFromServer,
   getFirestore,
   increment,
@@ -2194,4 +2195,785 @@ export async function saveUserRouletteCloudState(
   }
 }
 
+// ---------- Gestão de MEIs, 5 Meses Grátis e Cotas de Destaque (0/1 ou 1/1) ----------
+
+export interface MeiStoreQuotaDoc {
+  storeId: string;
+  storeName: string;
+  city: string;
+  category: string;
+  neighborhood: string;
+  isMei: boolean;
+  active: boolean;
+  freePlanEnabled: boolean;
+  freePlanStartDate: string;
+  freePlanEndDate: string;
+  slotStory: 0 | 1;
+  slotHighlight: 0 | 1;
+  slotBanner: 0 | 1;
+  updatedAt: string;
+  updatedByEmail: string;
+}
+
+export interface MeiAuditLogDoc {
+  id: string;
+  storeId: string;
+  storeName: string;
+  message: string;
+  createdAt: string;
+  updatedByUid: string;
+  updatedByEmail: string;
+}
+
+export function subscribeAllMeiQuotas(
+  onData: (quotas: Record<string, MeiStoreQuotaDoc>) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'mei_store_quotas'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Record<string, MeiStoreQuotaDoc> = {};
+      snapshot.docs.forEach((docSnap) => {
+        const d = docSnap.data();
+        const storeId = typeof d.storeId === 'string' && d.storeId ? d.storeId : docSnap.id;
+        map[storeId] = {
+          storeId,
+          storeName: typeof d.storeName === 'string' ? d.storeName : '',
+          city: typeof d.city === 'string' ? d.city : '',
+          category: typeof d.category === 'string' ? d.category : '',
+          neighborhood: typeof d.neighborhood === 'string' ? d.neighborhood : '',
+          isMei: Boolean(d.isMei),
+          active: d.active !== false,
+          freePlanEnabled: Boolean(d.freePlanEnabled),
+          freePlanStartDate: typeof d.freePlanStartDate === 'string' ? d.freePlanStartDate : '',
+          freePlanEndDate: typeof d.freePlanEndDate === 'string' ? d.freePlanEndDate : '',
+          slotStory: d.slotStory === 1 ? 1 : 0,
+          slotHighlight: d.slotHighlight === 1 ? 1 : 0,
+          slotBanner: d.slotBanner === 1 ? 1 : 0,
+          updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+          updatedByEmail: typeof d.updatedByEmail === 'string' ? d.updatedByEmail : '',
+        };
+      });
+      onData(map);
+    },
+    (error) => {
+      console.warn('Erro ao carregar cotas MEI no Firestore:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export function subscribeMeiAuditLogs(
+  onData: (logs: MeiAuditLogDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'mei_audit_logs'),
+    orderBy('createdAt', 'desc'),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: MeiAuditLogDoc[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          id: typeof d.id === 'string' && d.id ? d.id : docSnap.id,
+          storeId: typeof d.storeId === 'string' ? d.storeId : '',
+          storeName: typeof d.storeName === 'string' ? d.storeName : '',
+          message: typeof d.message === 'string' ? d.message : '',
+          createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
+          updatedByUid: typeof d.updatedByUid === 'string' ? d.updatedByUid : '',
+          updatedByEmail: typeof d.updatedByEmail === 'string' ? d.updatedByEmail : '',
+        };
+      });
+      onData(list);
+    },
+    (error) => {
+      console.warn('Erro ao carregar auditoria MEI no Firestore:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export async function saveMeiStoreQuotaFirestore(
+  quota: Omit<MeiStoreQuotaDoc, 'updatedAt' | 'updatedByEmail'>
+): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    return { ok: false, error: 'Conecte sua conta Google Admin Master para salvar.' };
+  }
+  const safeStoreId = sanitizeId(quota.storeId, '');
+  if (!safeStoreId) {
+    return { ok: false, error: 'Identificador da loja inválido.' };
+  }
+  const payload: MeiStoreQuotaDoc = {
+    storeId: safeStoreId,
+    storeName: clampStr(quota.storeName, 'Loja', 1, 120),
+    city: clampStr(quota.city, '', 0, 100),
+    category: clampStr(quota.category, '', 0, 40),
+    neighborhood: clampStr(quota.neighborhood, '', 0, 100),
+    isMei: Boolean(quota.isMei),
+    active: Boolean(quota.active),
+    freePlanEnabled: Boolean(quota.freePlanEnabled),
+    freePlanStartDate: clampStr(quota.freePlanStartDate, '', 0, 32),
+    freePlanEndDate: clampStr(quota.freePlanEndDate, '', 0, 32),
+    slotStory: quota.slotStory === 1 ? 1 : 0,
+    slotHighlight: quota.slotHighlight === 1 ? 1 : 0,
+    slotBanner: quota.slotBanner === 1 ? 1 : 0,
+    updatedAt: new Date().toISOString(),
+    updatedByEmail: clampStr(user.email || 'admin', 'admin', 1, 160),
+  };
+  try {
+    await setDoc(doc(db, 'mei_store_quotas', safeStoreId), payload);
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao salvar cota MEI no Firestore:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível salvar no Firestore. Tente novamente.',
+    };
+  }
+}
+
+export async function appendMeiAuditLogFirestore(input: {
+  storeId: string;
+  storeName: string;
+  message: string;
+}): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  const safeStoreId = sanitizeId(input.storeId, '');
+  if (!safeStoreId) return false;
+  const logId = `mei-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const payload: MeiAuditLogDoc = {
+    id: logId,
+    storeId: safeStoreId,
+    storeName: clampStr(input.storeName, 'Loja', 1, 120),
+    message: clampStr(input.message, 'Alteração registrada', 1, 260),
+    createdAt: new Date().toISOString(),
+    updatedByUid: user.uid,
+    updatedByEmail: clampStr(user.email || 'admin', 'admin', 1, 160),
+  };
+  try {
+    await setDoc(doc(db, 'mei_audit_logs', logId), payload);
+    return true;
+  } catch (error) {
+    console.warn('Erro ao registrar auditoria MEI no Firestore:', error);
+    return false;
+  }
+}
+
+export async function updateStoreMeiInfoFirestore(
+  storeId: string,
+  patch: {
+    nome?: string;
+    categoria?: 'Lanches' | 'Pizzas' | 'Restaurantes' | 'Bebidas';
+    cidade?: string;
+    bloqueada?: boolean;
+  }
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  const safeStoreId = sanitizeId(storeId, '');
+  if (!safeStoreId) return false;
+  try {
+    const cleanPatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (typeof patch.nome === 'string' && patch.nome.trim()) {
+      cleanPatch.nome = clampStr(patch.nome.trim(), 'Loja', 1, 120);
+    }
+    if (
+      patch.categoria === 'Lanches' ||
+      patch.categoria === 'Pizzas' ||
+      patch.categoria === 'Restaurantes' ||
+      patch.categoria === 'Bebidas'
+    ) {
+      cleanPatch.categoria = patch.categoria;
+    }
+    if (typeof patch.cidade === 'string' && patch.cidade.trim()) {
+      cleanPatch.cidade = clampStr(patch.cidade.trim(), 'Redenção - PA', 1, 100);
+    }
+    if (typeof patch.bloqueada === 'boolean') {
+      cleanPatch.bloqueada = patch.bloqueada;
+      if (patch.bloqueada) cleanPatch.aberta = false;
+    }
+    await updateDoc(doc(db, 'stores', safeStoreId), cleanPatch);
+    return true;
+  } catch (error) {
+    console.warn('Erro ao atualizar dados da loja no Firestore:', error);
+    return false;
+  }
+}
+
+// =========================================================================
+// MOTOBOYS & DELIVERIES (REAL FIRESTORE DATA — ZERO DEMO/MOCK)
+// =========================================================================
+
+export type MotoboyDeliveryStatus =
+  | 'disponivel'
+  | 'aceita'
+  | 'no_restaurante'
+  | 'em_rota'
+  | 'no_cliente'
+  | 'entregue'
+  | 'cancelada';
+
+export interface MotoboyProfileDoc {
+  uid: string;
+  name: string;
+  email: string;
+  photoUrl: string;
+  plate: string;
+  phone: string;
+  pixKey: string;
+  city: string;
+  ativo: boolean;
+  online: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MotoboyDeliveryDoc {
+  id: string;
+  orderId?: string;
+  orderNumber: string;
+  restaurantId: string;
+  restaurantName: string;
+  restaurantAddress: string;
+  restaurantPhone: string;
+  pickupNeighborhood: string;
+  deliveryNeighborhood: string;
+  customerName: string;
+  customerAddress: string;
+  customerPhone: string;
+  city: string;
+  distanceKm: number;
+  baseEarnings: number;
+  isFome20: boolean;
+  bonus: number;
+  status: MotoboyDeliveryStatus;
+  courierUid: string;
+  courierName: string;
+  pixStatus: 'aguardando_pix' | 'recebido';
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
+function mapMotoboyProfile(docId: string, d: Record<string, unknown>): MotoboyProfileDoc {
+  return {
+    uid: typeof d.uid === 'string' && d.uid ? d.uid : docId,
+    name: typeof d.name === 'string' ? d.name : '',
+    email: typeof d.email === 'string' ? d.email : '',
+    photoUrl: typeof d.photoUrl === 'string' ? d.photoUrl : '',
+    plate: typeof d.plate === 'string' ? d.plate : '',
+    phone: typeof d.phone === 'string' ? d.phone : '',
+    pixKey: typeof d.pixKey === 'string' ? d.pixKey : '',
+    city: typeof d.city === 'string' && d.city ? d.city : 'Redenção - PA',
+    ativo: d.ativo === true,
+    online: d.online === true,
+    createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
+    updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+  };
+}
+
+function mapMotoboyDelivery(docId: string, d: Record<string, unknown>): MotoboyDeliveryDoc {
+  const validStatuses: MotoboyDeliveryStatus[] = [
+    'disponivel',
+    'aceita',
+    'no_restaurante',
+    'em_rota',
+    'no_cliente',
+    'entregue',
+    'cancelada',
+  ];
+  const rawStatus = typeof d.status === 'string' ? d.status : 'disponivel';
+  const status: MotoboyDeliveryStatus = validStatuses.includes(rawStatus as MotoboyDeliveryStatus)
+    ? (rawStatus as MotoboyDeliveryStatus)
+    : 'disponivel';
+  return {
+    id: typeof d.id === 'string' && d.id ? d.id : docId,
+    orderId: typeof d.orderId === 'string' ? d.orderId : '',
+    orderNumber: typeof d.orderNumber === 'string' ? d.orderNumber : '',
+    restaurantId: typeof d.restaurantId === 'string' ? d.restaurantId : '',
+    restaurantName: typeof d.restaurantName === 'string' ? d.restaurantName : '',
+    restaurantAddress: typeof d.restaurantAddress === 'string' ? d.restaurantAddress : '',
+    restaurantPhone: typeof d.restaurantPhone === 'string' ? d.restaurantPhone : '',
+    pickupNeighborhood: typeof d.pickupNeighborhood === 'string' ? d.pickupNeighborhood : '',
+    deliveryNeighborhood: typeof d.deliveryNeighborhood === 'string' ? d.deliveryNeighborhood : '',
+    customerName: typeof d.customerName === 'string' ? d.customerName : '',
+    customerAddress: typeof d.customerAddress === 'string' ? d.customerAddress : '',
+    customerPhone: typeof d.customerPhone === 'string' ? d.customerPhone : '',
+    city: typeof d.city === 'string' && d.city ? d.city : 'Redenção - PA',
+    distanceKm: Math.max(0, Number(d.distanceKm) || 0),
+    baseEarnings: Math.max(0, Number(d.baseEarnings) || 0),
+    isFome20: Boolean(d.isFome20),
+    bonus: Math.max(0, Number(d.bonus) || 0),
+    status,
+    courierUid: typeof d.courierUid === 'string' ? d.courierUid : '',
+    courierName: typeof d.courierName === 'string' ? d.courierName : '',
+    pixStatus: d.pixStatus === 'recebido' ? 'recebido' : 'aguardando_pix',
+    createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
+    updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+    ...(typeof d.completedAt === 'string' && d.completedAt ? { completedAt: d.completedAt } : {}),
+  };
+}
+
+export function subscribeMotoboyProfile(
+  uid: string,
+  onData: (profile: MotoboyProfileDoc | null) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid, '');
+  if (!safeUid) {
+    onData(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'motoboys', safeUid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(mapMotoboyProfile(snap.id, snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      console.warn('Erro ao carregar perfil do motoboy:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export async function registerOrUpdateMotoboySelfFirestore(input: {
+  name: string;
+  plate: string;
+  phone: string;
+  pixKey: string;
+  city: string;
+  photoUrl?: string;
+  isNew: boolean;
+}): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Faça login com Google primeiro.' };
+  const safeUid = sanitizeId(user.uid, '');
+  if (!safeUid) return { ok: false, error: 'Conta inválida.' };
+  const nowIso = new Date().toISOString();
+  const safePhoto = (() => {
+    const raw = (input.photoUrl ?? user.photoURL ?? '').trim();
+    if (!raw || (!raw.startsWith('http://') && !raw.startsWith('https://') && !raw.startsWith('/'))) {
+      return '';
+    }
+    return raw.slice(0, 600);
+  })();
+  try {
+    if (input.isNew) {
+      const payload: MotoboyProfileDoc = {
+        uid: safeUid,
+        name: clampStr(input.name, user.displayName || 'Motoboy', 1, 120),
+        email: clampStr(user.email || '', '', 0, 160),
+        photoUrl: safePhoto,
+        plate: clampStr(input.plate.toUpperCase(), '', 0, 20),
+        phone: clampStr(input.phone, '', 0, 30),
+        pixKey: clampStr(input.pixKey, '', 0, 160),
+        city: clampStr(input.city, 'Redenção - PA', 1, 100),
+        ativo: false,
+        online: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await setDoc(doc(db, 'motoboys', safeUid), payload);
+    } else {
+      await updateDoc(doc(db, 'motoboys', safeUid), {
+        name: clampStr(input.name, user.displayName || 'Motoboy', 1, 120),
+        photoUrl: safePhoto,
+        plate: clampStr(input.plate.toUpperCase(), '', 0, 20),
+        phone: clampStr(input.phone, '', 0, 30),
+        pixKey: clampStr(input.pixKey, '', 0, 160),
+        city: clampStr(input.city, 'Redenção - PA', 1, 100),
+        updatedAt: nowIso,
+      });
+    }
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao salvar perfil do motoboy no Firestore:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível salvar seu cadastro no Firestore.',
+    };
+  }
+}
+
+export async function updateMotoboyOnlineFirestore(
+  online: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Faça login com Google.' };
+  const safeUid = sanitizeId(user.uid, '');
+  if (!safeUid) return { ok: false, error: 'Conta inválida.' };
+  try {
+    await updateDoc(doc(db, 'motoboys', safeUid), {
+      online: Boolean(online),
+      updatedAt: new Date().toISOString(),
+    });
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao atualizar status online do motoboy:', error);
+    return { ok: false, error: 'Não foi possível atualizar seu status.' };
+  }
+}
+
+export async function updateMotoboyPixKeySelfFirestore(
+  pixKey: string
+): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Faça login com Google.' };
+  const safeUid = sanitizeId(user.uid, '');
+  if (!safeUid) return { ok: false, error: 'Conta inválida.' };
+  try {
+    await updateDoc(doc(db, 'motoboys', safeUid), {
+      pixKey: clampStr(pixKey, '', 0, 160),
+      updatedAt: new Date().toISOString(),
+    });
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao atualizar chave PIX do motoboy:', error);
+    return { ok: false, error: 'Não foi possível salvar sua chave PIX.' };
+  }
+}
+
+export function subscribeAllMotoboys(
+  onData: (list: MotoboyProfileDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'motoboys'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((d) => mapMotoboyProfile(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || ''));
+      onData(list);
+    },
+    (error) => {
+      console.warn('Erro ao listar motoboys no Admin Master:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export async function saveMotoboyAdminFirestore(input: {
+  uid: string;
+  name: string;
+  email?: string;
+  photoUrl?: string;
+  plate: string;
+  phone: string;
+  pixKey: string;
+  city: string;
+  ativo: boolean;
+  online?: boolean;
+  existingCreatedAt?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    return { ok: false, error: 'Conecte sua conta Google Admin Master.' };
+  }
+  const safeUid = sanitizeId(input.uid.trim(), '');
+  if (!safeUid) {
+    return { ok: false, error: 'Informe um UID válido (apenas letras, números, _ ou -).' };
+  }
+  const nowIso = new Date().toISOString();
+  const safePhoto = (() => {
+    const raw = (input.photoUrl ?? '').trim();
+    if (!raw || (!raw.startsWith('http://') && !raw.startsWith('https://') && !raw.startsWith('/'))) {
+      return '';
+    }
+    return raw.slice(0, 600);
+  })();
+  const payload: MotoboyProfileDoc = {
+    uid: safeUid,
+    name: clampStr(input.name, 'Motoboy', 1, 120),
+    email: clampStr(input.email || '', '', 0, 160),
+    photoUrl: safePhoto,
+    plate: clampStr(input.plate.toUpperCase(), '', 0, 20),
+    phone: clampStr(input.phone, '', 0, 30),
+    pixKey: clampStr(input.pixKey, '', 0, 160),
+    city: clampStr(input.city, 'Redenção - PA', 1, 100),
+    ativo: Boolean(input.ativo),
+    online: Boolean(input.online),
+    createdAt: input.existingCreatedAt || nowIso,
+    updatedAt: nowIso,
+  };
+  try {
+    await setDoc(doc(db, 'motoboys', safeUid), payload);
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao salvar motoboy no Admin Master:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível salvar o motoboy no Firestore.',
+    };
+  }
+}
+
+export async function deleteMotoboyAdminFirestore(uid: string): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  const safeUid = sanitizeId(uid, '');
+  if (!safeUid) return false;
+  try {
+    await deleteDoc(doc(db, 'motoboys', safeUid));
+    return true;
+  } catch (error) {
+    console.warn('Erro ao remover motoboy no Admin Master:', error);
+    return false;
+  }
+}
+
+export function subscribeMotoboyDeliveriesForCourier(
+  uid: string,
+  onData: (deliveries: { available: MotoboyDeliveryDoc[]; mine: MotoboyDeliveryDoc[] }) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid, '');
+  if (!safeUid) {
+    onData({ available: [], mine: [] });
+    return () => {};
+  }
+  let latestAvailable: MotoboyDeliveryDoc[] = [];
+  let latestMine: MotoboyDeliveryDoc[] = [];
+
+  const emit = () => {
+    onData({ available: latestAvailable, mine: latestMine });
+  };
+
+  const qAvailable = query(
+    collection(db, 'motoboy_deliveries'),
+    where('status', '==', 'disponivel'),
+    limit(60)
+  );
+  const qMine = query(
+    collection(db, 'motoboy_deliveries'),
+    where('courierUid', '==', safeUid),
+    limit(150)
+  );
+
+  const unsubAvailable = onSnapshot(
+    qAvailable,
+    (snapshot) => {
+      latestAvailable = snapshot.docs
+        .map((d) => mapMotoboyDelivery(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+      emit();
+    },
+    (error) => {
+      console.warn('Erro ao ouvir entregas disponíveis:', error);
+      onError?.(error);
+    }
+  );
+
+  const unsubMine = onSnapshot(
+    qMine,
+    (snapshot) => {
+      latestMine = snapshot.docs
+        .map((d) => mapMotoboyDelivery(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || '') - Date.parse(a.updatedAt || a.createdAt || ''));
+      emit();
+    },
+    (error) => {
+      console.warn('Erro ao ouvir minhas entregas:', error);
+      onError?.(error);
+    }
+  );
+
+  return () => {
+    unsubAvailable();
+    unsubMine();
+  };
+}
+
+export async function fetchAvailableMotoboyDeliveriesOnce(): Promise<MotoboyDeliveryDoc[]> {
+  try {
+    const q = query(
+      collection(db, 'motoboy_deliveries'),
+      where('status', '==', 'disponivel'),
+      limit(60)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapMotoboyDelivery(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+  } catch (error) {
+    console.warn('Erro ao atualizar corridas disponíveis:', error);
+    return [];
+  }
+}
+
+export function subscribeAllMotoboyDeliveries(
+  onData: (deliveries: MotoboyDeliveryDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'motoboy_deliveries'), limit(150));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((d) => mapMotoboyDelivery(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+      onData(list);
+    },
+    (error) => {
+      console.warn('Erro ao listar entregas no Admin Master:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export async function createMotoboyDeliveryFirestore(input: {
+  orderId?: string;
+  orderNumber: string;
+  restaurantId: string;
+  restaurantName: string;
+  restaurantAddress: string;
+  restaurantPhone: string;
+  pickupNeighborhood: string;
+  deliveryNeighborhood: string;
+  customerName: string;
+  customerAddress: string;
+  customerPhone: string;
+  city: string;
+  distanceKm: number;
+  baseEarnings: number;
+  isFome20: boolean;
+  bonus: number;
+}): Promise<{ ok: boolean; id?: string; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Faça login primeiro.' };
+  const safeStoreId = sanitizeId(input.restaurantId, '');
+  if (!safeStoreId) return { ok: false, error: 'Loja inválida.' };
+  const deliveryId = `del-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const nowIso = new Date().toISOString();
+  const payload: MotoboyDeliveryDoc = {
+    id: deliveryId,
+    ...(input.orderId ? { orderId: clampStr(input.orderId, '', 0, 140) } : {}),
+    orderNumber: clampStr(input.orderNumber, 'S/N', 1, 64),
+    restaurantId: safeStoreId,
+    restaurantName: clampStr(input.restaurantName, 'Loja', 1, 120),
+    restaurantAddress: clampStr(input.restaurantAddress, '', 0, 240),
+    restaurantPhone: clampStr(input.restaurantPhone, '', 0, 30),
+    pickupNeighborhood: clampStr(input.pickupNeighborhood, '', 0, 100),
+    deliveryNeighborhood: clampStr(input.deliveryNeighborhood, '', 0, 100),
+    customerName: clampStr(input.customerName, 'Cliente', 1, 120),
+    customerAddress: clampStr(input.customerAddress, 'Endereço não informado', 1, 240),
+    customerPhone: clampStr(input.customerPhone, '', 0, 30),
+    city: clampStr(input.city, 'Redenção - PA', 1, 100),
+    distanceKm: Math.max(0, Math.min(200, Number(input.distanceKm) || 0)),
+    baseEarnings: Math.max(0, Math.min(1000, Number(input.baseEarnings) || 0)),
+    isFome20: Boolean(input.isFome20),
+    bonus: input.isFome20 ? Math.max(0, Math.min(500, Number(input.bonus) || 0)) : 0,
+    status: 'disponivel',
+    courierUid: '',
+    courierName: '',
+    pixStatus: 'aguardando_pix',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  try {
+    await setDoc(doc(db, 'motoboy_deliveries', deliveryId), payload);
+    return { ok: true, id: deliveryId };
+  } catch (error) {
+    console.warn('Erro ao criar corrida real:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível publicar a entrega no Firestore.',
+    };
+  }
+}
+
+export async function acceptMotoboyDeliveryFirestore(
+  deliveryId: string,
+  courierName: string
+): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Faça login com Google.' };
+  const safeId = sanitizeId(deliveryId, '');
+  if (!safeId) return { ok: false, error: 'Corrida inválida.' };
+  try {
+    await updateDoc(doc(db, 'motoboy_deliveries', safeId), {
+      status: 'aceita',
+      courierUid: user.uid,
+      courierName: clampStr(courierName, user.displayName || 'Motoboy', 0, 120),
+      updatedAt: new Date().toISOString(),
+    });
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao aceitar entrega:', error);
+    return { ok: false, error: 'Não foi possível aceitar esta entrega (pode já ter sido pega).' };
+  }
+}
+
+export async function advanceMotoboyDeliveryStepFirestore(
+  deliveryId: string,
+  nextStatus: 'no_restaurante' | 'em_rota' | 'no_cliente' | 'entregue'
+): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Faça login com Google.' };
+  const safeId = sanitizeId(deliveryId, '');
+  if (!safeId) return { ok: false, error: 'Corrida inválida.' };
+  const nowIso = new Date().toISOString();
+  try {
+    await updateDoc(doc(db, 'motoboy_deliveries', safeId), {
+      status: nextStatus,
+      ...(nextStatus === 'entregue' ? { completedAt: nowIso } : {}),
+      updatedAt: nowIso,
+    });
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao avançar etapa da entrega:', error);
+    return { ok: false, error: 'Não foi possível atualizar a etapa agora.' };
+  }
+}
+
+export async function confirmMotoboyPixReceivedFirestore(
+  deliveryId: string
+): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Faça login com Google.' };
+  const safeId = sanitizeId(deliveryId, '');
+  if (!safeId) return { ok: false, error: 'Corrida inválida.' };
+  try {
+    await updateDoc(doc(db, 'motoboy_deliveries', safeId), {
+      pixStatus: 'recebido',
+      updatedAt: new Date().toISOString(),
+    });
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao confirmar PIX recebido:', error);
+    return { ok: false, error: 'Não foi possível confirmar o recebimento PIX.' };
+  }
+}
+
+export async function deleteMotoboyDeliveryFirestore(deliveryId: string): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) return false;
+  const safeId = sanitizeId(deliveryId, '');
+  if (!safeId) return false;
+  try {
+    await deleteDoc(doc(db, 'motoboy_deliveries', safeId));
+    return true;
+  } catch (error) {
+    console.warn('Erro ao remover corrida no Admin Master:', error);
+    return false;
+  }
+}
 

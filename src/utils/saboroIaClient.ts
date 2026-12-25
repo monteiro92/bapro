@@ -245,12 +245,12 @@ export async function requestSaboroIaRecommendation(params: {
 
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.toLowerCase().includes('application/json')) {
-    throw new Error('Resposta inesperada do servidor ao consultar a Saborô IA.');
+    throw new Error('Resposta inesperada do servidor ao consultar a Sara.');
   }
 
   const data = (await response.json()) as Partial<SaboroIaResponse> & { error?: string };
   if (!response.ok) {
-    throw new Error(data.error || 'Não foi possível consultar a Saborô IA agora.');
+    throw new Error(data.error || 'Não foi possível consultar a Sara agora.');
   }
 
   return {

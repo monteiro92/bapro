@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { formatBRL } from '../data/saboroData';
+import { formatBRL, getMenuItemFallbackImage } from '../data/saboroData';
 import type { DivulgacaoFlyerFormat, DivulgacaoTemplate } from '../types/divulgacao';
 import type { FlyerPalette } from './divulgacaoPalettes';
 
@@ -27,6 +27,7 @@ export interface FlyerRenderOptions {
   palette?: FlyerPalette | null;
   storeName: string;
   storeCity?: string;
+  storeCategory?: string;
   storeLogoUrl?: string;
   storeUrl: string;
   product?: FlyerProductInput | null;
@@ -553,8 +554,19 @@ export async function renderDivulgacaoFlyerToCanvas(
     throw new Error('Não foi possível inicializar a tela do flyer.');
   }
 
+  const loadProductImage = async () => {
+    if (!product) return null;
+    if (product.imageUrl) {
+      const primary = await loadImageForCanvas(product.imageUrl, options.authToken);
+      if (primary) return primary;
+    }
+    const fallbackUrl = getMenuItemFallbackImage(product, options.storeCategory || product.category);
+    if (!fallbackUrl || fallbackUrl === product.imageUrl) return null;
+    return loadImageForCanvas(fallbackUrl, options.authToken);
+  };
+
   const [productImgRes, logoImgRes] = await Promise.all([
-    product?.imageUrl ? loadImageForCanvas(product.imageUrl, options.authToken) : Promise.resolve(null),
+    loadProductImage(),
     loadImageForCanvas(options.storeLogoUrl, options.authToken),
   ]);
 

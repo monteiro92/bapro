@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
   ArrowLeft,
   Bike,
@@ -15,162 +16,33 @@ import {
   Pencil,
   Phone,
   Power,
+  RefreshCw,
   ShieldCheck,
   User,
   Wallet,
   X,
 } from 'lucide-react';
-import { signInWithGoogle } from '../firebase';
+import {
+  acceptMotoboyDeliveryFirestore,
+  advanceMotoboyDeliveryStepFirestore,
+  confirmMotoboyPixReceivedFirestore,
+  fetchAvailableMotoboyDeliveriesOnce,
+  registerOrUpdateMotoboySelfFirestore,
+  signInWithGoogle,
+  signOutFirebase,
+  subscribeAuthState,
+  subscribeMotoboyDeliveriesForCourier,
+  subscribeMotoboyProfile,
+  updateMotoboyOnlineFirestore,
+  updateMotoboyPixKeySelfFirestore,
+  type MotoboyDeliveryDoc,
+  type MotoboyDeliveryStatus,
+  type MotoboyProfileDoc,
+} from '../firebase';
 import { formatarTelefoneDDI } from '../utils/whatsappOrder';
 
 type MotoboyTabKey = 'entregas' | 'ganhos' | 'historico' | 'perfil';
 type ActiveStepIndex = 0 | 1 | 2 | 3;
-type PaymentStatus = 'aguardando_pix' | 'recebido';
-
-interface CourierProfile {
-  name: string;
-  photoUrl: string;
-  plate: string;
-  phone: string;
-  pixKey: string;
-  city: string;
-}
-
-interface AvailableDelivery {
-  id: string;
-  orderNumber: string;
-  restaurantName: string;
-  restaurantAddress: string;
-  restaurantPhone: string;
-  pickupNeighborhood: string;
-  deliveryNeighborhood: string;
-  customerName: string;
-  customerAddress: string;
-  customerPhone: string;
-  distanceKm: number;
-  baseEarnings: number;
-  isFome20: boolean;
-  bonus: number;
-}
-
-interface RestaurantPaymentItem {
-  id: string;
-  restaurantName: string;
-  orderNumber: string;
-  value: number;
-  status: PaymentStatus;
-  dateLabel: string;
-  baseEarnings: number;
-  bonus: number;
-  isToday: boolean;
-}
-
-const DEFAULT_COURIER_PROFILE: CourierProfile = {
-  name: 'Rafael Silva',
-  photoUrl: '/src/assets/images/motoboy_avatar_1796909681238.jpg',
-  plate: 'QWE-4B89',
-  phone: '(94) 99142-3810',
-  pixKey: '94991423810',
-  city: 'Redenção - PA',
-};
-
-const INITIAL_AVAILABLE_DELIVERIES: AvailableDelivery[] = [
-  {
-    id: 'del-1',
-    orderNumber: '#SB-1048',
-    restaurantName: 'Brasil Burger',
-    restaurantAddress: 'Av. Brasil, 845 - Centro',
-    restaurantPhone: '(94) 99120-4143',
-    pickupNeighborhood: 'Centro',
-    deliveryNeighborhood: 'Alto Paraná',
-    customerName: 'Mariana Costa',
-    customerAddress: 'Rua Guarani, 412 - Alto Paraná',
-    customerPhone: '(94) 99214-7780',
-    distanceKm: 2.4,
-    baseEarnings: 6.0,
-    isFome20: true,
-    bonus: 2.0,
-  },
-  {
-    id: 'del-2',
-    orderNumber: '#SB-1049',
-    restaurantName: 'Pizzaria Bella Massa',
-    restaurantAddress: 'Rua Marechal Rondon, 210 - Centro',
-    restaurantPhone: '(94) 99188-2211',
-    pickupNeighborhood: 'Centro',
-    deliveryNeighborhood: 'Park dos Buritis',
-    customerName: 'Lucas Ferreira',
-    customerAddress: 'Av. dos Buritis, 185 - Park dos Buritis',
-    customerPhone: '(94) 99235-9012',
-    distanceKm: 3.1,
-    baseEarnings: 7.5,
-    isFome20: false,
-    bonus: 0,
-  },
-  {
-    id: 'del-3',
-    orderNumber: '#SB-1050',
-    restaurantName: 'Açaí do Vale',
-    restaurantAddress: 'Av. Araguaia, 512 - Setor Oeste',
-    restaurantPhone: '(94) 99164-3090',
-    pickupNeighborhood: 'Setor Oeste',
-    deliveryNeighborhood: 'Jardim Bela Vista',
-    customerName: 'Camila Ribeiro',
-    customerAddress: 'Rua das Palmeiras, 94 - Jardim Bela Vista',
-    customerPhone: '(94) 99270-5518',
-    distanceKm: 1.8,
-    baseEarnings: 6.0,
-    isFome20: true,
-    bonus: 2.0,
-  },
-];
-
-const INITIAL_PAYMENTS: RestaurantPaymentItem[] = [
-  {
-    id: 'pay-1',
-    restaurantName: 'Brasil Burger',
-    orderNumber: '#SB-1045',
-    value: 8.0,
-    baseEarnings: 6.0,
-    bonus: 2.0,
-    status: 'aguardando_pix',
-    dateLabel: 'Hoje, 12:48',
-    isToday: true,
-  },
-  {
-    id: 'pay-2',
-    restaurantName: 'Restaurante Bom Sabor',
-    orderNumber: '#SB-1042',
-    value: 7.5,
-    baseEarnings: 7.5,
-    bonus: 0,
-    status: 'recebido',
-    dateLabel: 'Hoje, 11:55',
-    isToday: true,
-  },
-  {
-    id: 'pay-3',
-    restaurantName: 'Açaí do Vale',
-    orderNumber: '#SB-1039',
-    value: 8.0,
-    baseEarnings: 6.0,
-    bonus: 2.0,
-    status: 'recebido',
-    dateLabel: 'Hoje, 11:12',
-    isToday: true,
-  },
-  {
-    id: 'pay-4',
-    restaurantName: 'Pizzaria Bella Massa',
-    orderNumber: '#SB-1028',
-    value: 10.5,
-    baseEarnings: 8.5,
-    bonus: 2.0,
-    status: 'recebido',
-    dateLabel: 'Ontem, 20:35',
-    isToday: false,
-  },
-];
 
 const STEP_LABELS = [
   'Indo até o restaurante',
@@ -186,6 +58,22 @@ const STEP_BUTTON_LABELS = [
   'Entreguei',
 ];
 
+function statusToStepIndex(status: MotoboyDeliveryStatus): ActiveStepIndex {
+  if (status === 'no_restaurante') return 1;
+  if (status === 'em_rota') return 2;
+  if (status === 'no_cliente') return 3;
+  return 0;
+}
+
+function stepIndexToNextStatus(
+  step: ActiveStepIndex
+): 'no_restaurante' | 'em_rota' | 'no_cliente' | 'entregue' {
+  if (step === 0) return 'no_restaurante';
+  if (step === 1) return 'em_rota';
+  if (step === 2) return 'no_cliente';
+  return 'entregue';
+}
+
 function formatBRL(value: number): string {
   return value.toLocaleString('pt-BR', {
     style: 'currency',
@@ -199,6 +87,35 @@ function formatKm(km: number): string {
   return `${km.toFixed(1).replace('.', ',')} km`;
 }
 
+function formatDateLabel(iso?: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const isSameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  if (isSameDay) return `Hoje, ${hh}:${mm}`;
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mo = String(date.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mo}, ${hh}:${mm}`;
+}
+
+function isIsoToday(iso?: string): boolean {
+  if (!iso) return false;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return false;
+  const now = new Date();
+  return (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  );
+}
+
 function buildMotoboyWhatsAppUrl(
   rawPhone: string | undefined,
   message: string
@@ -208,6 +125,12 @@ function buildMotoboyWhatsAppUrl(
   const normalized = formatarTelefoneDDI(digits);
   if (!normalized.startsWith('55') || normalized.length < 12) return null;
   return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+}
+
+function buildTelUrl(rawPhone: string | undefined): string | null {
+  const digits = (rawPhone || '').replace(/\D/g, '');
+  if (digits.length < 8) return null;
+  return `tel:${digits}`;
 }
 
 function openWhatsAppDirect(url: string): void {
@@ -229,28 +152,38 @@ interface SaboroMotoboyAppProps {
 export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   onExitToApp,
 }) => {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string>('');
 
-  // Authenticated courier state
-  const [profile, setProfile] = useState<CourierProfile>(DEFAULT_COURIER_PROFILE);
+  const [profileLoading, setProfileLoading] = useState<boolean>(false);
+  const [profile, setProfile] = useState<MotoboyProfileDoc | null>(null);
+
+  // Registration / Edit profile form
+  const [isEditingProfile, setIsEditingProfile] = useState<boolean>(false);
+  const [formName, setFormName] = useState<string>('');
+  const [formPhone, setFormPhone] = useState<string>('');
+  const [formPlate, setFormPlate] = useState<string>('');
+  const [formPixKey, setFormPixKey] = useState<string>('');
+  const [formCity, setFormCity] = useState<string>('Redenção - PA');
+  const [savingProfile, setSavingProfile] = useState<boolean>(false);
+  const [profileFormError, setProfileFormError] = useState<string>('');
+
+  // Real Firestore deliveries
+  const [availableDeliveries, setAvailableDeliveries] = useState<MotoboyDeliveryDoc[]>([]);
+  const [myDeliveries, setMyDeliveries] = useState<MotoboyDeliveryDoc[]>([]);
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+  const [refreshingDeliveries, setRefreshingDeliveries] = useState<boolean>(false);
+  const [busyDeliveryId, setBusyDeliveryId] = useState<string | null>(null);
+
   const [activeTab, setActiveTab] = useState<MotoboyTabKey>('entregas');
-  const [isOnline, setIsOnline] = useState<boolean>(true);
-
-  const [availableDeliveries, setAvailableDeliveries] = useState<AvailableDelivery[]>(
-    INITIAL_AVAILABLE_DELIVERIES
-  );
-  const [activeDelivery, setActiveDelivery] = useState<AvailableDelivery | null>(null);
-  const [activeStep, setActiveStep] = useState<ActiveStepIndex>(0);
-
-  const [paymentsList, setPaymentsList] =
-    useState<RestaurantPaymentItem[]>(INITIAL_PAYMENTS);
 
   // PIX key edit inline
   const [isEditingPixKey, setIsEditingPixKey] = useState<boolean>(false);
-  const [pixKeyInput, setPixKeyInput] = useState<string>(DEFAULT_COURIER_PROFILE.pixKey);
+  const [pixKeyInput, setPixKeyInput] = useState<string>('');
   const [pixKeyError, setPixKeyError] = useState<string>('');
+  const [savingPixKey, setSavingPixKey] = useState<boolean>(false);
 
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
@@ -259,7 +192,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
     const prevHtmlBg = document.documentElement.style.backgroundColor;
     const prevBodyBg = document.body.style.backgroundColor;
     const metaTheme = document.getElementById('saboro-theme-color');
-    const prevMeta = metaTheme?.getAttribute('content') || '#FFFFFF';
+    const prevMeta = metaTheme?.getAttribute('content') || '#D92027';
 
     document.title = 'Saborô Motoboy';
     document.documentElement.style.backgroundColor = '#FDF6EC';
@@ -280,34 +213,119 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
 
   useEffect(() => {
     if (!feedbackMessage) return;
-    const timer = window.setTimeout(() => setFeedbackMessage(null), 2800);
+    const timer = window.setTimeout(() => setFeedbackMessage(null), 3000);
     return () => window.clearTimeout(timer);
   }, [feedbackMessage]);
 
+  useEffect(() => {
+    const unsub = subscribeAuthState((user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (user) {
+        setFormName((prev) => prev || user.displayName || '');
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!authUser?.uid) {
+      setProfile(null);
+      setProfileLoading(false);
+      return;
+    }
+    setProfileLoading(true);
+    const unsub = subscribeMotoboyProfile(
+      authUser.uid,
+      (loaded) => {
+        setProfile(loaded);
+        setProfileLoading(false);
+        if (loaded) {
+          setFormName(loaded.name);
+          setFormPhone(loaded.phone);
+          setFormPlate(loaded.plate);
+          setFormPixKey(loaded.pixKey);
+          setFormCity(loaded.city || 'Redenção - PA');
+        } else {
+          setFormName(authUser.displayName || '');
+        }
+      },
+      () => {
+        setProfileLoading(false);
+      }
+    );
+    return () => unsub();
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser?.uid || !profile?.ativo) {
+      setAvailableDeliveries([]);
+      setMyDeliveries([]);
+      return;
+    }
+    const unsub = subscribeMotoboyDeliveriesForCourier(
+      authUser.uid,
+      ({ available, mine }) => {
+        setAvailableDeliveries(available);
+        setMyDeliveries(mine);
+      }
+    );
+    return () => unsub();
+  }, [authUser?.uid, profile?.ativo]);
+
+  const activeDelivery = useMemo(() => {
+    return (
+      myDeliveries.find(
+        (d) =>
+          d.status === 'aceita' ||
+          d.status === 'no_restaurante' ||
+          d.status === 'em_rota' ||
+          d.status === 'no_cliente'
+      ) || null
+    );
+  }, [myDeliveries]);
+
+  const activeStep: ActiveStepIndex = activeDelivery
+    ? statusToStepIndex(activeDelivery.status)
+    : 0;
+
+  const visibleAvailableDeliveries = useMemo(() => {
+    const dismissedSet = new Set(dismissedIds);
+    return availableDeliveries.filter((d) => !dismissedSet.has(d.id));
+  }, [availableDeliveries, dismissedIds]);
+
+  const completedDeliveries = useMemo(() => {
+    return myDeliveries
+      .filter((d) => d.status === 'entregue')
+      .sort(
+        (a, b) =>
+          Date.parse(b.completedAt || b.updatedAt || b.createdAt || '') -
+          Date.parse(a.completedAt || a.updatedAt || a.createdAt || '')
+      );
+  }, [myDeliveries]);
+
   const pendingPixTotal = useMemo(() => {
-    return paymentsList
-      .filter((item) => item.status === 'aguardando_pix')
-      .reduce((sum, item) => sum + item.value, 0);
-  }, [paymentsList]);
+    return completedDeliveries
+      .filter((item) => item.pixStatus === 'aguardando_pix')
+      .reduce((sum, item) => sum + item.baseEarnings + item.bonus, 0);
+  }, [completedDeliveries]);
 
   const receivedTodayTotal = useMemo(() => {
-    return paymentsList
-      .filter((item) => item.status === 'recebido' && item.isToday)
-      .reduce((sum, item) => sum + item.value, 0);
-  }, [paymentsList]);
+    return completedDeliveries
+      .filter(
+        (item) =>
+          item.pixStatus === 'recebido' &&
+          isIsoToday(item.completedAt || item.updatedAt || item.createdAt)
+      )
+      .reduce((sum, item) => sum + item.baseEarnings + item.bonus, 0);
+  }, [completedDeliveries]);
 
   const handleGoogleSignIn = async () => {
     if (isSigningIn) return;
     setAuthError('');
     setIsSigningIn(true);
     try {
-      const user = await signInWithGoogle();
-      setProfile((prev) => ({
-        ...prev,
-        name: user.displayName?.trim() || prev.name,
-        photoUrl: user.photoURL || prev.photoUrl,
-      }));
-      setIsAuthenticated(true);
+      await signInWithGoogle();
       setActiveTab('entregas');
     } catch (error: unknown) {
       const code =
@@ -327,21 +345,87 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
     }
   };
 
-  const handleToggleOnline = () => {
-    if (activeDelivery && isOnline) {
+  const handleSaveProfileForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = formName.trim();
+    const cleanPhone = formPhone.trim();
+    const cleanPlate = formPlate.trim().toUpperCase();
+    const cleanPix = formPixKey.trim();
+    const cleanCity = formCity.trim() || 'Redenção - PA';
+
+    if (cleanName.length < 2) {
+      setProfileFormError('Informe seu nome completo.');
+      return;
+    }
+    if (cleanPhone.replace(/\D/g, '').length < 10) {
+      setProfileFormError('Informe um WhatsApp válido com DDD.');
+      return;
+    }
+    if (!cleanPix) {
+      setProfileFormError('Informe sua chave PIX para receber pelos restaurantes.');
+      return;
+    }
+
+    setProfileFormError('');
+    setSavingProfile(true);
+    const res = await registerOrUpdateMotoboySelfFirestore({
+      name: cleanName,
+      phone: cleanPhone,
+      plate: cleanPlate,
+      pixKey: cleanPix,
+      city: cleanCity,
+      photoUrl: authUser?.photoURL || profile?.photoUrl || '',
+      isNew: !profile,
+    });
+    setSavingProfile(false);
+
+    if (!res.ok) {
+      setProfileFormError(res.error || 'Não foi possível salvar seu cadastro.');
+      return;
+    }
+
+    setIsEditingProfile(false);
+    setFeedbackMessage(
+      profile
+        ? 'Perfil atualizado na nuvem.'
+        : 'Cadastro enviado! Aguarde a ativação pelo Admin Master.'
+    );
+  };
+
+  const handleToggleOnline = async () => {
+    if (!profile) return;
+    if (activeDelivery && profile.online) {
       setFeedbackMessage('Finalize a entrega em andamento antes de ficar offline.');
       return;
     }
-    setIsOnline((prev) => {
-      const next = !prev;
-      setFeedbackMessage(
-        next ? 'Você está online para novas entregas.' : 'Modo offline ativado.'
-      );
-      return next;
-    });
+    const next = !profile.online;
+    const res = await updateMotoboyOnlineFirestore(next);
+    if (!res.ok) {
+      setFeedbackMessage(res.error || 'Não foi possível alterar seu status.');
+      return;
+    }
+    setFeedbackMessage(
+      next ? 'Você está online para novas entregas.' : 'Modo offline ativado.'
+    );
   };
 
-  const handleAcceptDelivery = (delivery: AvailableDelivery) => {
+  const handleRefreshDeliveries = async () => {
+    setRefreshingDeliveries(true);
+    setDismissedIds([]);
+    const list = await fetchAvailableMotoboyDeliveriesOnce();
+    setAvailableDeliveries(list);
+    setRefreshingDeliveries(false);
+    setFeedbackMessage(
+      list.length > 0
+        ? `${list.length} entrega(s) disponível(is) atualizada(s).`
+        : 'Nenhuma entrega disponível no momento.'
+    );
+  };
+
+  const handleAcceptDelivery = async (delivery: MotoboyDeliveryDoc) => {
+    if (!profile || busyDeliveryId) return;
+
+    // Regra obrigatória: abrir WhatsApp do restaurante de forma síncrona no toque, antes de qualquer await.
     const cleanOrderNumber = (delivery.orderNumber || '').replace(/^#/, '').trim();
     const message = `Oi! Aceitei o pedido #${cleanOrderNumber} e tô indo buscar.`;
     const waUrl = buildMotoboyWhatsAppUrl(delivery.restaurantPhone, message);
@@ -349,9 +433,15 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
       openWhatsAppDirect(waUrl);
     }
 
-    setAvailableDeliveries((prev) => prev.filter((item) => item.id !== delivery.id));
-    setActiveDelivery(delivery);
-    setActiveStep(0);
+    setBusyDeliveryId(delivery.id);
+    const res = await acceptMotoboyDeliveryFirestore(delivery.id, profile.name);
+    setBusyDeliveryId(null);
+
+    if (!res.ok) {
+      setFeedbackMessage(res.error || 'Não foi possível aceitar a entrega.');
+      return;
+    }
+
     setFeedbackMessage(
       waUrl
         ? `Entrega ${delivery.orderNumber} aceita.`
@@ -359,14 +449,15 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
     );
   };
 
-  const handleRejectDelivery = (delivery: AvailableDelivery) => {
-    setAvailableDeliveries((prev) => prev.filter((item) => item.id !== delivery.id));
-    setFeedbackMessage(`Entrega de ${delivery.restaurantName} recusada.`);
+  const handleRejectDelivery = (delivery: MotoboyDeliveryDoc) => {
+    setDismissedIds((prev) => (prev.includes(delivery.id) ? prev : [...prev, delivery.id]));
+    setFeedbackMessage(`Entrega de ${delivery.restaurantName} ocultada nesta lista.`);
   };
 
-  const handleAdvanceActiveStep = () => {
-    if (!activeDelivery) return;
+  const handleAdvanceActiveStep = async () => {
+    if (!activeDelivery || busyDeliveryId) return;
 
+    // Regra obrigatória: na etapa de chegada ao cliente (step 2 -> 3), abrir WhatsApp direto no toque.
     if (activeStep === 2) {
       const customerName = activeDelivery.customerName.trim() || 'cliente';
       const message = `Oi, ${customerName}! Cheguei com seu pedido, tô aqui na frente.`;
@@ -376,77 +467,83 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
       } else {
         setFeedbackMessage('Cliente sem telefone para abrir o WhatsApp.');
       }
-      setActiveStep(3);
+    }
+
+    const nextStatus = stepIndexToNextStatus(activeStep);
+    setBusyDeliveryId(activeDelivery.id);
+    const res = await advanceMotoboyDeliveryStepFirestore(activeDelivery.id, nextStatus);
+    setBusyDeliveryId(null);
+
+    if (!res.ok) {
+      setFeedbackMessage(res.error || 'Não foi possível atualizar a etapa.');
       return;
     }
 
-    if (activeStep < 3) {
-      setActiveStep((prev) => (prev + 1) as ActiveStepIndex);
-      return;
+    if (nextStatus === 'entregue') {
+      const totalEarned =
+        Math.round((activeDelivery.baseEarnings + activeDelivery.bonus) * 100) / 100;
+      setFeedbackMessage(
+        `Entrega concluída! ${formatBRL(totalEarned)} registrado em Aguardando PIX.`
+      );
+      setActiveTab('ganhos');
     }
-
-    const totalEarned =
-      Math.round((activeDelivery.baseEarnings + activeDelivery.bonus) * 100) / 100;
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-
-    const newPaymentEntry: RestaurantPaymentItem = {
-      id: `pay-done-${Date.now()}`,
-      restaurantName: activeDelivery.restaurantName,
-      orderNumber: activeDelivery.orderNumber,
-      value: totalEarned,
-      baseEarnings: activeDelivery.baseEarnings,
-      bonus: activeDelivery.bonus,
-      status: 'aguardando_pix',
-      dateLabel: `Hoje, ${hh}:${mm}`,
-      isToday: true,
-    };
-
-    setPaymentsList((prev) => [newPaymentEntry, ...prev]);
-    setFeedbackMessage(
-      `Entrega concluída! ${formatBRL(totalEarned)} adicionado em Aguardando PIX.`
-    );
-    setActiveDelivery(null);
-    setActiveStep(0);
-    setActiveTab('ganhos');
   };
 
-  const handleSavePixKey = (e: React.FormEvent) => {
+  const handleSavePixKey = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = pixKeyInput.trim();
     if (!trimmed) {
       setPixKeyError('Informe uma chave PIX válida.');
       return;
     }
-    setProfile((prev) => ({ ...prev, pixKey: trimmed }));
+    setSavingPixKey(true);
+    const res = await updateMotoboyPixKeySelfFirestore(trimmed);
+    setSavingPixKey(false);
+    if (!res.ok) {
+      setPixKeyError(res.error || 'Não foi possível salvar a chave PIX.');
+      return;
+    }
     setIsEditingPixKey(false);
     setPixKeyError('');
-    setFeedbackMessage('Chave PIX atualizada com sucesso.');
+    setFeedbackMessage('Chave PIX atualizada na nuvem.');
   };
 
-  const handleCopyPixKey = async () => {
+  const handleCopyText = async (value: string, successLabel: string) => {
     try {
-      await navigator.clipboard.writeText(profile.pixKey);
-      setFeedbackMessage('Chave PIX copiada.');
+      await navigator.clipboard.writeText(value);
+      setFeedbackMessage(successLabel);
     } catch {
-      setFeedbackMessage(`Chave PIX: ${profile.pixKey}`);
+      setFeedbackMessage(value);
     }
   };
 
-  const handleMarkPaymentReceived = (paymentId: string) => {
-    setPaymentsList((prev) =>
-      prev.map((item) =>
-        item.id === paymentId ? { ...item, status: 'recebido' } : item
-      )
-    );
+  const handleMarkPaymentReceived = async (deliveryId: string) => {
+    setBusyDeliveryId(deliveryId);
+    const res = await confirmMotoboyPixReceivedFirestore(deliveryId);
+    setBusyDeliveryId(null);
+    if (!res.ok) {
+      setFeedbackMessage(res.error || 'Não foi possível confirmar o recebimento PIX.');
+      return;
+    }
     setFeedbackMessage('Recebimento PIX confirmado.');
   };
 
-  const handleLogout = () => {
-    setIsAuthenticated(false);
+  const handleLogout = async () => {
+    await signOutFirebase();
+    setProfile(null);
+    setAvailableDeliveries([]);
+    setMyDeliveries([]);
     setAuthError('');
+    setIsEditingProfile(false);
   };
+
+  const userInitial =
+    (profile?.name || authUser?.displayName || authUser?.email || 'M')
+      .trim()
+      .charAt(0)
+      .toUpperCase() || 'M';
+
+  const photoUrl = profile?.photoUrl || authUser?.photoURL || '';
 
   return (
     <div className="min-h-dvh w-full bg-[#FDF6EC] text-[#1F1A17] font-['Inter',sans-serif] flex justify-center">
@@ -469,8 +566,17 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
           </div>
         )}
 
-        {!isAuthenticated ? (
-          /* ======================== TELA DE LOGIN / CADASTRO ======================== */
+        {!authReady || profileLoading ? (
+          <main className="flex-1 px-4 flex flex-col items-center justify-center gap-3 text-center">
+            <div className="w-12 h-12 rounded-full bg-white border border-[#E9DCC8] flex items-center justify-center text-[#C62F2B] shadow-xs">
+              <Bike className="w-6 h-6 animate-pulse" strokeWidth={2} />
+            </div>
+            <p className="text-sm font-semibold text-[#5A5048]">
+              Conectando ao Saborô Motoboy...
+            </p>
+          </main>
+        ) : !authUser ? (
+          /* ======================== TELA DE LOGIN ======================== */
           <main className="flex-1 px-4 py-8 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+24px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)] flex flex-col justify-center">
             {onExitToApp && (
               <div className="mb-4">
@@ -494,7 +600,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   Entrar como motoboy
                 </h1>
                 <p className="text-sm text-[#5A5048]">
-                  Receba entregas e acompanhe seus ganhos.
+                  Faça login com Google para acessar entregas reais e seus ganhos.
                 </p>
               </div>
 
@@ -525,8 +631,210 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
               </button>
             </section>
           </main>
+        ) : !profile || isEditingProfile ? (
+          /* ======================== CADASTRO / EDIÇÃO REAL DO MOTOBOY ======================== */
+          <main className="flex-1 px-4 py-6 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+20px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)] flex flex-col justify-center">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              {profile ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditingProfile(false);
+                    setProfileFormError('');
+                  }}
+                  className="min-h-[44px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={2} />
+                  <span>Voltar</span>
+                </button>
+              ) : onExitToApp ? (
+                <button
+                  type="button"
+                  onClick={onExitToApp}
+                  className="min-h-[44px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={2} />
+                  <span>Voltar ao Saborô</span>
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="min-h-[44px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-xs font-semibold text-[#C62F2B] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" strokeWidth={2} />
+                <span>Sair</span>
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSaveProfileForm(e)}
+              className="bg-white rounded-[24px] border border-[#E9DCC8] p-6 space-y-4"
+            >
+              <div className="space-y-1">
+                <p className="text-lg font-extrabold tracking-tight text-[#C62F2B]">
+                  Saborô Motoboy
+                </p>
+                <h1 className="text-xl font-bold text-[#1F1A17]">
+                  {profile ? 'Editar meus dados' : 'Complete seu cadastro real'}
+                </h1>
+                <p className="text-xs text-[#5A5048]">
+                  {profile
+                    ? 'Seus dados ficam salvos na nuvem para os restaurantes e pagamentos PIX.'
+                    : 'Envie seus dados reais. Após aprovação do Admin Master você já recebe corridas.'}
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[#1F1A17]">Nome completo</span>
+                  <input
+                    type="text"
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    placeholder="Ex.: João Pereira"
+                    maxLength={120}
+                    className="w-full h-[48px] px-4 rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] text-sm font-medium text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[#1F1A17]">WhatsApp com DDD</span>
+                  <input
+                    type="tel"
+                    value={formPhone}
+                    onChange={(e) => setFormPhone(e.target.value)}
+                    placeholder="(94) 99999-9999"
+                    maxLength={30}
+                    className="w-full h-[48px] px-4 rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] text-sm font-medium text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
+                  />
+                </label>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-[#1F1A17]">Placa da moto</span>
+                    <input
+                      type="text"
+                      value={formPlate}
+                      onChange={(e) => setFormPlate(e.target.value.toUpperCase())}
+                      placeholder="ABC-1D23"
+                      maxLength={20}
+                      className="w-full h-[48px] px-4 rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] text-sm font-medium text-[#1F1A17] uppercase focus:outline-none focus:border-[#C62F2B]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-[#1F1A17]">Cidade</span>
+                    <input
+                      type="text"
+                      value={formCity}
+                      onChange={(e) => setFormCity(e.target.value)}
+                      placeholder="Redenção - PA"
+                      maxLength={100}
+                      className="w-full h-[48px] px-4 rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] text-sm font-medium text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
+                    />
+                  </label>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[#1F1A17]">Sua chave PIX</span>
+                  <input
+                    type="text"
+                    value={formPixKey}
+                    onChange={(e) => setFormPixKey(e.target.value)}
+                    placeholder="CPF, celular ou e-mail"
+                    maxLength={160}
+                    className="w-full h-[48px] px-4 rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] text-sm font-medium text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
+                  />
+                </label>
+              </div>
+
+              {profileFormError && (
+                <p role="alert" className="text-xs font-semibold text-[#C62F2B]">
+                  {profileFormError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="w-full min-h-[54px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] disabled:opacity-60 text-sm font-bold text-white transition cursor-pointer"
+              >
+                {savingProfile
+                  ? 'Salvando...'
+                  : profile
+                    ? 'Salvar alterações'
+                    : 'Enviar cadastro de motoboy'}
+              </button>
+            </form>
+          </main>
+        ) : !profile.ativo ? (
+          /* ======================== CADASTRO PENDENTE DE APROVAÇÃO ======================== */
+          <main className="flex-1 px-4 py-8 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+24px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)] flex flex-col justify-center">
+            <section className="bg-white rounded-[24px] border border-[#E9DCC8] p-6 space-y-5 text-center">
+              <div className="w-14 h-14 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] flex items-center justify-center mx-auto text-[#D97706]">
+                <Clock className="w-7 h-7" strokeWidth={2} />
+              </div>
+
+              <div className="space-y-1.5">
+                <h1 className="text-lg font-bold text-[#1F1A17]">
+                  Cadastro aguardando ativação
+                </h1>
+                <p className="text-xs text-[#5A5048] leading-relaxed">
+                  Olá, <strong>{profile.name}</strong>! Seu cadastro real foi salvo na nuvem.
+                  Assim que o Admin Master aprovar sua conta, as corridas disponíveis vão aparecer aqui.
+                </p>
+              </div>
+
+              <div className="rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] p-3.5 text-left space-y-1.5">
+                <p className="text-[11px] font-bold text-[#5A5048]">Seu identificador (UID):</p>
+                <div className="flex items-center justify-between gap-2">
+                  <code className="text-[11px] font-semibold text-[#1F1A17] truncate">
+                    {profile.uid}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(profile.uid, 'UID copiado!')}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-[#E9DCC8] text-[11px] font-bold text-[#1F1A17] shrink-0 cursor-pointer"
+                  >
+                    Copiar
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingProfile(true)}
+                  className="min-h-[48px] px-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#1F1A17] cursor-pointer"
+                >
+                  Editar dados
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="min-h-[48px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-xs font-bold text-[#C62F2B] cursor-pointer"
+                >
+                  Sair
+                </button>
+              </div>
+
+              {onExitToApp && (
+                <button
+                  type="button"
+                  onClick={onExitToApp}
+                  className="w-full min-h-[44px] text-xs font-bold text-[#5A5048] hover:text-[#1F1A17] cursor-pointer"
+                >
+                  Voltar ao Saborô inicial
+                </button>
+              )}
+            </section>
+          </main>
         ) : (
-          /* ======================== ÁREA LOGADA DO MOTOBOY ======================== */
+          /* ======================== ÁREA LOGADA E ATIVA DO MOTOBOY ======================== */
           <>
             {/* Barra Superior */}
             <header className="sticky top-0 z-30 bg-[#FDF6EC]/95 backdrop-blur-md border-b border-[#E9DCC8] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))]">
@@ -544,16 +852,16 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={isOnline}
-                  onClick={handleToggleOnline}
+                  aria-checked={profile.online}
+                  onClick={() => void handleToggleOnline()}
                   className={`min-h-[48px] px-5 py-2.5 rounded-full font-bold text-xs inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
-                    isOnline
+                    profile.online
                       ? 'bg-[#1E7A3E] text-white'
                       : 'bg-white border border-[#E9DCC8] text-[#1F1A17]'
                   }`}
                 >
                   <Power className="w-4 h-4 shrink-0" strokeWidth={2.4} />
-                  <span>{isOnline ? 'Online' : 'Offline'}</span>
+                  <span>{profile.online ? 'Online' : 'Offline'}</span>
                 </button>
               </div>
             </header>
@@ -563,7 +871,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
               {/* ABA 1: ENTREGAS */}
               {activeTab === 'entregas' && (
                 <section aria-label="Entregas" className="space-y-4">
-                  {!isOnline ? (
+                  {!profile.online && !activeDelivery ? (
                     <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-7 text-center space-y-5">
                       <div className="w-14 h-14 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] flex items-center justify-center mx-auto text-[#C62F2B]">
                         <Bike className="w-7 h-7" strokeWidth={2} />
@@ -573,15 +881,12 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                           Fique online para receber entregas
                         </h1>
                         <p className="text-xs text-[#5A5048] leading-relaxed">
-                          Somente pedidos com PIX já confirmado pelo restaurante aparecem para você.
+                          Somente pedidos reais publicados pelos restaurantes ou Admin aparecem para você.
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          setIsOnline(true);
-                          setFeedbackMessage('Você está online para novas entregas.');
-                        }}
+                        onClick={() => void handleToggleOnline()}
                         className="w-full min-h-[56px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-base font-bold text-white inline-flex items-center justify-center gap-2 transition cursor-pointer"
                       >
                         <Power className="w-5 h-5 shrink-0" strokeWidth={2.3} />
@@ -589,9 +894,8 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                       </button>
                     </div>
                   ) : activeDelivery ? (
-                    /* ENTREGA ATIVA (4 ETAPAS) */
+                    /* ENTREGA ATIVA (4 ETAPAS REAIS NO FIRESTORE) */
                     <div className="space-y-4">
-                      {/* Progresso e Pedido */}
                       <article className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-4">
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -609,7 +913,6 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                           )}
                         </div>
 
-                        {/* Barra de Progresso 4 Etapas */}
                         <div
                           className="grid grid-cols-4 gap-1.5"
                           aria-label="Progresso da entrega"
@@ -629,7 +932,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                         </p>
                       </article>
 
-                      {/* Card de Ganhos da Corrida & Modelo PIX */}
+                      {/* Card de Ganhos */}
                       <article className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 space-y-2.5">
                         <p className="text-sm font-bold text-[#1F1A17] tabular-nums leading-snug">
                           {activeDelivery.bonus > 0
@@ -669,43 +972,68 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                           <h2 className="text-base font-bold text-[#1F1A17]">
                             {activeDelivery.restaurantName}
                           </h2>
-                          <p className="text-xs text-[#5A5048] flex items-start gap-1.5">
-                            <MapPin
-                              className="w-3.5 h-3.5 text-[#C62F2B] shrink-0 mt-0.5"
-                              strokeWidth={2}
-                            />
-                            <span>{activeDelivery.restaurantAddress}</span>
-                          </p>
+                          {activeDelivery.restaurantAddress && (
+                            <p className="text-xs text-[#5A5048] flex items-start gap-1.5">
+                              <MapPin
+                                className="w-3.5 h-3.5 text-[#C62F2B] shrink-0 mt-0.5"
+                                strokeWidth={2}
+                              />
+                              <span>{activeDelivery.restaurantAddress}</span>
+                            </p>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-2 gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFeedbackMessage(
-                                `Ligando para ${activeDelivery.restaurantName}: ${activeDelivery.restaurantPhone}`
-                              )
-                            }
-                            className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-                          >
-                            <Phone className="w-4 h-4 text-[#C62F2B] shrink-0" strokeWidth={2.2} />
-                            <span>Ligar</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFeedbackMessage(
-                                `WhatsApp de ${activeDelivery.restaurantName}: ${activeDelivery.restaurantPhone}`
-                              )
-                            }
-                            className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#1E7A3E]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-                          >
-                            <MessageCircle
-                              className="w-4 h-4 text-[#1E7A3E] shrink-0"
-                              strokeWidth={2.2}
-                            />
-                            <span>WhatsApp</span>
-                          </button>
+                          {buildTelUrl(activeDelivery.restaurantPhone) ? (
+                            <a
+                              href={buildTelUrl(activeDelivery.restaurantPhone) || '#'}
+                              className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition"
+                            >
+                              <Phone className="w-4 h-4 text-[#C62F2B] shrink-0" strokeWidth={2.2} />
+                              <span>Ligar</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setFeedbackMessage('Restaurante sem telefone cadastrado.')}
+                              className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#5A5048] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Phone className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                              <span>Ligar</span>
+                            </button>
+                          )}
+
+                          {buildMotoboyWhatsAppUrl(
+                            activeDelivery.restaurantPhone,
+                            `Oi! Sobre o pedido #${activeDelivery.orderNumber.replace(/^#/, '')}.`
+                          ) ? (
+                            <a
+                              href={
+                                buildMotoboyWhatsAppUrl(
+                                  activeDelivery.restaurantPhone,
+                                  `Oi! Sobre o pedido #${activeDelivery.orderNumber.replace(/^#/, '')}.`
+                                ) || '#'
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#1E7A3E]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition"
+                            >
+                              <MessageCircle
+                                className="w-4 h-4 text-[#1E7A3E] shrink-0"
+                                strokeWidth={2.2}
+                              />
+                              <span>WhatsApp</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setFeedbackMessage('Restaurante sem telefone cadastrado.')}
+                              className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#5A5048] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <MessageCircle className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                              <span>WhatsApp</span>
+                            </button>
+                          )}
                         </div>
                       </article>
 
@@ -728,78 +1056,107 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                         </div>
 
                         <div className="grid grid-cols-2 gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFeedbackMessage(
-                                `Ligando para ${activeDelivery.customerName}: ${activeDelivery.customerPhone}`
-                              )
-                            }
-                            className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-                          >
-                            <Phone className="w-4 h-4 text-[#C62F2B] shrink-0" strokeWidth={2.2} />
-                            <span>Ligar</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFeedbackMessage(
-                                `WhatsApp de ${activeDelivery.customerName}: ${activeDelivery.customerPhone}`
-                              )
-                            }
-                            className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#1E7A3E]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-                          >
-                            <MessageCircle
-                              className="w-4 h-4 text-[#1E7A3E] shrink-0"
-                              strokeWidth={2.2}
-                            />
-                            <span>WhatsApp</span>
-                          </button>
+                          {buildTelUrl(activeDelivery.customerPhone) ? (
+                            <a
+                              href={buildTelUrl(activeDelivery.customerPhone) || '#'}
+                              className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition"
+                            >
+                              <Phone className="w-4 h-4 text-[#C62F2B] shrink-0" strokeWidth={2.2} />
+                              <span>Ligar</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setFeedbackMessage('Cliente sem telefone cadastrado.')}
+                              className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#5A5048] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Phone className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                              <span>Ligar</span>
+                            </button>
+                          )}
+
+                          {buildMotoboyWhatsAppUrl(
+                            activeDelivery.customerPhone,
+                            `Oi, ${activeDelivery.customerName.trim() || 'cliente'}! Estou com seu pedido #${activeDelivery.orderNumber.replace(/^#/, '')}.`
+                          ) ? (
+                            <a
+                              href={
+                                buildMotoboyWhatsAppUrl(
+                                  activeDelivery.customerPhone,
+                                  `Oi, ${activeDelivery.customerName.trim() || 'cliente'}! Estou com seu pedido #${activeDelivery.orderNumber.replace(/^#/, '')}.`
+                                ) || '#'
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#1E7A3E]/50 text-xs font-bold text-[#1F1A17] inline-flex items-center justify-center gap-1.5 transition"
+                            >
+                              <MessageCircle
+                                className="w-4 h-4 text-[#1E7A3E] shrink-0"
+                                strokeWidth={2.2}
+                              />
+                              <span>WhatsApp</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setFeedbackMessage('Cliente sem telefone cadastrado.')}
+                              className="min-h-[48px] px-4 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#5A5048] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <MessageCircle className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                              <span>WhatsApp</span>
+                            </button>
+                          )}
                         </div>
                       </article>
 
                       {/* Único Botão Grande Vermelho da Etapa */}
                       <button
                         type="button"
-                        onClick={handleAdvanceActiveStep}
-                        className="w-full min-h-[56px] px-6 py-4 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-base font-bold text-white shadow-md inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                        disabled={busyDeliveryId === activeDelivery.id}
+                        onClick={() => void handleAdvanceActiveStep()}
+                        className="w-full min-h-[56px] px-6 py-4 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] disabled:opacity-60 text-base font-bold text-white shadow-md inline-flex items-center justify-center gap-2 transition cursor-pointer"
                       >
                         <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2.3} />
                         <span>{STEP_BUTTON_LABELS[activeStep]}</span>
                       </button>
                     </div>
                   ) : (
-                    /* LISTA DE ENTREGAS DISPONÍVEIS */
+                    /* LISTA REAL DE ENTREGAS DISPONÍVEIS */
                     <div className="space-y-3.5">
                       <div className="flex items-center justify-between gap-2">
                         <h1 className="text-lg font-bold text-[#1F1A17]">
                           Entregas disponíveis
                         </h1>
                         <span className="text-xs font-medium text-[#5A5048] tabular-nums">
-                          {availableDeliveries.length} corrida(s)
+                          {visibleAvailableDeliveries.length} corrida(s)
                         </span>
                       </div>
 
-                      {availableDeliveries.length === 0 ? (
+                      {visibleAvailableDeliveries.length === 0 ? (
                         <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-7 text-center space-y-4">
                           <div className="space-y-1">
                             <p className="text-base font-bold text-[#1F1A17]">
                               Sem corridas disponíveis agora
                             </p>
                             <p className="text-xs text-[#5A5048]">
-                              Novos pedidos aparecem assim que o restaurante confirma o PIX.
+                              Novos pedidos reais aparecem aqui assim que forem despachados.
                             </p>
                           </div>
                           <button
                             type="button"
-                            onClick={() => setAvailableDeliveries(INITIAL_AVAILABLE_DELIVERIES)}
-                            className="min-h-[56px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-sm font-bold text-white transition cursor-pointer"
+                            disabled={refreshingDeliveries}
+                            onClick={() => void handleRefreshDeliveries()}
+                            className="min-h-[52px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] disabled:opacity-60 text-sm font-bold text-white inline-flex items-center justify-center gap-2 transition cursor-pointer"
                           >
-                            Atualizar corridas
+                            <RefreshCw
+                              className={`w-4 h-4 shrink-0 ${refreshingDeliveries ? 'animate-spin' : ''}`}
+                              strokeWidth={2.3}
+                            />
+                            <span>{refreshingDeliveries ? 'Atualizando...' : 'Atualizar corridas'}</span>
                           </button>
                         </div>
                       ) : (
-                        availableDeliveries.map((delivery) => {
+                        visibleAvailableDeliveries.map((delivery) => {
                           const totalPay = delivery.baseEarnings + delivery.bonus;
                           return (
                             <article
@@ -813,9 +1170,11 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                                       <span className="px-3 py-1 rounded-full bg-[#C62F2B] text-white text-[11px] font-bold whitespace-nowrap">
                                         FOME 20 min
                                       </span>
-                                      <span className="text-xs font-bold text-[#C62F2B] tabular-nums">
-                                        +{formatBRL(delivery.bonus)} bônus
-                                      </span>
+                                      {delivery.bonus > 0 && (
+                                        <span className="text-xs font-bold text-[#C62F2B] tabular-nums">
+                                          +{formatBRL(delivery.bonus)} bônus
+                                        </span>
+                                      )}
                                     </div>
                                   )}
                                   <h2 className="text-base font-bold text-[#1F1A17] truncate">
@@ -847,13 +1206,13 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="text-[#5A5048]">Retirada</span>
                                   <span className="font-bold text-[#1F1A17]">
-                                    {delivery.pickupNeighborhood}
+                                    {delivery.pickupNeighborhood || delivery.city}
                                   </span>
                                 </div>
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="text-[#5A5048]">Entrega</span>
                                   <span className="font-bold text-[#1F1A17]">
-                                    {delivery.deliveryNeighborhood}
+                                    {delivery.deliveryNeighborhood || delivery.customerAddress}
                                   </span>
                                 </div>
                               </div>
@@ -868,8 +1227,9 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleAcceptDelivery(delivery)}
-                                  className="min-h-[56px] px-4 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-sm font-bold text-white transition cursor-pointer"
+                                  disabled={busyDeliveryId === delivery.id}
+                                  onClick={() => void handleAcceptDelivery(delivery)}
+                                  className="min-h-[56px] px-4 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] disabled:opacity-60 text-sm font-bold text-white transition cursor-pointer"
                                 >
                                   Aceitar
                                 </button>
@@ -890,7 +1250,6 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                     Ganhos e PIX
                   </h1>
 
-                  {/* 2 Cards: A receber e Recebido hoje */}
                   <div className="grid grid-cols-2 gap-3">
                     <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-4 space-y-1">
                       <p className="text-xs font-medium text-[#5A5048]">A receber</p>
@@ -937,7 +1296,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                     </div>
 
                     {isEditingPixKey ? (
-                      <form onSubmit={handleSavePixKey} className="space-y-2.5">
+                      <form onSubmit={(e) => void handleSavePixKey(e)} className="space-y-2.5">
                         <input
                           type="text"
                           aria-label="Nova chave PIX"
@@ -965,87 +1324,101 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                           </button>
                           <button
                             type="submit"
-                            className="min-h-[48px] px-4 py-2 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-xs font-bold text-white transition cursor-pointer"
+                            disabled={savingPixKey}
+                            className="min-h-[48px] px-4 py-2 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] disabled:opacity-60 text-xs font-bold text-white transition cursor-pointer"
                           >
-                            Salvar
+                            {savingPixKey ? 'Salvando...' : 'Salvar'}
                           </button>
                         </div>
                       </form>
                     ) : (
                       <div className="flex items-center justify-between gap-2 rounded-[18px] bg-[#FDF6EC] border border-[#E9DCC8] px-4 py-3">
                         <span className="text-sm font-bold text-[#1F1A17] truncate">
-                          {profile.pixKey}
+                          {profile.pixKey || 'Nenhuma chave cadastrada'}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyPixKey()}
-                          aria-label="Copiar chave PIX"
-                          className="min-h-[44px] min-w-[44px] rounded-full bg-white border border-[#E9DCC8] flex items-center justify-center text-[#1F1A17] shrink-0 cursor-pointer"
-                        >
-                          <Copy className="w-4 h-4" strokeWidth={2} />
-                        </button>
+                        {profile.pixKey && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCopyText(profile.pixKey, 'Chave PIX copiada.')
+                            }
+                            aria-label="Copiar chave PIX"
+                            className="min-h-[44px] min-w-[44px] rounded-full bg-white border border-[#E9DCC8] flex items-center justify-center text-[#1F1A17] shrink-0 cursor-pointer"
+                          >
+                            <Copy className="w-4 h-4" strokeWidth={2} />
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
 
-                  {/* Lista: Pagamentos dos restaurantes */}
+                  {/* Lista real: Pagamentos dos restaurantes */}
                   <div className="space-y-3">
                     <h2 className="text-base font-bold text-[#1F1A17]">
                       Pagamentos dos restaurantes
                     </h2>
 
-                    <div className="space-y-3">
-                      {paymentsList.map((item) => {
-                        const isPending = item.status === 'aguardando_pix';
-                        return (
-                          <article
-                            key={item.id}
-                            className="bg-white rounded-[24px] border border-[#E9DCC8] p-4 space-y-3"
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <h3 className="text-sm font-bold text-[#1F1A17] truncate">
-                                    {item.restaurantName}
-                                  </h3>
-                                  <span
-                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
-                                      isPending
-                                        ? 'bg-[#C62F2B]/12 text-[#C62F2B]'
-                                        : 'bg-[#1E7A3E]/12 text-[#1E7A3E]'
-                                    }`}
-                                  >
-                                    {isPending ? 'Aguardando PIX' : 'Recebido'}
-                                  </span>
+                    {completedDeliveries.length === 0 ? (
+                      <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-6 text-center text-xs text-[#5A5048]">
+                        Nenhuma entrega concluída ainda. Seus ganhos reais aparecerão aqui.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {completedDeliveries.map((item) => {
+                          const isPending = item.pixStatus === 'aguardando_pix';
+                          const totalValue = item.baseEarnings + item.bonus;
+                          return (
+                            <article
+                              key={item.id}
+                              className="bg-white rounded-[24px] border border-[#E9DCC8] p-4 space-y-3"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <h3 className="text-sm font-bold text-[#1F1A17] truncate">
+                                      {item.restaurantName}
+                                    </h3>
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                                        isPending
+                                          ? 'bg-[#C62F2B]/12 text-[#C62F2B]'
+                                          : 'bg-[#1E7A3E]/12 text-[#1E7A3E]'
+                                      }`}
+                                    >
+                                      {isPending ? 'Aguardando PIX' : 'Recebido'}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-[#5A5048] tabular-nums">
+                                    Pedido {item.orderNumber} ·{' '}
+                                    {formatDateLabel(item.completedAt || item.updatedAt)}
+                                  </p>
                                 </div>
-                                <p className="text-xs text-[#5A5048] tabular-nums">
-                                  Pedido {item.orderNumber} · {item.dateLabel}
+
+                                <p
+                                  className={`text-base font-extrabold tabular-nums shrink-0 ${
+                                    isPending ? 'text-[#C62F2B]' : 'text-[#1E7A3E]'
+                                  }`}
+                                >
+                                  {formatBRL(totalValue)}
                                 </p>
                               </div>
 
-                              <p
-                                className={`text-base font-extrabold tabular-nums shrink-0 ${
-                                  isPending ? 'text-[#C62F2B]' : 'text-[#1E7A3E]'
-                                }`}
-                              >
-                                {formatBRL(item.value)}
-                              </p>
-                            </div>
-
-                            {isPending && (
-                              <button
-                                type="button"
-                                onClick={() => handleMarkPaymentReceived(item.id)}
-                                className="w-full min-h-[48px] px-4 py-2.5 rounded-full bg-[#1E7A3E] hover:bg-[#176131] active:scale-[0.98] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-                              >
-                                <Check className="w-4 h-4 shrink-0" strokeWidth={2.3} />
-                                <span>Confirmar PIX recebido</span>
-                              </button>
-                            )}
-                          </article>
-                        );
-                      })}
-                    </div>
+                              {isPending && (
+                                <button
+                                  type="button"
+                                  disabled={busyDeliveryId === item.id}
+                                  onClick={() => void handleMarkPaymentReceived(item.id)}
+                                  className="w-full min-h-[48px] px-4 py-2.5 rounded-full bg-[#1E7A3E] hover:bg-[#176131] active:scale-[0.98] disabled:opacity-60 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                >
+                                  <Check className="w-4 h-4 shrink-0" strokeWidth={2.3} />
+                                  <span>Confirmar PIX recebido</span>
+                                </button>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </section>
               )}
@@ -1058,76 +1431,98 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                       Histórico
                     </h1>
                     <span className="text-xs font-medium text-[#5A5048] tabular-nums">
-                      {paymentsList.length} concluída(s)
+                      {completedDeliveries.length} concluída(s)
                     </span>
                   </div>
 
-                  <div className="space-y-3">
-                    {paymentsList.map((entry) => {
-                      const isPending = entry.status === 'aguardando_pix';
-                      return (
-                        <article
-                          key={entry.id}
-                          className="bg-white rounded-[24px] border border-[#E9DCC8] p-4 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0 space-y-1">
-                            <p className="text-xs font-medium text-[#5A5048] tabular-nums">
-                              {entry.dateLabel} · {entry.orderNumber}
-                            </p>
-                            <h2 className="text-sm font-bold text-[#1F1A17] truncate">
-                              {entry.restaurantName}
-                            </h2>
-                            <p className="text-xs text-[#5A5048] tabular-nums">
-                              Entrega {formatBRL(entry.baseEarnings)}
-                              {entry.bonus > 0
-                                ? ` · Bônus FOME ${formatBRL(entry.bonus)}`
-                                : ''}
-                            </p>
-                          </div>
+                  {completedDeliveries.length === 0 ? (
+                    <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-6 text-center text-xs text-[#5A5048]">
+                      Você ainda não finalizou entregas reais nesta conta.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {completedDeliveries.map((entry) => {
+                        const isPending = entry.pixStatus === 'aguardando_pix';
+                        const totalValue = entry.baseEarnings + entry.bonus;
+                        return (
+                          <article
+                            key={entry.id}
+                            className="bg-white rounded-[24px] border border-[#E9DCC8] p-4 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <p className="text-xs font-medium text-[#5A5048] tabular-nums">
+                                {formatDateLabel(entry.completedAt || entry.updatedAt)} ·{' '}
+                                {entry.orderNumber}
+                              </p>
+                              <h2 className="text-sm font-bold text-[#1F1A17] truncate">
+                                {entry.restaurantName}
+                              </h2>
+                              <p className="text-xs text-[#5A5048] tabular-nums">
+                                Entrega {formatBRL(entry.baseEarnings)}
+                                {entry.bonus > 0
+                                  ? ` · Bônus FOME ${formatBRL(entry.bonus)}`
+                                  : ''}
+                              </p>
+                            </div>
 
-                          <div className="text-right shrink-0 space-y-1">
-                            <p
-                              className={`text-base font-bold tabular-nums ${
-                                isPending ? 'text-[#C62F2B]' : 'text-[#1E7A3E]'
-                              }`}
-                            >
-                              {formatBRL(entry.value)}
-                            </p>
-                            <span
-                              className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
-                                isPending ? 'text-[#C62F2B]' : 'text-[#1E7A3E]'
-                              }`}
-                            >
-                              {isPending ? (
-                                <Clock className="w-3.5 h-3.5" strokeWidth={2.1} />
-                              ) : (
-                                <Check className="w-3.5 h-3.5" strokeWidth={2.3} />
-                              )}
-                              <span>{isPending ? 'Aguardando PIX' : 'Recebido'}</span>
-                            </span>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
+                            <div className="text-right shrink-0 space-y-1">
+                              <p
+                                className={`text-base font-bold tabular-nums ${
+                                  isPending ? 'text-[#C62F2B]' : 'text-[#1E7A3E]'
+                                }`}
+                              >
+                                {formatBRL(totalValue)}
+                              </p>
+                              <span
+                                className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                                  isPending ? 'text-[#C62F2B]' : 'text-[#1E7A3E]'
+                                }`}
+                              >
+                                {isPending ? (
+                                  <Clock className="w-3.5 h-3.5" strokeWidth={2.1} />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5" strokeWidth={2.3} />
+                                )}
+                                <span>{isPending ? 'Aguardando PIX' : 'Recebido'}</span>
+                              </span>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
                 </section>
               )}
 
               {/* ABA 4: PERFIL */}
               {activeTab === 'perfil' && (
                 <section aria-label="Perfil do entregador" className="space-y-4">
-                  <h1 className="text-lg font-bold text-[#1F1A17]">
-                    Meu perfil
-                  </h1>
+                  <div className="flex items-center justify-between gap-2">
+                    <h1 className="text-lg font-bold text-[#1F1A17]">
+                      Meu perfil
+                    </h1>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingProfile(true)}
+                      className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-white border border-[#E9DCC8] text-xs font-bold text-[#1F1A17] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>Editar</span>
+                    </button>
+                  </div>
 
                   <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 flex items-center gap-4">
-                    <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#E9DCC8] bg-[#FDF6EC] shrink-0">
-                      <img
-                        src={profile.photoUrl}
-                        alt={profile.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
+                    <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#E9DCC8] bg-[#C62F2B] text-white flex items-center justify-center shrink-0 font-extrabold text-xl">
+                      {photoUrl ? (
+                        <img
+                          src={photoUrl}
+                          alt={profile.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span>{userInitial}</span>
+                      )}
                     </div>
                     <div className="min-w-0 space-y-1">
                       <h2 className="text-lg font-bold text-[#1F1A17] truncate">
@@ -1149,7 +1544,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                         Placa da moto
                       </span>
                       <span className="text-sm font-bold text-[#1F1A17] tabular-nums">
-                        {profile.plate}
+                        {profile.plate || 'Não informada'}
                       </span>
                     </div>
 
@@ -1158,7 +1553,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                         WhatsApp
                       </span>
                       <span className="text-sm font-semibold text-[#1F1A17] tabular-nums">
-                        {profile.phone}
+                        {profile.phone || 'Não informado'}
                       </span>
                     </div>
 
@@ -1167,7 +1562,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                         Chave PIX
                       </span>
                       <span className="text-xs font-semibold text-[#1F1A17] truncate max-w-[210px]">
-                        {profile.pixKey}
+                        {profile.pixKey || 'Não informada'}
                       </span>
                     </div>
                   </div>
@@ -1175,7 +1570,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   <div className="space-y-3">
                     <button
                       type="button"
-                      onClick={handleLogout}
+                      onClick={() => void handleLogout()}
                       className="w-full min-h-[56px] px-6 py-3 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-sm font-bold text-[#C62F2B] inline-flex items-center justify-center gap-2 transition cursor-pointer"
                     >
                       <LogOut className="w-4 h-4 shrink-0" strokeWidth={2.2} />

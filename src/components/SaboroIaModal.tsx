@@ -79,7 +79,6 @@ export function SaboroIaModal({
   onClose,
   onOpenStore,
 }: SaboroIaModalProps) {
-  const [cityScope, setCityScope] = useState<string | undefined>(undefined);
   const [inputValue, setInputValue] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -96,7 +95,7 @@ export function SaboroIaModal({
         boostRequests,
         currentNeighborhood,
         hasChosenNeighborhood,
-        cityScope,
+        cityScope: currentNeighborhood.cityState,
       }),
     [
       stores,
@@ -105,7 +104,6 @@ export function SaboroIaModal({
       boostRequests,
       currentNeighborhood,
       hasChosenNeighborhood,
-      cityScope,
     ]
   );
 
@@ -189,7 +187,7 @@ export function SaboroIaModal({
       const errMessage =
         err instanceof Error && err.message
           ? err.message
-          : 'Não foi possível consultar a Saborô IA agora.';
+          : 'Não foi possível consultar a Sara agora.';
       setLastFailedPrompt(prompt);
       setMessages((prev) => [
         ...prev,
@@ -253,7 +251,7 @@ export function SaboroIaModal({
                 <span className="w-10 h-10 rounded-full overflow-hidden bg-[#FFF6E0] border border-[#F59E0B]/45 shadow-xs shrink-0">
                   <img
                     src="/pwa-512x512.png?v=3"
-                    alt="Saborô IA"
+                    alt="Sara"
                     className="w-full h-full object-cover object-top"
                   />
                 </span>
@@ -262,7 +260,7 @@ export function SaboroIaModal({
                     id="saboro-ia-title"
                     className="text-lg font-black tracking-tight text-[#241B19] dark:text-[#FFF7F2] leading-tight"
                   >
-                    Saborô <span className="text-[#D92027]">IA</span>
+                    Sara
                   </h2>
                   <p className="text-xs font-semibold text-[#5C534F] dark:text-[#B9A9A2] truncate">
                     Indicações reais dos cardápios abertos hoje
@@ -289,7 +287,7 @@ export function SaboroIaModal({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Fechar Saborô IA"
+                aria-label="Fechar Sara"
                 className="w-11 h-11 rounded-full bg-[#FAF7F2] dark:bg-[#2A1C18] border border-[#E5DDD5] dark:border-[#3A2924] text-[#241B19] dark:text-[#FFF7F2] hover:bg-[#EDE6DF] dark:hover:bg-[#3A2924] flex items-center justify-center transition active:scale-95"
               >
                 <X className="w-5 h-5" strokeWidth={2.4} />
@@ -301,27 +299,9 @@ export function SaboroIaModal({
           <div className="mt-2.5 flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 min-w-0 text-xs font-bold text-[#5C534F] dark:text-[#B9A9A2]">
               <MapPin className="w-3.5 h-3.5 text-[#D92027] shrink-0" />
-              <label htmlFor="saboro-ia-city" className="sr-only">
-                Cidade das recomendações
-              </label>
-              <select
-                id="saboro-ia-city"
-                value={cityScope || (cityContext.cityName.includes(',') ? 'all' : cityContext.cityName)}
-                onChange={(e) => setCityScope(e.target.value)}
-                className="bg-[#FAF7F2] dark:bg-[#2A1C18] border border-[#E5DDD5] dark:border-[#3A2924] rounded-lg px-2 py-1 text-xs font-extrabold text-[#241B19] dark:text-[#FFF7F2] focus:outline-none focus:ring-2 focus:ring-[#D92027]/30 max-w-[200px] truncate"
-              >
-                {!cityContext.availableCities.includes(currentNeighborhood.cityState) && (
-                  <option value={currentNeighborhood.cityState}>
-                    {currentNeighborhood.cityState}
-                  </option>
-                )}
-                {cityContext.availableCities.map((city) => (
-                  <option key={city} value={city}>
-                    {city}
-                  </option>
-                ))}
-                <option value="all">Todas as cidades</option>
-              </select>
+              <span className="bg-[#FAF7F2] dark:bg-[#2A1C18] border border-[#E5DDD5] dark:border-[#3A2924] rounded-lg px-2 py-1 text-xs font-extrabold text-[#241B19] dark:text-[#FFF7F2] max-w-[200px] truncate">
+                {currentNeighborhood.cityState}
+              </span>
             </div>
 
             <span className="text-[11px] font-bold text-[#5C534F] dark:text-[#B9A9A2] tabular-nums">
@@ -511,7 +491,7 @@ export function SaboroIaModal({
             <button
               type="submit"
               disabled={isLoading || !inputValue.trim()}
-              aria-label="Enviar pedido para Saborô IA"
+              aria-label="Enviar pedido para Sara"
               className="min-h-[44px] min-w-[44px] px-4 rounded-full bg-[#D92027] hover:bg-[#B8141A] disabled:opacity-45 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shrink-0"
             >
               <Send className="w-4 h-4" strokeWidth={2.3} />

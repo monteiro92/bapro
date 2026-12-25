@@ -10,8 +10,6 @@ export interface CidadeAtendida {
 
 const CIDADES_PADRAO: CidadeAtendida[] = [
   { id: 'redencao-pa', nome: 'Redenção', uf: 'PA' },
-  { id: 'balsas-ma', nome: 'Balsas', uf: 'MA' },
-  { id: 'riachao-ma', nome: 'Riachão', uf: 'MA' },
 ];
 
 export function useCidadesAtendidas(): CidadeAtendida[] {

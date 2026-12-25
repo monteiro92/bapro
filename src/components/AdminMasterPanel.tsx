@@ -51,6 +51,8 @@ import { AdminMasterDivulgacaoSection } from './AdminMasterDivulgacaoSection';
 import { AdminMasterCidades } from './AdminMasterCidades';
 import { AdminMasterDestaques } from './AdminMasterDestaques';
 import { AdminMasterFreeAdsSection } from './AdminMasterFreeAdsSection';
+import { AdminMasterMeiSection } from './AdminMasterMeiSection';
+import { AdminMasterMotoboysSection } from './AdminMasterMotoboysSection';
 import { OwnerIsolatedPanel } from './OwnerIsolatedPanel';
 import { OwnerCouponInput } from './OwnerMenuAndCoupons';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
@@ -149,7 +151,7 @@ interface AdminMasterPanelProps {
   onToast: (msg: string) => void;
 }
 
-type MasterSubTab = 'stores' | 'launch' | 'boosts' | 'free_ads' | 'stories' | 'popup' | 'divulgacao' | 'payments' | 'settings';
+type MasterSubTab = 'stores' | 'meis' | 'motoboys' | 'launch' | 'boosts' | 'free_ads' | 'stories' | 'popup' | 'divulgacao' | 'payments' | 'settings';
 
 const CATEGORY_GRADIENTS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Lanches: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
@@ -927,6 +929,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
           {[
             { id: 'stores' as const, label: '🏪 Rede de Lojas' },
+            { id: 'meis' as const, label: '🏷️ MEIs & Cotas' },
+            { id: 'motoboys' as const, label: '🛵 Motoboys' },
             {
               id: 'launch' as const,
               label: customerVitrineEnabled ? '🟢 App: Ativado' : '🟡 App: Pré-lançamento',
@@ -1295,6 +1299,22 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               })}
             </div>
           </section>
+        )}
+
+        {/* ABA MEIs & COTAS DE DESTAQUE */}
+        {masterSubTab === 'meis' && (
+          <AdminMasterMeiSection
+            stores={stores}
+            setStores={setStores}
+            activeCities={activeCities}
+            authUser={authUser}
+            onToast={onToast}
+          />
+        )}
+
+        {/* ABA MOTOBOYS REAIS */}
+        {masterSubTab === 'motoboys' && (
+          <AdminMasterMotoboysSection stores={stores} onToast={onToast} />
         )}
 
         {/* ABA 2: IMPULSIONAMENTOS & ADS */}

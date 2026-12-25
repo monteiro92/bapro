@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Bike, Check, Share2, Store } from 'lucide-react';
+import { InstallAndroidBanner } from './InstallAndroidBanner';
 
 interface PreLaunchRedencaoScreenProps {
   onOpenBusinessSignup: () => void;
@@ -195,6 +196,8 @@ export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = (
               <span>Testar Modo Demo (Saborô Demo)</span>
             </button>
           )}
+
+          <InstallAndroidBanner className="w-full text-left" />
 
           <p className="text-xs font-extrabold text-[#FFF6E6]/85 leading-relaxed">
             Cadastro aberto para restaurantes e lojas de Redenção

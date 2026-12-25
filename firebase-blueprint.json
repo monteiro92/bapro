@@ -654,12 +654,62 @@
       "schema": {
         "type": "object",
         "properties": {
-          "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
-          "ativo": { "type": "boolean" }
+          "uid": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "email": { "type": "string", "maxLength": 160 },
+          "photoUrl": { "type": "string", "maxLength": 600 },
+          "plate": { "type": "string", "maxLength": 20 },
+          "phone": { "type": "string", "maxLength": 30 },
+          "pixKey": { "type": "string", "maxLength": 160 },
+          "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "ativo": { "type": "boolean" },
+          "online": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+          "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
         },
-        "required": ["uid", "ativo"]
+        "required": ["uid", "name", "city", "ativo", "online", "createdAt", "updatedAt"]
       },
-      "description": "Cadastro de entregadores autorizados (somente leitura pelo próprio usuário; gravação exclusiva via servidor/Admin)."
+      "description": "Cadastro real de motoboys parceiros (autocadastro inicia pendente/ativo=false; apenas Admin Master ativa/desativa)."
+    },
+    "/motoboy_deliveries/{deliveryId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+          "orderId": { "type": "string", "maxLength": 140 },
+          "orderNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "restaurantId": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+          "restaurantName": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "restaurantAddress": { "type": "string", "maxLength": 240 },
+          "restaurantPhone": { "type": "string", "maxLength": 30 },
+          "pickupNeighborhood": { "type": "string", "maxLength": 100 },
+          "deliveryNeighborhood": { "type": "string", "maxLength": 100 },
+          "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "customerAddress": { "type": "string", "minLength": 1, "maxLength": 240 },
+          "customerPhone": { "type": "string", "maxLength": 30 },
+          "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "distanceKm": { "type": "number" },
+          "baseEarnings": { "type": "number" },
+          "isFome20": { "type": "boolean" },
+          "bonus": { "type": "number" },
+          "status": {
+            "type": "string",
+            "enum": ["disponivel", "aceita", "no_restaurante", "em_rota", "no_cliente", "entregue", "cancelada"]
+          },
+          "courierUid": { "type": "string", "maxLength": 128 },
+          "courierName": { "type": "string", "maxLength": 120 },
+          "pixStatus": { "type": "string", "enum": ["aguardando_pix", "recebido"] },
+          "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+          "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+          "completedAt": { "type": "string", "maxLength": 64 }
+        },
+        "required": [
+          "id", "orderNumber", "restaurantId", "restaurantName", "customerName",
+          "customerAddress", "city", "distanceKm", "baseEarnings", "isFome20",
+          "bonus", "status", "courierUid", "courierName", "pixStatus", "createdAt", "updatedAt"
+        ]
+      },
+      "description": "Corridas e pagamentos reais do app Saborô Motoboy (acesso restrito a motoboys ativos, restaurante dono e Admin Master)."
     },
     "/platform_config/demo_mode": {
       "schema": {
@@ -709,6 +759,50 @@
         "required": ["storeId", "storeName", "city", "spaces", "durationDays", "status", "startedAt", "endsAt", "noAutoCharge", "createdAt", "updatedAt"]
       },
       "description": "Períodos de anúncios grátis concedidos pelo Admin Master por empresa, sem PII e sem cobrança automática."
+    },
+    "/mei_store_quotas/{storeId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "storeId": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+          "storeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "city": { "type": "string", "maxLength": 100 },
+          "category": { "type": "string", "maxLength": 40 },
+          "neighborhood": { "type": "string", "maxLength": 100 },
+          "isMei": { "type": "boolean" },
+          "active": { "type": "boolean" },
+          "freePlanEnabled": { "type": "boolean" },
+          "freePlanStartDate": { "type": "string", "maxLength": 32 },
+          "freePlanEndDate": { "type": "string", "maxLength": 32 },
+          "slotStory": { "type": "integer", "enum": [0, 1] },
+          "slotHighlight": { "type": "integer", "enum": [0, 1] },
+          "slotBanner": { "type": "integer", "enum": [0, 1] },
+          "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+          "updatedByEmail": { "type": "string", "format": "email", "maxLength": 160 }
+        },
+        "required": [
+          "storeId", "storeName", "isMei", "active",
+          "freePlanEnabled", "freePlanStartDate", "freePlanEndDate",
+          "slotStory", "slotHighlight", "slotBanner", "updatedAt", "updatedByEmail"
+        ]
+      },
+      "description": "Controle de MEIs, status ativo/desativado, benefício 5 meses grátis e cotas 0/1 ou 1/1 de Story, Destaque e Banner por loja."
+    },
+    "/mei_audit_logs/{logId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+          "storeId": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+          "storeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "message": { "type": "string", "minLength": 1, "maxLength": 260 },
+          "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+          "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "updatedByEmail": { "type": "string", "format": "email", "maxLength": 160 }
+        },
+        "required": ["id", "storeId", "storeName", "message", "createdAt", "updatedByUid", "updatedByEmail"]
+      },
+      "description": "Histórico imutável de auditoria de alterações de MEIs, ativação/desativação de lojas e cotas de destaque."
     }
   }
 }

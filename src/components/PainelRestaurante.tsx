@@ -1886,6 +1886,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             storeId={user.uid}
             storeName={storeName}
             storeCity={storeCity}
+            storeCategory={currentRestaurantObj.category}
             storeLogoUrl={currentRestaurantObj.logoUrl}
             menuItems={menuItems}
             storeCoupons={storeCoupons}

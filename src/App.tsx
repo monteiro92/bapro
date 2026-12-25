@@ -30,6 +30,7 @@ import {
   REDENCAO_NEIGHBORHOOD_OPTIONS,
 } from './components/NeighborhoodRedencaoScreen';
 import { OfflineIndicator } from './components/PWAInstallBanner';
+import { InstallAndroidBanner } from './components/InstallAndroidBanner';
 import { StorePage } from './components/StorePage';
 import { BannerCarrossel3 } from './components/RestaurantesDestaqueCarousel';
 import { VitrineEntregaGratis } from './components/VitrineEntregaGratis';
@@ -516,7 +517,8 @@ export default function App() {
   const isAdminSessionActive = Boolean(isMasterAdmin && isMasterUnlocked);
   const isStoreSessionActive = Boolean(isStoreOwner && isPartnerAuthOpen);
   const isDemoStoreSessionActive = Boolean(isDemoMode && isDemoPanelOpen);
-  const effectiveCustomerVitrineEnabled = isCustomerVitrineEnabled || isDemoMode;
+  const showDemoInCustomerApp = platformDemoModeEnabled;
+  const effectiveCustomerVitrineEnabled = isCustomerVitrineEnabled || isDemoMode || platformDemoModeEnabled;
   const isManagementViewActive =
     isStoreSessionActive || isDemoStoreSessionActive || isAdminSessionActive;
 
@@ -1187,14 +1189,17 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    let firestoreResolved = false;
     const unsub = subscribeDemoModeConfig((remoteEnabled) => {
-      if (active) setPlatformDemoModeEnabled(remoteEnabled);
+      if (!active) return;
+      firestoreResolved = true;
+      setPlatformDemoModeEnabled(remoteEnabled);
     });
     void fetch('/api/config/demo-mode')
       .then(async (resp) => {
-        if (!resp.ok || !active) return;
+        if (!resp.ok || !active || firestoreResolved) return;
         const data = (await resp.json()) as { enabled?: boolean };
-        if (active && typeof data.enabled === 'boolean') {
+        if (active && !firestoreResolved && typeof data.enabled === 'boolean') {
           setPlatformDemoModeEnabled(data.enabled);
         }
       })
@@ -1208,13 +1213,25 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isDemoMode) {
+    if (!showDemoInCustomerApp) {
       setIsDemoNoticeOpen(false);
+      setCart((prev) =>
+        isDemoStoreId(prev.restaurantId) || isExampleDemoStoreId(prev.restaurantId)
+          ? { restaurantId: null, items: [] }
+          : prev
+      );
+      setOpenMenuRestaurantId((prev) =>
+        isDemoStoreId(prev) || isExampleDemoStoreId(prev) ? null : prev
+      );
+      setActiveCouponId((prev) => {
+        if (!prev) return null;
+        return demoWorkspace.coupons.some((c) => c.id === prev) ? null : prev;
+      });
       return;
     }
     if (demoNoticeSeenThisSession) return;
     setIsDemoNoticeOpen(true);
-  }, [isDemoMode]);
+  }, [showDemoInCustomerApp, demoWorkspace.coupons]);
 
   const handleToggleCustomerVitrine = async (nextEnabled: boolean) => {
     setIsCustomerVitrineEnabled(nextEnabled);
@@ -1685,15 +1702,23 @@ export default function App() {
     return list;
   }, [stores]);
 
+  const activeCityNormSet = useMemo(
+    () => new Set(activeCities.map((c) => normalizeGeoText(c))),
+    [activeCities]
+  );
+
   const neighborhoodGroups = useMemo(() => {
     const groups = new Map<string, Neighborhood[]>();
     availableNeighborhoods.forEach((n) => {
+      if (activeCityNormSet.size > 0 && !activeCityNormSet.has(normalizeGeoText(n.cityState))) {
+        return;
+      }
       const existing = groups.get(n.cityState) || [];
       existing.push(n);
       groups.set(n.cityState, existing);
     });
     return Array.from(groups.entries());
-  }, [availableNeighborhoods]);
+  }, [availableNeighborhoods, activeCityNormSet]);
 
   const filteredNeighborhoodGroups = useMemo(
     () =>
@@ -1785,24 +1810,24 @@ export default function App() {
   }, [demoWorkspace.store, demoWorkspace.reviews]);
 
   const customerStores = useMemo(
-    () => (isDemoMode ? [demoEnrichedStore, ...enrichedStores] : enrichedStores),
-    [isDemoMode, demoEnrichedStore, enrichedStores]
+    () => (showDemoInCustomerApp ? [demoEnrichedStore, ...enrichedStores] : enrichedStores),
+    [showDemoInCustomerApp, demoEnrichedStore, enrichedStores]
   );
 
   const visibleStores = useMemo(
     () =>
       customerStores.filter((s) => {
         if (s.bloqueada) return false;
-        if (!isDemoMode && isExampleDemoStoreId(s.id)) return false;
-        if (!isDemoMode && s.isDemo === true) return false;
+        if (!showDemoInCustomerApp && isExampleDemoStoreId(s.id)) return false;
+        if (!showDemoInCustomerApp && s.isDemo === true) return false;
         return true;
       }),
-    [customerStores, isDemoMode]
+    [customerStores, showDemoInCustomerApp]
   );
 
   const customerCoupons = useMemo(() => {
-    const base = isDemoMode ? [...demoWorkspace.coupons, ...coupons] : coupons;
-    if (isDemoMode) return base;
+    const base = showDemoInCustomerApp ? [...demoWorkspace.coupons, ...coupons] : coupons;
+    if (showDemoInCustomerApp) return base;
     return base.filter(
       (c) =>
         c.restaurantId === 'all' ||
@@ -1810,16 +1835,16 @@ export default function App() {
           !isExampleDemoStoreId(c.restaurantId) &&
           c.isDemo !== true)
     );
-  }, [isDemoMode, demoWorkspace.coupons, coupons]);
+  }, [showDemoInCustomerApp, demoWorkspace.coupons, coupons]);
 
   const customerStories = useMemo(() => {
-    const base = (isDemoMode ? [...demoWorkspace.stories, ...stories] : stories).filter((st) => {
+    const base = (showDemoInCustomerApp ? [...demoWorkspace.stories, ...stories] : stories).filter((st) => {
       if (st.active === false) return false;
       const expMs = st.expiresAt ? Date.parse(st.expiresAt) : NaN;
       if (Number.isFinite(expMs) && expMs <= freeAdNowMs) return false;
       return true;
     });
-    if (isDemoMode) return base;
+    if (showDemoInCustomerApp) return base;
     return base.filter(
       (st) =>
         !st.storeId ||
@@ -1827,11 +1852,11 @@ export default function App() {
           !isExampleDemoStoreId(st.storeId) &&
           st.isDemo !== true)
     );
-  }, [isDemoMode, demoWorkspace.stories, stories, freeAdNowMs]);
+  }, [showDemoInCustomerApp, demoWorkspace.stories, stories, freeAdNowMs]);
 
   const customerPromoCards = useMemo(() => {
     const base = (
-      isDemoMode
+      showDemoInCustomerApp
         ? sortPromoCardsForHome([...demoWorkspace.promoCards, ...promoCards])
         : promoCards
     ).filter((card) => {
@@ -1840,7 +1865,7 @@ export default function App() {
       if (Number.isFinite(endsMs) && endsMs <= freeAdNowMs) return false;
       return true;
     });
-    if (isDemoMode) return base;
+    if (showDemoInCustomerApp) return base;
     return base.filter((card) => {
       if (card.isDemo === true) return false;
       const targetId = card.targetStoreId || card.storeId;
@@ -1848,16 +1873,16 @@ export default function App() {
       if (isDemoStoreId(targetId) || isExampleDemoStoreId(targetId)) return false;
       return true;
     });
-  }, [isDemoMode, demoWorkspace.promoCards, promoCards, freeAdNowMs]);
+  }, [showDemoInCustomerApp, demoWorkspace.promoCards, promoCards, freeAdNowMs]);
 
   const customerOrdersView = useMemo(
-    () => (isDemoMode ? demoWorkspace.customerOrders : orders),
-    [isDemoMode, demoWorkspace.customerOrders, orders]
+    () => (showDemoInCustomerApp ? demoWorkspace.customerOrders : orders),
+    [showDemoInCustomerApp, demoWorkspace.customerOrders, orders]
   );
 
   const customerReviewsView = useMemo(
-    () => (isDemoMode ? [...demoWorkspace.reviews, ...storeReviews] : storeReviews),
-    [isDemoMode, demoWorkspace.reviews, storeReviews]
+    () => (showDemoInCustomerApp ? [...demoWorkspace.reviews, ...storeReviews] : storeReviews),
+    [showDemoInCustomerApp, demoWorkspace.reviews, storeReviews]
   );
 
   const activeCoupon = useMemo(
@@ -2104,7 +2129,7 @@ export default function App() {
       (store) =>
         store.isOpen &&
         (isStoreBoostActive(store, 'vitrine_gratis') ||
-          (isDemoMode && isExampleDemoStoreId(store.id)))
+          (showDemoInCustomerApp && isExampleDemoStoreId(store.id)))
     );
 
     const ordenadas = [...elegiveis].sort((a, b) => {
@@ -2139,7 +2164,7 @@ export default function App() {
           };
         });
     });
-  }, [visibleStores, currentNeighborhood, isDemoMode]);
+  }, [visibleStores, currentNeighborhood, showDemoInCustomerApp]);
 
   const searchTabResults = useMemo(() => {
     const q = tabSearch.trim().toLowerCase();
@@ -4923,31 +4948,33 @@ export default function App() {
         );
       })() : activeMenuRestaurant ? (
         <div className="min-h-dvh flex flex-col">
-          {isDemoMode && (
+          {showDemoInCustomerApp && (
             <div className="sticky top-0 z-50 bg-[#FFF4DC] border-b border-[#E5B85C] px-3 py-2 flex items-center justify-between gap-2 text-xs font-extrabold text-[#5C3000]">
-              <span className="truncate">MODO DEMO · Saborô Demo (dados fictícios)</span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsDemoPanelOpen(true)}
-                  className="px-2.5 py-1 rounded-full bg-[#F2B632] text-[#2B0F10] text-[11px] font-black cursor-pointer"
-                >
-                  Painel Demo
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExitDemoMode}
-                  className="px-2.5 py-1 rounded-full bg-[#2B0F10] text-[#FFF6E6] text-[11px] font-bold cursor-pointer"
-                >
-                  Sair do Demo
-                </button>
-              </div>
+              <span className="truncate">MODO DEMO · Dados fictícios de demonstração</span>
+              {isDemoMode && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsDemoPanelOpen(true)}
+                    className="px-2.5 py-1 rounded-full bg-[#F2B632] text-[#2B0F10] text-[11px] font-black cursor-pointer"
+                  >
+                    Painel Demo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExitDemoMode}
+                    className="px-2.5 py-1 rounded-full bg-[#2B0F10] text-[#FFF6E6] text-[11px] font-bold cursor-pointer"
+                  >
+                    Sair do Demo
+                  </button>
+                </div>
+              )}
             </div>
           )}
           <div className="flex-1">
             <StorePage
               restaurant={activeMenuRestaurant}
-              hasTopBanner={isDemoMode}
+              hasTopBanner={showDemoInCustomerApp}
               cart={cart}
               effectiveDeliveryFee={getEffectiveDeliveryFee(activeMenuRestaurant, currentNeighborhood)}
               hasChosenNeighborhood={hasChosenNeighborhood}
@@ -5056,7 +5083,7 @@ export default function App() {
           onOpenMotoboy={() => {
             setIsSaboroMotoboyOpen(true);
           }}
-          onEnterDemoMode={handleEnterDemoMode}
+          onEnterDemoMode={platformDemoModeEnabled ? handleEnterDemoMode : undefined}
         />
       ) : null}
 
@@ -5097,7 +5124,7 @@ export default function App() {
           avatarPhotoUrl={activeUserPhotoUrl}
           userName={activeCustomerName === 'Cliente Saborô' ? null : activeCustomerName}
           userEmail={authUser?.email || null}
-          isDemoMode={isDemoMode}
+          isDemoMode={showDemoInCustomerApp}
           isStoreOwner={isStoreOwner}
           isMasterAdmin={isMasterAdmin}
           onAbrirSeletorBairro={() => setIsNeighborhoodModalOpen(true)}
@@ -5153,6 +5180,17 @@ export default function App() {
               onSelectCard={handleSelectPromoCard}
               onVerMaisTopSabor={handleOpenTopSabor}
             />
+
+            {/* Banner de instalação / abertura no Android */}
+            <div className="mx-4 mt-3">
+              <InstallAndroidBanner
+                onToast={showToast}
+                onOpenApp={() => {
+                  setActiveTab('inicio');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            </div>
 
             {/* Banner de Cupom Ativo */}
             {activeCoupon && (
@@ -5381,7 +5419,7 @@ export default function App() {
                   aria-hidden="true"
                   className="w-4 h-4 rounded-full object-cover object-top bg-[#FFF6E0] shrink-0"
                 />
-                <span>Pedir dica da Saborô IA</span>
+                <span>Pedir dica da Sara</span>
               </button>
             </div>
 
@@ -5817,6 +5855,17 @@ export default function App() {
                   />
                 </button>
               )}
+            </div>
+
+            <div className="mt-4">
+              <InstallAndroidBanner
+                dismissible={false}
+                onToast={showToast}
+                onOpenApp={() => {
+                  setActiveTab('inicio');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
             </div>
 
             {(canShowStorePanelButton || isMasterAdmin) && (
@@ -6366,7 +6415,7 @@ export default function App() {
       )}
 
       <DemoModeNoticeModal
-        isOpen={isDemoMode && isDemoNoticeOpen}
+        isOpen={showDemoInCustomerApp && isDemoNoticeOpen}
         onAcknowledge={() => {
           demoNoticeSeenThisSession = true;
           setIsDemoNoticeOpen(false);

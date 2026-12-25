@@ -16,13 +16,13 @@ const SABORO_IA_AVATAR_URL = '/pwa-512x512.png?v=3';
 const OFFICIAL_SABORO_IA_STORY: PromoStory = {
   id: 'story-oficial-saboro',
   storeId: 'saboro-oficial',
-  storeName: 'Saborô IA',
-  shortLabel: 'Saborô IA',
+  storeName: 'Sara',
+  shortLabel: 'Sara',
   avatarIcon: '👑',
   avatarBgHex: '#FEF08A',
   avatarUrl: SABORO_IA_AVATAR_URL,
   badgeText: '',
-  title: 'Assistente Saborô IA',
+  title: 'Assistente Sara',
   imageUrl: SABORO_IA_AVATAR_URL,
   isOfficial: true,
   createdAt: '2025-01-01T00:00:00.000Z',
@@ -198,7 +198,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
               onClick={() => (isSaboroIaCircle ? onOpenSaboroIa?.() : onOpenStory(targetStory.id))}
               aria-label={
                 isSaboroIaCircle
-                  ? 'Abrir assistente Saborô IA'
+                  ? 'Abrir assistente Sara'
                   : `Ver story de ${group.storeName}: ${targetStory.title}`
               }
               className="flex flex-col items-center shrink-0 w-[calc((100%-24px)/5)] sm:w-[76px] group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB52E] rounded-2xl py-0.5"
@@ -260,7 +260,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({
 
               {/* Nome do restaurante */}
               <span className="mt-1.5 text-[10.5px] sm:text-[12px] font-medium text-[var(--saboro-text)] truncate w-full text-center leading-tight">
-                {isSaboroIaCircle ? 'Saborô' : group.shortLabel || group.storeName}
+                {isSaboroIaCircle ? 'Sara' : group.shortLabel || group.storeName}
               </span>
             </button>
           );

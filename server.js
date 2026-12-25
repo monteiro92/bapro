@@ -3838,6 +3838,7 @@ async function startServer() {
           if (
             filePath.endsWith('sw.js') ||
             filePath.endsWith('manifest.json') ||
+            filePath.endsWith('manifest.webmanifest') ||
             filePath.endsWith('index.html')
           ) {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

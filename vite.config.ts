@@ -12,7 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        manifestFilename: 'manifest.json',
+        manifestFilename: 'manifest.webmanifest',
         includeAssets: [
           'favicon.ico',
           'favicon-32x32.png',
@@ -23,12 +23,12 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Saborô. — Delivery de Comida',
-          short_name: 'Saborô.',
+          name: 'Saborô',
+          short_name: 'Saborô',
           description:
-            'Delivery de comida em Balsas e Riachão - MA com cupons exclusivos, cardápio interativo e pedido direto no WhatsApp.',
-          theme_color: '#D73837',
-          background_color: '#2B0F10',
+            'Pediu. Saboreou. Chegou! Delivery de comida em Redenção - PA.',
+          theme_color: '#D92027',
+          background_color: '#FFFFFF',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',
@@ -36,19 +36,19 @@ export default defineConfig(() => {
           lang: 'pt-BR',
           icons: [
             {
-              src: '/pwa-192x192.png?v=3',
+              src: '/pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png?v=3',
+              src: '/pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png?v=3',
+              src: '/pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

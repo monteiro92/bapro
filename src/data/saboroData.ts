@@ -742,8 +742,8 @@ export const INITIAL_STORIES: PromoStory[] = [
   {
     id: 'story-oficial-saboro',
     storeId: 'saboro-oficial',
-    storeName: 'Saborô IA',
-    shortLabel: 'Saborô IA',
+    storeName: 'Sara',
+    shortLabel: 'Sara',
     avatarIcon: '👑',
     avatarBgHex: '#FEF08A',
     avatarUrl: '/pwa-512x512.png?v=3',

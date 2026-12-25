@@ -18,7 +18,7 @@ import {
   Tag,
   X,
 } from 'lucide-react';
-import { formatBRL } from '../data/saboroData';
+import { formatBRL, getMenuItemFallbackImage, resolveMenuItemImage } from '../data/saboroData';
 import type {
   DivulgacaoBalanceSummary,
   DivulgacaoConfig,
@@ -47,6 +47,7 @@ interface OwnerDivulgacaoTabProps {
   storeId: string;
   storeName: string;
   storeCity?: string;
+  storeCategory?: string;
   storeLogoUrl?: string;
   menuItems: MenuItem[];
   storeCoupons: Coupon[];
@@ -137,6 +138,7 @@ export const OwnerDivulgacaoTab: React.FC<OwnerDivulgacaoTabProps> = ({
   storeId,
   storeName,
   storeCity,
+  storeCategory,
   storeLogoUrl,
   menuItems,
   storeCoupons,
@@ -170,6 +172,7 @@ export const OwnerDivulgacaoTab: React.FC<OwnerDivulgacaoTabProps> = ({
   const [downloading, setDownloading] = useState(false);
   const [consuming, setConsuming] = useState(false);
   const [unlockedKey, setUnlockedKey] = useState<string | null>(null);
+  const [brokenImageSrcs, setBrokenImageSrcs] = useState<Record<string, boolean>>({});
 
   // Purchase / PIX modal state
   const [showPlansModal, setShowPlansModal] = useState(false);
@@ -361,6 +364,7 @@ export const OwnerDivulgacaoTab: React.FC<OwnerDivulgacaoTabProps> = ({
           palette: activePaletteInfo.palette,
           storeName,
           storeCity,
+          storeCategory,
           storeLogoUrl,
           storeUrl,
           product: effectiveProductForRender,
@@ -387,6 +391,7 @@ export const OwnerDivulgacaoTab: React.FC<OwnerDivulgacaoTabProps> = ({
     isDemoMode,
     isInstitutional,
     selectedTemplate,
+    storeCategory,
     storeCity,
     storeLogoUrl,
     storeName,
@@ -1093,6 +1098,14 @@ export const OwnerDivulgacaoTab: React.FC<OwnerDivulgacaoTabProps> = ({
                 {availableProducts.map((item) => {
                   const selected = effectiveProductForRender?.id === item.id;
                   const { currentPrice, originalPrice } = getEffectiveProductPrices(item);
+                  const primarySrc = resolveMenuItemImage(item, storeCategory || item.category);
+                  const fallbackSrc = getMenuItemFallbackImage(item, storeCategory || item.category);
+                  const activeSrc =
+                    primarySrc && !brokenImageSrcs[primarySrc]
+                      ? primarySrc
+                      : fallbackSrc && !brokenImageSrcs[fallbackSrc]
+                        ? fallbackSrc
+                        : '';
                   return (
                     <button
                       key={item.id}
@@ -1108,10 +1121,15 @@ export const OwnerDivulgacaoTab: React.FC<OwnerDivulgacaoTabProps> = ({
                       }`}
                     >
                       <div className="w-11 h-11 rounded-xl overflow-hidden bg-[#FDF6EC] shrink-0 flex items-center justify-center border border-[#E9DCC8]">
-                        {item.imageUrl ? (
+                        {activeSrc ? (
                           <img
-                            src={item.imageUrl}
+                            src={activeSrc}
                             alt={item.name}
+                            onError={() => {
+                              setBrokenImageSrcs((prev) =>
+                                prev[activeSrc] ? prev : { ...prev, [activeSrc]: true }
+                              );
+                            }}
                             className="w-full h-full object-cover"
                           />
                         ) : (

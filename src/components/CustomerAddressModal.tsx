@@ -218,6 +218,18 @@ export const CustomerAddressModal: React.FC<CustomerAddressModalProps> = ({
   const [showForm, setShowForm] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const activeCityOptions = useMemo(
+    () => neighborhoodGroups.map(([cityState]) => cityState),
+    [neighborhoodGroups]
+  );
+
+  const resolveValidCity = (candidate: string): string => {
+    if (activeCityOptions.length === 0) return '';
+    const norm = normalizeGeoText(candidate);
+    const match = activeCityOptions.find((city) => normalizeGeoText(city) === norm);
+    return match || activeCityOptions[0];
+  };
+
   useEffect(() => {
     if (!isOpen) {
       setConfirmDeleteId(null);
@@ -228,23 +240,39 @@ export const CustomerAddressModal: React.FC<CustomerAddressModalProps> = ({
     setEditingAddressId(null);
     setConfirmDeleteId(null);
 
+    const nextCity = resolveValidCity(selectedNeighborhood.cityState);
+    const sameCityAsSelected =
+      normalizeGeoText(nextCity) === normalizeGeoText(selectedNeighborhood.cityState);
+
     if (list.length === 0) {
       setShowForm(true);
-      setActiveCity(selectedNeighborhood.cityState);
-      setPendingNeighborhoodId(selectedNeighborhood.id);
+      setActiveCity(nextCity);
+      setPendingNeighborhoodId(sameCityAsSelected ? selectedNeighborhood.id : '');
       const savedFields = loadSavedCustomerAddressFields();
       setStreetAddress(savedFields.enderecoNumero || '');
       setReferencePoint(savedFields.referencia || '');
       setAddressLabel('Casa');
     } else {
       setShowForm(false);
-      setActiveCity(selectedNeighborhood.cityState);
+      setActiveCity(nextCity);
       setPendingNeighborhoodId('');
       setStreetAddress('');
       setReferencePoint('');
       setAddressLabel('Casa');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, selectedNeighborhood, userUid]);
+
+  useEffect(() => {
+    if (!isOpen || activeCityOptions.length === 0) return;
+    const isCurrentActive = activeCityOptions.some(
+      (city) => normalizeGeoText(city) === normalizeGeoText(activeCity)
+    );
+    if (!isCurrentActive) {
+      setActiveCity(activeCityOptions[0]);
+      setPendingNeighborhoodId('');
+    }
+  }, [isOpen, activeCityOptions, activeCity]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -254,11 +282,6 @@ export const CustomerAddressModal: React.FC<CustomerAddressModalProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
-
-  const activeCityOptions = useMemo(
-    () => neighborhoodGroups.map(([cityState]) => cityState),
-    [neighborhoodGroups]
-  );
 
   const neighborhoodsForActiveCity = useMemo(() => {
     if (!activeCity) return [];
@@ -290,7 +313,7 @@ export const CustomerAddressModal: React.FC<CustomerAddressModalProps> = ({
   const handleStartAdd = () => {
     setEditingAddressId(null);
     setAddressLabel('Casa');
-    setActiveCity(selectedNeighborhood.cityState);
+    setActiveCity(resolveValidCity(selectedNeighborhood.cityState));
     setPendingNeighborhoodId('');
     setStreetAddress('');
     setReferencePoint('');
@@ -299,10 +322,12 @@ export const CustomerAddressModal: React.FC<CustomerAddressModalProps> = ({
   };
 
   const handleStartEdit = (addr: SavedCustomerAddress) => {
+    const nextCity = resolveValidCity(addr.cityState);
+    const sameCity = normalizeGeoText(nextCity) === normalizeGeoText(addr.cityState);
     setEditingAddressId(addr.id);
     setAddressLabel(addr.label || 'Casa');
-    setActiveCity(addr.cityState);
-    setPendingNeighborhoodId(addr.neighborhoodId);
+    setActiveCity(nextCity);
+    setPendingNeighborhoodId(sameCity ? addr.neighborhoodId : '');
     setStreetAddress(addr.streetAddress);
     setReferencePoint(addr.referencePoint || '');
     setConfirmDeleteId(null);

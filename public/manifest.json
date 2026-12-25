@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Saborô. — Delivery de Comida",
-  "short_name": "Saborô.",
-  "description": "Delivery de comida em Redenção - PA com cupons exclusivos, cardápio interativo e pedido direto no WhatsApp.",
+  "name": "Saborô",
+  "short_name": "Saborô",
+  "description": "Pediu. Saboreou. Chegou! Delivery de comida em Redenção - PA.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#2B0F10",
-  "theme_color": "#D73837",
+  "background_color": "#FFFFFF",
+  "theme_color": "#D92027",
   "lang": "pt-BR",
   "icons": [
     {

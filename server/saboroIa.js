@@ -25,11 +25,11 @@ export const MAX_MENU_ITEMS_PER_STORE = 25;
 
 export const SABORO_IA_ERROR_MESSAGES = {
   missing_api_key:
-    'A Saborô IA ainda não foi ativada no servidor (configure GEMINI_API_KEY).',
-  quota: 'A Saborô IA atingiu o limite temporário de atendimentos. Tente novamente em instantes.',
-  timeout: 'A Saborô IA demorou para responder. Tente novamente agora.',
+    'A Sara ainda não foi ativada no servidor (configure GEMINI_API_KEY).',
+  quota: 'A Sara atingiu o limite temporário de atendimentos. Tente novamente em instantes.',
+  timeout: 'A Sara demorou para responder. Tente novamente agora.',
   blocked: 'Não foi possível responder a esse pedido. Tente reformular o que você quer comer.',
-  provider_error: 'Não foi possível consultar a Saborô IA agora. Tente novamente em instantes.',
+  provider_error: 'Não foi possível consultar a Sara agora. Tente novamente em instantes.',
 };
 
 function cleanText(raw, maxLen = 160) {
@@ -210,7 +210,7 @@ export function buildSaboroIaSystemPrompt({ cityName, sponsoredStores, organicSt
     'Nenhuma loja orgânica aberta nesta cidade no momento.'
   );
 
-  return `Você é a Saborô IA.
+  return `Você é a Sara, assistente do Saborô.
 Cidade ativa do cliente: ${cityName}
 
 Lojas PATROCINADAS (Anunciantes ativos na cidade hoje):
@@ -638,7 +638,7 @@ export async function callSaboroIaRecommendation({
       const timeoutPromise = new Promise((_, reject) => {
         timerId = setTimeout(() => {
           controller.abort();
-          const timeoutErr = new Error('Timeout na recomendação da Saborô IA.');
+          const timeoutErr = new Error('Timeout na recomendação da Sara.');
           timeoutErr.errorCode = 'timeout';
           reject(timeoutErr);
         }, timeoutMs);

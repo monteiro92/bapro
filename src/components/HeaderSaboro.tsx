@@ -325,7 +325,7 @@ export function HeaderSaboro({
                       className="w-5 h-5 rounded-full object-cover object-top bg-[#FFF6E0] shrink-0"
                     />
                     <span className="text-sm font-bold text-[#241B19] whitespace-nowrap">
-                      Saborô IA
+                      Sara
                     </span>
                   </div>
                   <ChevronRight className="w-4 h-4 text-[#756B67] shrink-0" />

@@ -566,6 +566,32 @@
       "schema": { "$ref": "#/entities/Store" },
       "description": "Lojas parceiras cadastradas via AuthRestaurante vinculadas ao UID do dono."
     },
+    "/stores/{storeId}/menu_items/{itemId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "storeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+          "description": { "type": "string", "maxLength": 500 },
+          "category": { "type": "string", "maxLength": 60 },
+          "price": { "type": "number", "minimum": 0, "maximum": 100000 },
+          "imageUrl": { "type": "string", "maxLength": 600 },
+          "available": { "type": "boolean" },
+          "trackStock": { "type": "boolean" },
+          "stock": { "type": "number", "minimum": 0, "maximum": 1000000 },
+          "tag": { "type": "string", "maxLength": 40 },
+          "isOfferActive": { "type": "boolean" },
+          "offerPrice": { "type": "number", "minimum": 0, "maximum": 100000 },
+          "offerLabel": { "type": "string", "maxLength": 60 },
+          "createdAt": { "type": "string", "maxLength": 64 },
+          "updatedByUid": { "type": "string", "maxLength": 128 },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "name", "price", "available", "updatedAt"]
+      },
+      "description": "Catálogo oficial de produtos vinculados ao estabelecimento (leitura pública; escrita exclusiva do dono ou Admin Master; imagens no Firebase Storage)."
+    },
     "/store_status/{storeId}": {
       "schema": { "$ref": "#/entities/StoreStatus" },
       "description": "Espelho público não sensível de bloqueio, abertura e configuração de aba Ads por loja."
@@ -604,7 +630,73 @@
     },
     "/turbinar_ads/{adId}": {
       "schema": { "$ref": "#/entities/TurbinarAd" },
-      "description": "Anúncios Turbinar pagos via Asaas PIX automático (somente leitura pelo dono ou admin; gravação exclusiva via servidor)."
+      "description": "Anúncios Turbinar pagos via Asaas PIX automático ou Pix manual (somente leitura pelo dono ou admin; gravação exclusiva via servidor)."
+    },
+    "/ad_receipts/{adId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "adId": { "type": "string" },
+          "storeId": { "type": "string" },
+          "ownerUid": { "type": "string" },
+          "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp", "application/pdf"] },
+          "fileName": { "type": "string" },
+          "sizeBytes": { "type": "number" },
+          "receiptHash": { "type": "string" },
+          "chunkCount": { "type": "number" },
+          "uploadedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["adId", "storeId", "ownerUid", "mimeType", "fileName", "sizeBytes", "receiptHash", "uploadedAt"]
+      },
+      "description": "Comprovantes privados de Pix manual (acesso bloqueado nas regras cliente; servido apenas via rota autenticada do servidor)."
+    },
+    "/ad_receipt_hashes/{hashId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "receiptHash": { "type": "string" },
+          "adId": { "type": "string" },
+          "storeId": { "type": "string" },
+          "uploadedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["receiptHash", "adId", "storeId", "uploadedAt"]
+      },
+      "description": "Índice SHA-256 exclusivo do servidor para impedir reutilização do mesmo comprovante."
+    },
+    "/ad_payment_audit/{logId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "actorUid": { "type": "string" },
+          "actorEmail": { "type": "string" },
+          "action": { "type": "string" },
+          "targetType": { "type": "string" },
+          "targetId": { "type": "string" },
+          "details": { "type": "object" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["actorUid", "action", "targetId", "createdAt"]
+      },
+      "description": "Log imutável de auditoria das ações de pagamento de anúncios (leitura restrita ao Admin Master)."
+    },
+    "/admin_notifications/{notifId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "type": { "type": "string" },
+          "adId": { "type": "string" },
+          "storeId": { "type": "string" },
+          "storeName": { "type": "string" },
+          "spaceTitle": { "type": "string" },
+          "amount": { "type": "number" },
+          "periodDays": { "type": "number" },
+          "read": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "type", "adId", "storeId", "read", "createdAt"]
+      },
+      "description": "Notificações internas do Admin Master para novos comprovantes Pix manual."
     },
     "/stories/{storyId}": {
       "schema": { "$ref": "#/entities/PromoStory" },
@@ -669,7 +761,7 @@
         },
         "required": ["uid", "name", "city", "ativo", "online", "createdAt", "updatedAt"]
       },
-      "description": "Cadastro real de motoboys parceiros (autocadastro inicia pendente/ativo=false; apenas Admin Master ativa/desativa)."
+      "description": "Cadastro real de motoboys parceiros (criado e ativado exclusivamente pelo Admin Master)."
     },
     "/motoboy_deliveries/{deliveryId}": {
       "schema": {

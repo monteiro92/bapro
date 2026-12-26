@@ -694,21 +694,22 @@ export async function savePromoBoostConfigFirestore(
 }
 
 export function subscribeAppLaunchConfig(
-  onData: (enabled: boolean) => void
+  onData: (enabled: boolean, businessSignupEnabled?: boolean) => void
 ): Unsubscribe {
   return onSnapshot(
     doc(db, 'platform_config', 'app_launch'),
     (snap) => {
       if (!snap.exists()) {
-        onData(false);
+        onData(false, true);
         return;
       }
-      const data = snap.data() as { customerVitrineEnabled?: unknown };
-      if (typeof data.customerVitrineEnabled === 'boolean') {
-        onData(data.customerVitrineEnabled);
-      } else {
-        onData(false);
-      }
+      const data = snap.data() as {
+        customerVitrineEnabled?: unknown;
+        businessSignupEnabled?: unknown;
+      };
+      const vitrine = typeof data.customerVitrineEnabled === 'boolean' ? data.customerVitrineEnabled : false;
+      const signup = typeof data.businessSignupEnabled === 'boolean' ? data.businessSignupEnabled : true;
+      onData(vitrine, signup);
     },
     (error) => {
       console.warn('Configuração de lançamento do app indisponível no Firestore:', error);
@@ -717,7 +718,8 @@ export function subscribeAppLaunchConfig(
 }
 
 export async function saveAppLaunchConfigFirestore(
-  enabled: boolean
+  enabled: boolean,
+  businessSignupEnabled?: boolean
 ): Promise<{ ok: boolean; error?: string }> {
   const user = auth.currentUser;
   if (!user || !isVerifiedAdminUser(user)) {
@@ -727,10 +729,18 @@ export async function saveAppLaunchConfigFirestore(
     };
   }
   try {
-    await setDoc(doc(db, 'platform_config', 'app_launch'), {
+    const payload: {
+      customerVitrineEnabled: boolean;
+      businessSignupEnabled?: boolean;
+      updatedAt: string;
+    } = {
       customerVitrineEnabled: Boolean(enabled),
       updatedAt: new Date().toISOString(),
-    });
+    };
+    if (typeof businessSignupEnabled === 'boolean') {
+      payload.businessSignupEnabled = businessSignupEnabled;
+    }
+    await setDoc(doc(db, 'platform_config', 'app_launch'), payload);
     return { ok: true };
   } catch (error) {
     console.warn('Não foi possível salvar estado de lançamento do app no Firestore:', error);
@@ -1987,7 +1997,14 @@ export function subscribeStoreMenuItems(
     q,
     (snapshot) => {
       const list = snapshot.docs
-        .map((snap) => snap.data() as MenuItem)
+        .map((snap) => {
+          const raw = snap.data() as MenuItem;
+          return {
+            ...raw,
+            id: raw.id || snap.id,
+            storeId: raw.storeId || cleanStoreId,
+          };
+        })
         .filter((it) => it && typeof it.id === 'string' && typeof it.name === 'string');
       onData(list);
     },
@@ -2001,6 +2018,29 @@ export function subscribeStoreMenuItems(
   );
 }
 
+export async function fetchStoreMenuItemsFirestore(storeId: string): Promise<MenuItem[]> {
+  const cleanStoreId = sanitizeId(storeId, '');
+  if (!cleanStoreId) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'stores', cleanStoreId, 'menu_items'), limit(500))
+    );
+    return snap.docs
+      .map((d) => {
+        const raw = d.data() as MenuItem;
+        return {
+          ...raw,
+          id: raw.id || d.id,
+          storeId: raw.storeId || cleanStoreId,
+        };
+      })
+      .filter((it) => it && typeof it.id === 'string' && typeof it.name === 'string');
+  } catch (error) {
+    console.warn('Falha ao consultar produtos na nuvem:', error);
+    return [];
+  }
+}
+
 export async function saveStoreMenuItemFirestore(
   storeId: string,
   item: MenuItem
@@ -2011,21 +2051,43 @@ export async function saveStoreMenuItemFirestore(
   if (!user || !cleanStoreId) return false;
   if (!isVerifiedAdminUser(user) && user.uid !== cleanStoreId) return false;
 
+  const trackStock = item.trackStock === true;
+  const hasStockNum = typeof item.stock === 'number' && Number.isFinite(item.stock);
+  const safeStock = hasStockNum
+    ? Math.max(0, Math.min(1000000, Math.floor(item.stock!)))
+    : trackStock
+      ? 0
+      : undefined;
+  const effectiveAvailable =
+    trackStock && typeof safeStock === 'number' && safeStock <= 0
+      ? false
+      : item.available !== false;
+
   const payload: Record<string, unknown> = {
     id: cleanItemId,
+    storeId: cleanStoreId,
     name: clampStr(item.name || 'Produto', 'Produto', 1, 140),
     description: clampStr(item.description || '', 'Preparado na hora', 0, 500),
     price: Math.max(0, Math.min(100000, Number(item.price) || 0)),
     imageUrl: sanitizeRemotePhotoUrl(item.imageUrl),
-    available: item.available !== false,
+    available: effectiveAvailable,
+    trackStock,
+    updatedByUid: user.uid,
     updatedAt: serverTimestamp(),
   };
+  if (typeof safeStock === 'number') payload.stock = safeStock;
+  if (item.category) payload.category = clampStr(item.category, '', 0, 60);
   if (item.tag) payload.tag = clampStr(item.tag, '', 0, 40);
   if (typeof item.isOfferActive === 'boolean') payload.isOfferActive = item.isOfferActive;
   if (typeof item.offerPrice === 'number' && Number.isFinite(item.offerPrice) && item.offerPrice > 0) {
     payload.offerPrice = Math.min(100000, Math.max(0, item.offerPrice));
   }
   if (item.offerLabel) payload.offerLabel = clampStr(item.offerLabel, '', 0, 60);
+  if (typeof item.createdAt === 'string' && item.createdAt.trim()) {
+    payload.createdAt = item.createdAt.trim().slice(0, 64);
+  } else {
+    payload.createdAt = new Date().toISOString();
+  }
 
   try {
     await setDoc(doc(db, 'stores', cleanStoreId, 'menu_items', cleanItemId), payload, {

@@ -347,6 +347,10 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
 
   const handleSaveProfileForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!profile) {
+      setProfileFormError('Peça ao Admin Master para cadastrar sua conta de motoboy.');
+      return;
+    }
     const cleanName = formName.trim();
     const cleanPhone = formPhone.trim();
     const cleanPlate = formPlate.trim().toUpperCase();
@@ -374,8 +378,8 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
       plate: cleanPlate,
       pixKey: cleanPix,
       city: cleanCity,
-      photoUrl: authUser?.photoURL || profile?.photoUrl || '',
-      isNew: !profile,
+      photoUrl: authUser?.photoURL || profile.photoUrl || '',
+      isNew: false,
     });
     setSavingProfile(false);
 
@@ -385,11 +389,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
     }
 
     setIsEditingProfile(false);
-    setFeedbackMessage(
-      profile
-        ? 'Perfil atualizado na nuvem.'
-        : 'Cadastro enviado! Aguarde a ativação pelo Admin Master.'
-    );
+    setFeedbackMessage('Perfil atualizado na nuvem.');
   };
 
   const handleToggleOnline = async () => {
@@ -631,34 +631,80 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
               </button>
             </section>
           </main>
-        ) : !profile || isEditingProfile ? (
-          /* ======================== CADASTRO / EDIÇÃO REAL DO MOTOBOY ======================== */
+        ) : !profile ? (
+          /* ======================== ACESSO RESTRITO (SEM AUTOCADASTRO GOOGLE) ======================== */
+          <main className="flex-1 px-4 py-8 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+24px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)] flex flex-col justify-center">
+            <section className="bg-white rounded-[24px] border border-[#E9DCC8] p-6 space-y-5 text-center">
+              <div className="w-14 h-14 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] flex items-center justify-center mx-auto text-[#C62F2B]">
+                <ShieldCheck className="w-7 h-7" strokeWidth={2} />
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-sm font-extrabold tracking-tight text-[#C62F2B]">
+                  Saborô Motoboy
+                </p>
+                <h1 className="text-lg font-bold text-[#1F1A17]">
+                  Conta não cadastrada como motoboy
+                </h1>
+                <p className="text-xs text-[#5A5048] leading-relaxed">
+                  O cadastro de entregadores é feito somente pelo Admin Master. Envie o código (UID) abaixo para liberar seu acesso.
+                </p>
+              </div>
+
+              <div className="rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] p-3.5 text-left space-y-1.5">
+                <p className="text-[11px] font-bold text-[#5A5048]">Seu identificador (UID):</p>
+                <div className="flex items-center justify-between gap-2">
+                  <code className="text-[11px] font-semibold text-[#1F1A17] truncate">
+                    {authUser.uid}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(authUser.uid, 'UID copiado!')}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-[#E9DCC8] text-[11px] font-bold text-[#1F1A17] shrink-0 cursor-pointer"
+                  >
+                    Copiar
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {onExitToApp ? (
+                  <button
+                    type="button"
+                    onClick={onExitToApp}
+                    className="min-h-[48px] px-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#1F1A17] cursor-pointer"
+                  >
+                    Voltar ao Saborô
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="min-h-[48px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-xs font-bold text-[#C62F2B] cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" strokeWidth={2} />
+                  <span>Sair</span>
+                </button>
+              </div>
+            </section>
+          </main>
+        ) : isEditingProfile ? (
+          /* ======================== EDIÇÃO DE DADOS (APENAS MOTOBOY CADASTRADO) ======================== */
           <main className="flex-1 px-4 py-6 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+20px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)] flex flex-col justify-center">
             <div className="mb-4 flex items-center justify-between gap-2">
-              {profile ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsEditingProfile(false);
-                    setProfileFormError('');
-                  }}
-                  className="min-h-[44px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={2} />
-                  <span>Voltar</span>
-                </button>
-              ) : onExitToApp ? (
-                <button
-                  type="button"
-                  onClick={onExitToApp}
-                  className="min-h-[44px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={2} />
-                  <span>Voltar ao Saborô</span>
-                </button>
-              ) : (
-                <span />
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditingProfile(false);
+                  setProfileFormError('');
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-xs font-semibold text-[#1F1A17] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={2} />
+                <span>Voltar</span>
+              </button>
 
               <button
                 type="button"
@@ -679,12 +725,10 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   Saborô Motoboy
                 </p>
                 <h1 className="text-xl font-bold text-[#1F1A17]">
-                  {profile ? 'Editar meus dados' : 'Complete seu cadastro real'}
+                  Editar meus dados
                 </h1>
                 <p className="text-xs text-[#5A5048]">
-                  {profile
-                    ? 'Seus dados ficam salvos na nuvem para os restaurantes e pagamentos PIX.'
-                    : 'Envie seus dados reais. Após aprovação do Admin Master você já recebe corridas.'}
+                  Seus dados ficam salvos na nuvem para os restaurantes e pagamentos PIX.
                 </p>
               </div>
 
@@ -763,11 +807,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                 disabled={savingProfile}
                 className="w-full min-h-[54px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] disabled:opacity-60 text-sm font-bold text-white transition cursor-pointer"
               >
-                {savingProfile
-                  ? 'Salvando...'
-                  : profile
-                    ? 'Salvar alterações'
-                    : 'Enviar cadastro de motoboy'}
+                {savingProfile ? 'Salvando...' : 'Salvar alterações'}
               </button>
             </form>
           </main>

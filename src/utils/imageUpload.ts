@@ -610,7 +610,8 @@ export async function uploadImageToFirebaseStorage(
   }
 
   const shortRand = Math.random().toString(36).slice(2, 8);
-  const objectPath = `destaques/${currentUid}/${options.prefix}_${Date.now()}_${shortRand}.jpg`;
+  const safeStoreFolder = String(targetStoreId || currentUid).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || currentUid;
+  const objectPath = `destaques/${safeStoreFolder}/${options.prefix}_${Date.now()}_${shortRand}.jpg`;
   const storageRef = ref(storage, objectPath);
 
   const task = uploadBytesResumable(storageRef, options.blob, {

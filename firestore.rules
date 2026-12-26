@@ -88,7 +88,7 @@ service cloud.firestore {
         get(/databases/$(database)/documents/motoboys/$(request.auth.uid)).data.get('ativo', false) == true;
     }
 
-    // 3b. Motoboys Collection (Self-signup starts pending; only Admin Master activates/deactivates)
+    // 3b. Motoboys Collection (Admin Master creates/activates/deactivates; no client self-signup)
     match /motoboys/{userId} {
       function isValidMotoboyProfile(data) {
         return isValidId(userId) &&
@@ -117,10 +117,7 @@ service cloud.firestore {
 
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
-      allow create: if isSignedIn() && isValidId(userId) && isValidMotoboyProfile(request.resource.data) && (
-        isAdmin() ||
-        (request.auth.uid == userId && request.resource.data.ativo == false)
-      );
+      allow create: if isAdmin() && isValidId(userId) && isValidMotoboyProfile(request.resource.data);
       allow update: if isSignedIn() && isValidId(userId) &&
         isValidMotoboyProfile(request.resource.data) &&
         request.resource.data.uid == resource.data.uid &&
@@ -421,16 +418,26 @@ service cloud.firestore {
             isValidId(itemId) &&
             data.keys().hasAll(['id', 'name', 'price', 'available', 'updatedAt']) &&
             data.keys().hasOnly([
-              'id', 'name', 'description', 'price', 'imageUrl', 'available',
-              'tag', 'isOfferActive', 'offerPrice', 'offerLabel', 'updatedAt'
+              'id', 'storeId', 'name', 'description', 'price', 'category',
+              'imageUrl', 'available', 'trackStock', 'stock',
+              'tag', 'isOfferActive', 'offerPrice', 'offerLabel',
+              'createdAt', 'updatedAt', 'updatedByUid'
             ]) &&
             data.id == itemId &&
+            (!('storeId' in data) || (data.storeId is string && data.storeId == storeId)) &&
             isNonEmptyString(data.name, 140) &&
             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+            (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
             (data.price is int || data.price is float) &&
             data.price >= 0 &&
             data.price <= 100000 &&
             data.available is bool &&
+            (!('trackStock' in data) || data.trackStock is bool) &&
+            (!('stock' in data) || (
+              (data.stock is int || data.stock is float) &&
+              data.stock >= 0 &&
+              data.stock <= 1000000
+            )) &&
             (!('imageUrl' in data) || (
               data.imageUrl is string &&
               data.imageUrl.size() <= 600 &&
@@ -444,6 +451,8 @@ service cloud.firestore {
               data.offerPrice <= 100000
             )) &&
             (!('offerLabel' in data) || (data.offerLabel is string && data.offerLabel.size() <= 60)) &&
+            (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+            (!('updatedByUid' in data) || (data.updatedByUid is string && data.updatedByUid.size() <= 128)) &&
             data.updatedAt == request.time;
         }
 
@@ -1058,14 +1067,15 @@ service cloud.firestore {
 
     // Platform Global Config (Master Admin write-only, readable by clients/merchants)
     match /platform_config/{configId} {
-      allow get: if isValidId(configId);
+      allow get: if isValidId(configId) && (configId != 'ad_payment_methods' || isAdmin());
       allow list: if isAdmin();
       allow create, update: if isAdmin() && isValidId(configId) && (
         (
           configId == 'app_launch' &&
           request.resource.data.keys().hasAll(['customerVitrineEnabled', 'updatedAt']) &&
-          request.resource.data.keys().hasOnly(['customerVitrineEnabled', 'updatedAt']) &&
+          request.resource.data.keys().hasOnly(['customerVitrineEnabled', 'businessSignupEnabled', 'updatedAt']) &&
           request.resource.data.customerVitrineEnabled is bool &&
+          (!('businessSignupEnabled' in request.resource.data) || request.resource.data.businessSignupEnabled is bool) &&
           isNonEmptyString(request.resource.data.updatedAt, 64)
         ) ||
         (
@@ -1114,6 +1124,7 @@ service cloud.firestore {
           configId != 'app_launch' &&
           configId != 'demo_mode' &&
           configId != 'turbinar_pricing' &&
+          configId != 'ad_payment_methods' &&
           request.resource.data.keys().hasAll(['pricePerPeriod', 'durationDays', 'approvalMode']) &&
           request.resource.data.keys().hasOnly(['pricePerPeriod', 'durationDays', 'approvalMode', 'updatedAt']) &&
           (request.resource.data.pricePerPeriod is int || request.resource.data.pricePerPeriod is float) &&
@@ -1149,6 +1160,33 @@ service cloud.firestore {
         isAdmin() || resource.data.storeId == request.auth.uid
       );
       allow create, update, delete: if false;
+    }
+
+    // Private Manual Pix Receipts (Server Admin SDK only; served via authorized /api/turbinar/receipts/:adId)
+    match /ad_receipts/{adId} {
+      allow read, write: if false;
+      match /chunks/{chunkId} {
+        allow read, write: if false;
+      }
+    }
+
+    // SHA-256 Receipt Deduplication Index (Server Admin SDK only)
+    match /ad_receipt_hashes/{hashId} {
+      allow read, write: if false;
+    }
+
+    // Ad Payment Audit Log (Immutable, Server Admin SDK writes only, Admin Master read only)
+    match /ad_payment_audit/{logId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Admin Notifications for Manual Pix Receipts (Admin Master read & mark-read only)
+    match /admin_notifications/{notifId} {
+      allow get, list: if isAdmin();
+      allow create, delete: if false;
+      allow update: if isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'resolvedAt']);
     }
 
     // Stories (Public read for Home bar; only Admin Master or backend Admin SDK can write)

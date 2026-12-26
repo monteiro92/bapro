@@ -871,7 +871,11 @@ export const StorePage: React.FC<StorePageProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {section.items.map((item) => {
                     const qty = getItemQty(item.id);
-                    const isAvailable = item.available !== false;
+                    const isOutOfStock =
+                      item.trackStock === true &&
+                      typeof item.stock === 'number' &&
+                      item.stock <= 0;
+                    const isAvailable = item.available !== false && !isOutOfStock;
                     const canOrder = isStoreAvailableForOrders && isAvailable;
                     const itemCategory = inferItemCategory(item, restaurant.category).id;
                     const hasPhoto = Boolean(

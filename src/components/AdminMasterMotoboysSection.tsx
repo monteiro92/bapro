@@ -201,7 +201,7 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
               <span>Motoboys reais (nuvem)</span>
             </h2>
             <p className="text-xs text-[#7A6658]">
-              Aprove autocadastros ou adicione um entregador real pelo UID Google.
+              Adicione e gerencie entregadores reais pelo UID Google.
             </p>
           </div>
           <button
@@ -275,7 +275,7 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
 
         {motoboys.length === 0 ? (
           <p className="text-xs text-[#7A6658] py-4 text-center">
-            Nenhum motoboy real cadastrado ainda. Peça para o entregador entrar em /motoboy com Google ou adicione acima.
+            Nenhum motoboy real cadastrado ainda. Peça o UID Google do entregador (exibido ao entrar em /motoboy) e cadastre acima.
           </p>
         ) : (
           <div className="space-y-2.5">

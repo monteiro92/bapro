@@ -323,14 +323,10 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       return;
     }
     return subscribeStoreMenuItems(user.uid, (cloudItems) => {
-      if (cloudItems.length > 0) {
-        hadCloudMenuItemsRef.current = true;
-      }
+      hadCloudMenuItemsRef.current = true;
       setCloudMenuItems(cloudItems);
       setLocalMenu(cloudItems);
-      if (cloudItems.length > 0 || hadCloudMenuItemsRef.current) {
-        onUpdateOwnStoreRef.current?.({ menu: cloudItems });
-      }
+      onUpdateOwnStoreRef.current?.({ menu: cloudItems });
     });
   }, [isDemoMode, user.uid]);
 
@@ -585,9 +581,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   const MAX_STORE_COUPONS = 1;
 
   const menuItems =
-    !isDemoMode &&
-    cloudMenuItems !== null &&
-    (cloudMenuItems.length > 0 || hadCloudMenuItemsRef.current)
+    !isDemoMode && cloudMenuItems !== null
       ? cloudMenuItems
       : ownStore?.menu || localMenu;
   const storeCoupons = useMemo(() => {

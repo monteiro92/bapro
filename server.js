@@ -64,6 +64,29 @@ import {
   mapTurbinarErrorResponse,
   resolveOwnerStoreForBilling,
 } from './server/turbinarBilling.js';
+import {
+  AD_PAYMENT_AUDIT_COLLECTION,
+  AD_PAYMENT_METHODS_DOC_ID,
+  AD_RECEIPTS_COLLECTION,
+  AD_RECEIPT_CHUNKS_SUBCOLLECTION,
+  AD_RECEIPT_HASHES_COLLECTION,
+  AdPaymentError,
+  DEFAULT_AD_PAYMENT_CONFIG,
+  assertClientDidNotTamperWithPrice,
+  buildAuditLogEntry,
+  buildPublicAdPaymentConfig,
+  computeServerAdOrderQuote,
+  createAdPaymentService,
+  normalizeAdPaymentConfig,
+} from './server/adPayments.js';
+import {
+  MAX_SYNC_BATCH_SIZE,
+  ProductCatalogError,
+  buildCatalogBackupPayload,
+  normalizeCloudProduct,
+  sanitizeProductStoreId,
+  validateCartAgainstCatalog,
+} from './server/productCatalog.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -495,6 +518,98 @@ function getTurbinarSpacePricing(spaceId, pricing) {
       return null;
   }
 }
+
+async function getAdPaymentConfig() {
+  try {
+    const snap = await adminDb.collection('platform_config').doc(AD_PAYMENT_METHODS_DOC_ID).get();
+    if (!snap.exists) return normalizeAdPaymentConfig(DEFAULT_AD_PAYMENT_CONFIG);
+    return normalizeAdPaymentConfig(snap.data() || {});
+  } catch {
+    return normalizeAdPaymentConfig(DEFAULT_AD_PAYMENT_CONFIG);
+  }
+}
+
+const serverAdPaymentService = createAdPaymentService({
+  loadPaymentConfig: () => getAdPaymentConfig(),
+  savePaymentConfig: async (nextConfig) => {
+    await adminDb
+      .collection('platform_config')
+      .doc(AD_PAYMENT_METHODS_DOC_ID)
+      .set(nextConfig, { merge: false });
+  },
+  loadPricing: () => getTurbinarPricing(),
+  saveAuditLog: async (entry) => {
+    await adminDb.collection(AD_PAYMENT_AUDIT_COLLECTION).add(entry);
+  },
+  applyActivationInTx: (tx, adData, storeData, confirmedAt, expiresAt, paymentStatus) =>
+    applyTurbinarActivationInTx(tx._raw, adData, storeData, confirmedAt, expiresAt, paymentStatus),
+  applyDeactivationInTx: (tx, adData, nextMode, remainingMs, paymentStatus) =>
+    applyTurbinarDeactivationInTx(tx._raw, adData, nextMode, remainingMs, paymentStatus),
+  listExpiredActiveAds: async (nowIso) => {
+    try {
+      const snap = await adminDb
+        .collection('turbinar_ads')
+        .where('status', '==', 'no_ar')
+        .get();
+      const nowMs = Date.parse(nowIso);
+      return snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((ad) => ad.expiresAt && Date.parse(ad.expiresAt) <= nowMs);
+    } catch {
+      return [];
+    }
+  },
+  runTransaction: async (fn) =>
+    adminDb.runTransaction(async (rawTx) => {
+      const txAdapter = {
+        _raw: rawTx,
+        getReceiptHash: async (hash) => {
+          const snap = await rawTx.get(adminDb.collection(AD_RECEIPT_HASHES_COLLECTION).doc(hash));
+          return snap.exists ? snap.data() : null;
+        },
+        setReceiptHash: (hash, data) => {
+          rawTx.set(adminDb.collection(AD_RECEIPT_HASHES_COLLECTION).doc(hash), data);
+        },
+        setReceiptMeta: (adId, meta) => {
+          rawTx.set(adminDb.collection(AD_RECEIPTS_COLLECTION).doc(adId), meta);
+        },
+        setReceiptChunks: (adId, chunks) => {
+          chunks.forEach((data, idx) => {
+            rawTx.set(
+              adminDb
+                .collection(AD_RECEIPTS_COLLECTION)
+                .doc(adId)
+                .collection(AD_RECEIPT_CHUNKS_SUBCOLLECTION)
+                .doc(String(idx).padStart(4, '0')),
+              { index: idx, data }
+            );
+          });
+        },
+        getAd: async (adId) => {
+          const snap = await rawTx.get(adminDb.collection('turbinar_ads').doc(adId));
+          return snap.exists ? { id: snap.id, ...snap.data() } : null;
+        },
+        setAd: (adId, data) => {
+          rawTx.set(adminDb.collection('turbinar_ads').doc(adId), data);
+        },
+        updateAd: (adId, patch) => {
+          rawTx.update(adminDb.collection('turbinar_ads').doc(adId), patch);
+        },
+        getStore: async (storeId) => {
+          const snap = await rawTx.get(adminDb.collection('stores').doc(storeId));
+          return snap.exists ? snap.data() : null;
+        },
+        setAdminNotification: (notif) => {
+          rawTx.set(adminDb.collection('admin_notifications').doc(notif.id), notif);
+        },
+        setAuditLog: (entry) => {
+          const ref = adminDb.collection(AD_PAYMENT_AUDIT_COLLECTION).doc();
+          rawTx.set(ref, entry);
+        },
+      };
+      return fn(txAdapter);
+    }),
+});
 
 function sanitizeCardTitle(raw) {
   return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 28);
@@ -1241,6 +1356,18 @@ app.put('/api/admin/turbinar-pricing', requireUser, requireAdmin, async (req, re
       },
       { merge: true }
     );
+    batch.set(
+      adminDb.collection('ad_payment_audit').doc(),
+      buildAuditLogEntry({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || '',
+        action: 'ad_pricing_updated',
+        targetType: 'platform_config',
+        targetId: 'turbinar_pricing',
+        details: updatedPricing,
+        nowIso,
+      })
+    );
     await batch.commit();
 
     return res.json(updatedPricing);
@@ -1536,17 +1663,56 @@ app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, re
     await ensureAsaasRuntimeConfigLoaded();
     assertAsaasApiKey();
 
-    const { spaceId, cpfCnpj, storyDraft, promoCard, bannerHeadline, fomeDeliveryNote, vitrineComboText } =
-      req.body || {};
+    const {
+      spaceId,
+      periodDays,
+      cpfCnpj,
+      storyDraft,
+      promoCard,
+      bannerHeadline,
+      fomeDeliveryNote,
+      vitrineComboText,
+    } = req.body || {};
 
     if (!TURBINAR_SPACE_IDS.has(spaceId)) {
       return res.status(400).json({ error: 'Espaço de anúncio inválido.' });
     }
 
-    const pricing = await getTurbinarPricing();
-    const spaceInfo = getTurbinarSpacePricing(spaceId, pricing);
-    if (!spaceInfo || !Number.isFinite(spaceInfo.price) || spaceInfo.price <= 0) {
-      return res.status(400).json({ error: 'Este espaço ainda não possui preço configurado pelo Master.' });
+    const [pricing, adPaymentConfig] = await Promise.all([
+      getTurbinarPricing(),
+      getAdPaymentConfig(),
+    ]);
+
+    if (!adPaymentConfig.asaasEnabled) {
+      return res.status(400).json({
+        errorCode: 'asaas_disabled',
+        error: 'Pagamento via Asaas está desativado no momento. Escolha outra forma disponível.',
+      });
+    }
+
+    let spaceInfo;
+    try {
+      const quote = computeServerAdOrderQuote({
+        spaceId,
+        periodDays,
+        pricing,
+        paymentConfig: adPaymentConfig,
+      });
+      assertClientDidNotTamperWithPrice(req.body, quote.totalAmount);
+      spaceInfo = {
+        spaceTitle: quote.spaceTitle,
+        price: quote.totalAmount,
+        durationHours: quote.durationHours,
+        periodDays: quote.periodDays,
+      };
+    } catch (quoteErr) {
+      if (quoteErr instanceof AdPaymentError) {
+        return res.status(quoteErr.statusCode).json({
+          errorCode: quoteErr.errorCode,
+          error: quoteErr.message,
+        });
+      }
+      throw quoteErr;
     }
 
     const storeId = req.ownerStoreId || req.user.uid;
@@ -1649,7 +1815,9 @@ app.post('/api/turbinar/charges', requireUser, requireStoreOwner, async (req, re
       spaceTitle: spaceInfo.spaceTitle,
       subtitle: String(subtitle || spaceInfo.spaceTitle).slice(0, 120),
       amount: spaceInfo.price,
+      periodDays: spaceInfo.periodDays || Math.max(1, Math.round((spaceInfo.durationHours || 168) / 24)),
       durationHours: spaceInfo.durationHours,
+      paymentMethod: 'asaas',
       status: 'aguardando_pagamento',
       paymentId: charge.chargeId,
       asaasCustomerId,
@@ -2096,6 +2264,556 @@ app.post('/api/admin/turbinar-ads/:adId/toggle-pause', requireUser, requireAdmin
   } catch (error) {
     console.error('Erro ao pausar/retomar anúncio Turbinar:', error);
     return res.status(400).json({ error: error.message || 'Não foi possível atualizar o anúncio.' });
+  }
+});
+
+// ==================== AD PAYMENT METHODS (ASAAS + MANUAL PIX) ====================
+
+app.get('/api/ads/payment-config', async (_req, res) => {
+  try {
+    const [config, pricing] = await Promise.all([getAdPaymentConfig(), getTurbinarPricing()]);
+    return res.json(buildPublicAdPaymentConfig(config, pricing));
+  } catch (error) {
+    console.error('Erro ao ler formas de pagamento de anúncios:', error);
+    return res.status(500).json({ error: 'Não foi possível carregar as formas de pagamento.' });
+  }
+});
+
+app.get('/api/admin/ads/payment-config', requireUser, requireAdmin, async (_req, res) => {
+  try {
+    const [config, pricing, auditSnap] = await Promise.all([
+      getAdPaymentConfig(),
+      getTurbinarPricing(),
+      adminDb
+        .collection(AD_PAYMENT_AUDIT_COLLECTION)
+        .orderBy('createdAt', 'desc')
+        .limit(30)
+        .get()
+        .catch(() => ({ docs: [] })),
+    ]);
+    const auditLogs = auditSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    return res.json({ config, pricing, auditLogs });
+  } catch (error) {
+    console.error('Erro ao ler config admin de formas de pagamento:', error);
+    return res.status(500).json({ error: 'Não foi possível carregar as configurações de pagamento.' });
+  }
+});
+
+app.put('/api/admin/ads/payment-config', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const updated = await serverAdPaymentService.updatePaymentConfig({
+      input: req.body || {},
+      actor: { uid: req.user.uid, email: req.user.email || '' },
+    });
+    return res.json({ config: updated });
+  } catch (error) {
+    if (error instanceof AdPaymentError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('Erro ao salvar formas de pagamento de anúncios:', error);
+    return res.status(500).json({ error: 'Não foi possível salvar as formas de pagamento.' });
+  }
+});
+
+app.post('/api/turbinar/manual-pix', requireUser, requireStoreOwner, async (req, res) => {
+  try {
+    if (
+      req.user.firebase?.sign_in_provider === 'anonymous' ||
+      req.ownerStore?.isDemo ||
+      req.user?.uid === 'gelae-demo-store'
+    ) {
+      return res.status(422).json({
+        error: 'O modo demo simula anúncios localmente e não envia comprovantes reais.',
+      });
+    }
+
+    const {
+      spaceId,
+      periodDays,
+      storyDraft,
+      promoCard,
+      bannerHeadline,
+      fomeDeliveryNote,
+      vitrineComboText,
+      receipt,
+    } = req.body || {};
+
+    if (!TURBINAR_SPACE_IDS.has(spaceId)) {
+      return res.status(400).json({ error: 'Espaço de anúncio inválido.' });
+    }
+
+    const storeId = req.ownerStoreId || req.user.uid;
+    const store = req.ownerStore;
+    const storeName = String(store.nome || 'Parceiro Saborô').trim().slice(0, 120) || 'Parceiro Saborô';
+    const adId = `tad-${storeId.slice(0, 8)}-${Date.now()}`;
+    const pricing = await getTurbinarPricing();
+
+    let cleanStoryDraft = null;
+    if (spaceId === 'story_48h') {
+      const title = String(storyDraft?.title || '').trim().slice(0, 80);
+      const rawImageUrl = String(storyDraft?.imageUrl || '').trim();
+      const imageUrl = sanitizeAdImageUrl(rawImageUrl);
+      if (!title) {
+        return res.status(400).json({ errorCode: 'invalid_payload', error: 'Informe o título da oferta para o Story.' });
+      }
+      if (!imageUrl) {
+        return res.status(400).json({ errorCode: 'invalid_payload', error: 'Informe uma imagem válida para o Story.' });
+      }
+      cleanStoryDraft = {
+        title,
+        ...(storyDraft?.subtitle ? { subtitle: String(storyDraft.subtitle).trim().slice(0, 120) } : {}),
+        badgeText: String(storyDraft?.badgeText || 'Oferta').trim().slice(0, 24) || 'Oferta',
+        ...(storyDraft?.priceLabel ? { priceLabel: String(storyDraft.priceLabel).trim().slice(0, 32) } : {}),
+        ...(storyDraft?.couponCode ? { couponCode: String(storyDraft.couponCode).trim().toUpperCase().slice(0, 24) } : {}),
+        imageUrl,
+      };
+    }
+
+    let preparedPromoCard = null;
+    if (spaceId === 'card_142x188' || spaceId === 'pacote_completo') {
+      const cardDays = Math.max(1, Math.round(Number(periodDays || (spaceId === 'pacote_completo' ? 7 : pricing.cardDurationDays))));
+      preparedPromoCard = validatePromoCardInput(promoCard, storeId, storeName, { durationDays: cardDays });
+      preparedPromoCard.turbinarAdId = adId;
+      preparedPromoCard.pricePaid = 0;
+    }
+
+    const cleanBannerHeadline =
+      typeof bannerHeadline === 'string' && bannerHeadline.trim()
+        ? bannerHeadline.trim().slice(0, 80)
+        : undefined;
+    const cleanFomeNote =
+      typeof fomeDeliveryNote === 'string' && fomeDeliveryNote.trim()
+        ? fomeDeliveryNote.trim().slice(0, 80)
+        : undefined;
+    const cleanVitrineText =
+      typeof vitrineComboText === 'string' && vitrineComboText.trim()
+        ? vitrineComboText.trim().slice(0, 80)
+        : undefined;
+
+    if (spaceId === 'pacote_completo' && (!cleanBannerHeadline || !cleanVitrineText)) {
+      return res.status(400).json({
+        errorCode: 'invalid_payload',
+        error: 'Preencha a chamada do Banner e a oferta da Vitrine.',
+      });
+    }
+
+    const subtitle =
+      cleanStoryDraft?.title ||
+      preparedPromoCard?.title ||
+      cleanBannerHeadline ||
+      cleanVitrineText ||
+      cleanFomeNote ||
+      spaceId;
+
+    const result = await serverAdPaymentService.submitManualPixAd({
+      adId,
+      storeId,
+      storeName,
+      actor: { uid: req.user.uid, email: req.user.email || '' },
+      spaceId,
+      periodDays,
+      clientBody: req.body || {},
+      receiptInput: receipt,
+      adFields: {
+        subtitle: String(subtitle).slice(0, 120),
+        ...(cleanStoryDraft ? { storyDraft: cleanStoryDraft } : {}),
+        ...(preparedPromoCard ? { linkedPromoCardId: preparedPromoCard.id } : {}),
+        ...(cleanBannerHeadline ? { bannerHeadline: cleanBannerHeadline } : {}),
+        ...(cleanFomeNote ? { fomeDeliveryNote: cleanFomeNote } : {}),
+        ...(cleanVitrineText ? { vitrineComboText: cleanVitrineText } : {}),
+      },
+    });
+
+    if (preparedPromoCard) {
+      const { turbinarAdId: _ignore, ...cardDoc } = preparedPromoCard;
+      await adminDb.collection('promo_cards').doc(preparedPromoCard.id).set(
+        {
+          ...cardDoc,
+          paymentId: result.ad.paymentId,
+          paymentStatus: 'PENDING',
+          pricePaid: spaceId === 'card_142x188' ? result.ad.amount : 0,
+        },
+        { merge: true }
+      );
+    }
+
+    return res.status(201).json({
+      adId: result.ad.id,
+      status: result.ad.status,
+      amount: result.ad.amount,
+      periodDays: result.ad.periodDays,
+      durationHours: result.ad.durationHours,
+      spaceTitle: result.ad.spaceTitle,
+      paymentMethod: 'manual_pix',
+      receiptFileName: result.receiptMeta.fileName,
+      receiptSizeBytes: result.receiptMeta.sizeBytes,
+    });
+  } catch (error) {
+    if (error instanceof AdPaymentError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[manual-pix] submit_error', error?.message || error);
+    return res.status(400).json({ error: error?.message || 'Não foi possível enviar o comprovante.' });
+  }
+});
+
+app.get('/api/turbinar/receipts/:adId', requireUser, async (req, res) => {
+  try {
+    const adId = sanitizeSafeId(req.params.adId, '');
+    if (!adId) return res.status(400).json({ error: 'Identificador inválido.' });
+
+    const metaSnap = await adminDb.collection(AD_RECEIPTS_COLLECTION).doc(adId).get();
+    if (!metaSnap.exists) {
+      return res.status(404).json({ error: 'Comprovante não encontrado.' });
+    }
+    const meta = metaSnap.data() || {};
+    const adminCheck = await isAdminUser(req.user);
+    let isOwner = meta.ownerUid === req.user.uid || meta.storeId === req.user.uid;
+    if (!adminCheck && !isOwner && meta.storeId) {
+      const storeSnap = await adminDb.collection('stores').doc(meta.storeId).get().catch(() => null);
+      if (storeSnap?.exists && storeSnap.data()?.ownerUid === req.user.uid) {
+        isOwner = true;
+      }
+    }
+    if (!adminCheck && !isOwner) {
+      return res.status(403).json({ error: 'Acesso negado a este comprovante.' });
+    }
+
+    const chunksSnap = await adminDb
+      .collection(AD_RECEIPTS_COLLECTION)
+      .doc(adId)
+      .collection(AD_RECEIPT_CHUNKS_SUBCOLLECTION)
+      .orderBy('index', 'asc')
+      .get();
+
+    const base64 = chunksSnap.docs.map((d) => String(d.data()?.data || '')).join('');
+    if (!base64) {
+      return res.status(404).json({ error: 'Conteúdo do comprovante indisponível.' });
+    }
+    const buffer = Buffer.from(base64, 'base64');
+    const safeMime = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(meta.mimeType)
+      ? meta.mimeType
+      : 'application/octet-stream';
+    const safeName = String(meta.fileName || 'comprovante').replace(/[^a-zA-Z0-9._-]/g, '_');
+
+    res.setHeader('Content-Type', safeMime);
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.send(buffer);
+  } catch (error) {
+    console.error('[manual-pix] receipt_read_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível abrir o comprovante.' });
+  }
+});
+
+app.get('/api/admin/ads/manual-pix', requireUser, requireAdmin, async (_req, res) => {
+  try {
+    const snap = await adminDb
+      .collection('turbinar_ads')
+      .where('paymentMethod', '==', 'manual_pix')
+      .get();
+
+    const ads = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
+
+    const pendingCount = ads.filter((a) => a.status === 'em_analise').length;
+    return res.json({ ads, pendingCount });
+  } catch (error) {
+    console.error('[manual-pix] admin_list_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível listar as solicitações de Pix manual.' });
+  }
+});
+
+app.post('/api/admin/ads/manual-pix/:adId/approve', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const adId = sanitizeSafeId(req.params.adId, '');
+    if (!adId) return res.status(400).json({ error: 'Anúncio inválido.' });
+
+    const outcome = await serverAdPaymentService.approveManualPixAd({
+      adId,
+      actor: { uid: req.user.uid, email: req.user.email || '' },
+      bankVerified: req.body?.bankVerified === true,
+    });
+
+    await adminDb
+      .collection('admin_notifications')
+      .doc(`notif-mpix-${adId}`)
+      .set({ read: true, resolvedAt: new Date().toISOString() }, { merge: true })
+      .catch(() => {});
+
+    return res.json(outcome);
+  } catch (error) {
+    if (error instanceof AdPaymentError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[manual-pix] approve_error', error?.message || error);
+    return res.status(500).json({ error: error?.message || 'Não foi possível confirmar e ativar o anúncio.' });
+  }
+});
+
+app.post('/api/admin/ads/manual-pix/:adId/reject', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const adId = sanitizeSafeId(req.params.adId, '');
+    if (!adId) return res.status(400).json({ error: 'Anúncio inválido.' });
+
+    const outcome = await serverAdPaymentService.rejectManualPixAd({
+      adId,
+      actor: { uid: req.user.uid, email: req.user.email || '' },
+      reason: req.body?.reason,
+    });
+
+    await adminDb
+      .collection('admin_notifications')
+      .doc(`notif-mpix-${adId}`)
+      .set({ read: true, resolvedAt: new Date().toISOString() }, { merge: true })
+      .catch(() => {});
+
+    return res.json(outcome);
+  } catch (error) {
+    if (error instanceof AdPaymentError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[manual-pix] reject_error', error?.message || error);
+    return res.status(500).json({ error: error?.message || 'Não foi possível recusar o anúncio.' });
+  }
+});
+
+app.post('/api/admin/ads/expire-sweep', requireUser, requireAdmin, async (_req, res) => {
+  try {
+    const outcome = await serverAdPaymentService.expireOverdueAds();
+    return res.json(outcome);
+  } catch (error) {
+    console.error('[ads-expiry] sweep_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível executar a verificação de vencimentos.' });
+  }
+});
+
+// ---------- CATÁLOGO DE PRODUTOS NA NUVEM (FONTE OFICIAL) ----------
+
+function serializeTimestampValue(value) {
+  if (!value) return null;
+  if (typeof value === 'string') return value;
+  if (typeof value.toDate === 'function') return value.toDate().toISOString();
+  if (typeof value._seconds === 'number') return new Date(value._seconds * 1000).toISOString();
+  return null;
+}
+
+function serializeMenuDoc(docSnap, storeId, storeName) {
+  const data = docSnap.data() || {};
+  return {
+    ...data,
+    id: data.id || docSnap.id,
+    storeId,
+    ...(storeName ? { storeName } : {}),
+    createdAt: serializeTimestampValue(data.createdAt),
+    updatedAt: serializeTimestampValue(data.updatedAt),
+  };
+}
+
+async function isAuthorizedForStoreProducts(user, storeId) {
+  if (!user || !storeId) return false;
+  if (await isAdminUser(user)) return true;
+  if (user.uid === storeId) return true;
+  try {
+    const storeSnap = await adminDb.collection('stores').doc(storeId).get();
+    if (!storeSnap.exists) return false;
+    const data = storeSnap.data() || {};
+    return data.ownerUid === user.uid || data.uid === user.uid;
+  } catch {
+    return false;
+  }
+}
+
+app.get('/api/admin/products/catalog', requireUser, requireAdmin, async (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const rawFilter = typeof req.query.storeId === 'string' ? req.query.storeId.trim() : '';
+    const filterStoreId = rawFilter ? sanitizeProductStoreId(rawFilter) : '';
+    const wantBackup = req.query.format === 'backup';
+
+    let storeDocs = [];
+    if (filterStoreId) {
+      const single = await adminDb.collection('stores').doc(filterStoreId).get();
+      if (single.exists) storeDocs = [single];
+    } else {
+      const storesSnap = await adminDb.collection('stores').get();
+      storeDocs = storesSnap.docs.filter((d) => {
+        const data = d.data() || {};
+        return data.isDemo !== true && d.id !== DEMO_STORE_ID;
+      });
+    }
+
+    const storesList = [];
+    const products = [];
+
+    for (const storeDoc of storeDocs) {
+      const storeData = storeDoc.data() || {};
+      const storeName = String(storeData.nome || storeData.name || storeDoc.id);
+      storesList.push({ id: storeDoc.id, name: storeName });
+      const itemsSnap = await adminDb
+        .collection('stores')
+        .doc(storeDoc.id)
+        .collection('menu_items')
+        .get();
+      for (const itemDoc of itemsSnap.docs) {
+        products.push(serializeMenuDoc(itemDoc, storeDoc.id, storeName));
+      }
+    }
+
+    products.sort((a, b) => {
+      const byStore = String(a.storeName || '').localeCompare(String(b.storeName || ''), 'pt-BR');
+      if (byStore !== 0) return byStore;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR');
+    });
+
+    if (wantBackup) {
+      return res.json(
+        buildCatalogBackupPayload({
+          scope: filterStoreId ? 'store' : 'platform',
+          storeId: filterStoreId || null,
+          storeName: storesList[0]?.name || null,
+          stores: storesList,
+          products,
+        })
+      );
+    }
+
+    return res.json({
+      source: 'saboro-firestore-cloud',
+      storesCount: storesList.length,
+      totalProducts: products.length,
+      products,
+    });
+  } catch (error) {
+    if (error instanceof ProductCatalogError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[cloud-catalog] admin_list_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível consultar o catálogo na nuvem.' });
+  }
+});
+
+app.get('/api/stores/:storeId/products/backup', requireUser, async (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const storeId = sanitizeProductStoreId(req.params.storeId);
+    const allowed = await isAuthorizedForStoreProducts(req.user, storeId);
+    if (!allowed) {
+      return res.status(403).json({ error: 'Sem permissão para exportar o catálogo deste estabelecimento.' });
+    }
+
+    const storeSnap = await adminDb.collection('stores').doc(storeId).get();
+    const storeData = storeSnap.exists ? storeSnap.data() || {} : {};
+    const storeName = String(storeData.nome || storeData.name || storeId);
+
+    const itemsSnap = await adminDb
+      .collection('stores')
+      .doc(storeId)
+      .collection('menu_items')
+      .get();
+    const products = itemsSnap.docs.map((d) => serializeMenuDoc(d, storeId, storeName));
+
+    return res.json(
+      buildCatalogBackupPayload({
+        scope: 'store',
+        storeId,
+        storeName,
+        products,
+      })
+    );
+  } catch (error) {
+    if (error instanceof ProductCatalogError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[cloud-catalog] backup_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível gerar o backup dos produtos na nuvem.' });
+  }
+});
+
+app.post('/api/stores/:storeId/products/sync', requireUser, async (req, res) => {
+  try {
+    const storeId = sanitizeProductStoreId(req.params.storeId);
+    const allowed = await isAuthorizedForStoreProducts(req.user, storeId);
+    if (!allowed) {
+      return res.status(403).json({ error: 'Sem permissão para sincronizar produtos deste estabelecimento.' });
+    }
+
+    const rawItems = Array.isArray(req.body?.items)
+      ? req.body.items
+      : req.body?.item
+        ? [req.body.item]
+        : [];
+    if (rawItems.length === 0) {
+      return res.status(400).json({ error: 'Nenhum produto informado para sincronização.' });
+    }
+    if (rawItems.length > MAX_SYNC_BATCH_SIZE) {
+      return res.status(400).json({ error: `Limite máximo de ${MAX_SYNC_BATCH_SIZE} produtos por envio.` });
+    }
+
+    const normalizedList = rawItems.map((raw) =>
+      normalizeCloudProduct(raw, storeId, raw?.id, req.user.uid)
+    );
+
+    const batch = adminDb.batch();
+    for (const product of normalizedList) {
+      const ref = adminDb
+        .collection('stores')
+        .doc(storeId)
+        .collection('menu_items')
+        .doc(product.id);
+      batch.set(
+        ref,
+        {
+          ...product,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+    await batch.commit();
+
+    return res.json({
+      ok: true,
+      storeId,
+      syncedCount: normalizedList.length,
+      products: normalizedList,
+    });
+  } catch (error) {
+    if (error instanceof ProductCatalogError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[cloud-catalog] sync_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível sincronizar os produtos na nuvem.' });
+  }
+});
+
+app.post('/api/stores/:storeId/products/validate-cart', requireUser, async (req, res) => {
+  try {
+    const storeId = sanitizeProductStoreId(req.params.storeId);
+    const cartItems = Array.isArray(req.body?.items) ? req.body.items : [];
+    const itemsSnap = await adminDb
+      .collection('stores')
+      .doc(storeId)
+      .collection('menu_items')
+      .get();
+
+    const catalogById = new Map();
+    for (const d of itemsSnap.docs) {
+      const data = d.data() || {};
+      const id = data.id || d.id;
+      catalogById.set(id, { ...data, id, storeId });
+    }
+
+    const result = validateCartAgainstCatalog(cartItems, catalogById);
+    return res.json({ storeId, ...result });
+  } catch (error) {
+    if (error instanceof ProductCatalogError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[cloud-catalog] validate_cart_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível validar o carrinho com o servidor.' });
   }
 });
 
@@ -3865,6 +4583,11 @@ async function startServer() {
   app.listen(port, () => {
     console.log(`Saborô. servidor ativo na porta ${port}`);
     void ensureAsaasRuntimeConfigLoaded({ force: true });
+    void serverAdPaymentService.expireOverdueAds().catch(() => {});
+    const expiryTimer = setInterval(() => {
+      void serverAdPaymentService.expireOverdueAds().catch(() => {});
+    }, 10 * 60 * 1000);
+    if (typeof expiryTimer.unref === 'function') expiryTimer.unref();
     if (process.env.NODE_ENV === 'production' && !fs.existsSync(distIndex)) {
       ensureDistBuild();
     }

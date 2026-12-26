@@ -15,10 +15,13 @@ import {
 import {
   AiScanRecord,
   CidadeAtendidaAdminDoc,
+  deleteStoreMenuItemFirestore,
   isVerifiedAdminUser,
+  saveStoreMenuItemFirestore,
   setStoreStatusFirestore,
   subscribeAllCidadesAtendidas,
   subscribeMonthlyAiScans,
+  subscribeStoreMenuItems,
   syncStoreTurboDelivery,
 } from '../firebase';
 import {
@@ -47,12 +50,15 @@ import {
   MasterOfficialStoryInput,
 } from './AdminMasterBoostsAndStories';
 import { AdminMasterAsaasSection } from './AdminMasterAsaasSection';
+import { AdminMasterCatalogSection } from './AdminMasterCatalogSection';
 import { AdminMasterDivulgacaoSection } from './AdminMasterDivulgacaoSection';
 import { AdminMasterCidades } from './AdminMasterCidades';
 import { AdminMasterDestaques } from './AdminMasterDestaques';
 import { AdminMasterFreeAdsSection } from './AdminMasterFreeAdsSection';
+import { AdminMasterManualPixReviewSection } from './AdminMasterManualPixReviewSection';
 import { AdminMasterMeiSection } from './AdminMasterMeiSection';
 import { AdminMasterMotoboysSection } from './AdminMasterMotoboysSection';
+import { AdminMasterPaymentMethodsSection } from './AdminMasterPaymentMethodsSection';
 import { OwnerIsolatedPanel } from './OwnerIsolatedPanel';
 import { OwnerCouponInput } from './OwnerMenuAndCoupons';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
@@ -61,6 +67,7 @@ import { SaboroBrandLogo } from './SaboroBrandLogo';
 import { MasterAdminRouletteControl } from './roulette/MasterAdminRouletteControl';
 import type { StoreReview } from '../types/reputation';
 import { isDemoStoreId } from '../utils/demoMode';
+import { deleteStorageImageByUrl } from '../utils/imageUpload';
 
 interface AdminMasterPanelProps {
   stores: Restaurant[];
@@ -121,6 +128,8 @@ interface AdminMasterPanelProps {
   onToggleStoreAdsEnabled?: () => void;
   customerVitrineEnabled?: boolean;
   onToggleCustomerVitrine?: (nextEnabled: boolean) => Promise<boolean | void> | boolean | void;
+  businessSignupEnabled?: boolean;
+  onToggleBusinessSignup?: (nextEnabled: boolean) => Promise<boolean | void> | boolean | void;
   platformDemoModeEnabled?: boolean;
   onPlatformDemoModeChanged?: (enabled: boolean) => void;
   freeAdGrants?: Record<string, FreeAdGrantDoc>;
@@ -151,7 +160,7 @@ interface AdminMasterPanelProps {
   onToast: (msg: string) => void;
 }
 
-type MasterSubTab = 'stores' | 'meis' | 'motoboys' | 'launch' | 'boosts' | 'free_ads' | 'stories' | 'popup' | 'divulgacao' | 'payments' | 'settings';
+type MasterSubTab = 'stores' | 'catalog' | 'meis' | 'motoboys' | 'launch' | 'boosts' | 'free_ads' | 'stories' | 'popup' | 'divulgacao' | 'payments' | 'settings';
 
 const CATEGORY_GRADIENTS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Lanches: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
@@ -213,6 +222,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   onToggleStoreAdsEnabled,
   customerVitrineEnabled = false,
   onToggleCustomerVitrine,
+  businessSignupEnabled = true,
+  onToggleBusinessSignup,
   platformDemoModeEnabled = false,
   onPlatformDemoModeChanged,
   freeAdGrants = {},
@@ -267,6 +278,8 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [confirmVitrineTarget, setConfirmVitrineTarget] = useState<boolean | null>(null);
   const [savingVitrineToggle, setSavingVitrineToggle] = useState(false);
   const [vitrineToggleError, setVitrineToggleError] = useState<string | null>(null);
+  const [savingBusinessSignupToggle, setSavingBusinessSignupToggle] = useState(false);
+  const [businessSignupError, setBusinessSignupError] = useState<string | null>(null);
   const [confirmDemoModeTarget, setConfirmDemoModeTarget] = useState<boolean | null>(null);
   const [savingDemoModeToggle, setSavingDemoModeToggle] = useState(false);
   const [demoModeError, setDemoModeError] = useState<string | null>(null);
@@ -283,6 +296,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [monthlyAiScans, setMonthlyAiScans] = useState<AiScanRecord[]>([]);
   const [firestoreCities, setFirestoreCities] = useState<CidadeAtendidaAdminDoc[]>([]);
   const [togglingCity, setTogglingCity] = useState<string | null>(null);
+  const [manualPixPendingFromApi, setManualPixPendingFromApi] = useState<number | null>(null);
   const onDemoModeChangedRef = React.useRef(onPlatformDemoModeChanged);
   onDemoModeChangedRef.current = onPlatformDemoModeChanged;
 
@@ -411,14 +425,32 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     const cardsPending = promoCards.filter(
       (c) => !c.isOfficial && resolveEffectivePromoCardStatus(c) === 'aguardando_aprovacao'
     ).length;
-    return legacyPending + cardsPending;
-  }, [boostRequests, promoCards]);
+    const manualPixFromAds = turbinarAds.filter((ad) => ad.status === 'em_analise').length;
+    const manualPixPending =
+      manualPixPendingFromApi !== null
+        ? Math.max(manualPixPendingFromApi, manualPixFromAds)
+        : manualPixFromAds;
+    return legacyPending + cardsPending + manualPixPending;
+  }, [boostRequests, promoCards, turbinarAds, manualPixPendingFromApi]);
   const openStoresCount = useMemo(() => stores.filter((s) => s.isOpen).length, [stores]);
 
   const inspectedStore = useMemo(
     () => (inspectedStoreId ? stores.find((s) => s.id === inspectedStoreId) || null : null),
     [stores, inspectedStoreId]
   );
+
+  // Sincronização em tempo real do cardápio na nuvem quando o Admin Master inspeciona uma loja
+  useEffect(() => {
+    if (!inspectedStoreId || isDemoStoreId(inspectedStoreId)) return;
+    const unsub = subscribeStoreMenuItems(inspectedStoreId, (cloudItems) => {
+      setStores((prev) =>
+        prev.map((s) =>
+          s.id === inspectedStoreId ? { ...s, menu: cloudItems } : s
+        )
+      );
+    });
+    return () => unsub();
+  }, [inspectedStoreId, setStores]);
 
   const filteredMasterCoupons = useMemo(() => {
     if (couponScopeFilter === 'platform') {
@@ -741,68 +773,150 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           );
         }}
         onAddMenuItem={(newItem: MenuItem) => {
-          setStores((prev) =>
-            prev.map((s) =>
-              s.id === inspectedStore.id ? { ...s, menu: [newItem, ...s.menu] } : s
-            )
-          );
-          onToast('Produto adicionado e sincronizado com o App Cliente!');
+          const itemWithStore: MenuItem = { ...newItem, storeId: inspectedStore.id };
+          void saveStoreMenuItemFirestore(inspectedStore.id, itemWithStore).then((ok) => {
+            if (!ok) {
+              onToast('Erro ao salvar produto na nuvem. Verifique sua conexão e permissões.');
+              return;
+            }
+            const normalized: MenuItem =
+              itemWithStore.trackStock && (itemWithStore.stock ?? 0) <= 0
+                ? { ...itemWithStore, available: false }
+                : itemWithStore;
+            setStores((prev) =>
+              prev.map((s) =>
+                s.id === inspectedStore.id
+                  ? {
+                      ...s,
+                      menu: [normalized, ...s.menu.filter((it) => it.id !== normalized.id)],
+                    }
+                  : s
+              )
+            );
+            onToast('Produto salvo na nuvem e sincronizado com o App Cliente!');
+          });
         }}
         onAddMenuItems={(newItems: MenuItem[]) => {
           if (newItems.length === 0) return;
-          setStores((prev) =>
-            prev.map((s) =>
-              s.id === inspectedStore.id
-                ? { ...s, menu: [...newItems, ...s.menu] }
-                : s
-            )
-          );
-          onToast(
-            newItems.length === 1
-              ? '1 item adicionado ao cardápio!'
-              : `${newItems.length} itens adicionados ao cardápio!`
-          );
+          void Promise.all(
+            newItems.map(async (item) => {
+              const itemWithStore: MenuItem = { ...item, storeId: inspectedStore.id };
+              const ok = await saveStoreMenuItemFirestore(inspectedStore.id, itemWithStore);
+              if (!ok) return null;
+              return itemWithStore.trackStock && (itemWithStore.stock ?? 0) <= 0
+                ? { ...itemWithStore, available: false }
+                : itemWithStore;
+            })
+          ).then((results) => {
+            const saved = results.filter((r): r is MenuItem => r !== null);
+            if (saved.length === 0) {
+              onToast('Não foi possível salvar os produtos na nuvem.');
+              return;
+            }
+            const savedIds = new Set(saved.map((it) => it.id));
+            setStores((prev) =>
+              prev.map((s) =>
+                s.id === inspectedStore.id
+                  ? { ...s, menu: [...saved, ...s.menu.filter((it) => !savedIds.has(it.id))] }
+                  : s
+              )
+            );
+            if (saved.length < newItems.length) {
+              onToast(`${saved.length} de ${newItems.length} itens salvos na nuvem.`);
+            } else {
+              onToast(
+                saved.length === 1
+                  ? '1 item salvo na nuvem!'
+                  : `${saved.length} itens salvos na nuvem!`
+              );
+            }
+          });
         }}
         onUpdateMenuItem={(itemId: string, patch: Partial<MenuItem>) => {
-          setStores((prev) =>
-            prev.map((s) =>
-              s.id === inspectedStore.id
-                ? {
-                    ...s,
-                    menu: s.menu.map((item) =>
-                      item.id === itemId ? { ...item, ...patch } : item
-                    ),
-                  }
-                : s
-            )
-          );
-          onToast('Produto atualizado no cardápio!');
+          const currentItem = inspectedStore.menu.find((item) => item.id === itemId);
+          if (!currentItem) return;
+          const merged: MenuItem = {
+            ...currentItem,
+            ...patch,
+            id: itemId,
+            storeId: inspectedStore.id,
+          };
+          const normalized: MenuItem =
+            merged.trackStock && (merged.stock ?? 0) <= 0
+              ? { ...merged, available: false }
+              : merged;
+          void saveStoreMenuItemFirestore(inspectedStore.id, normalized).then((ok) => {
+            if (!ok) {
+              onToast('Erro ao atualizar produto na nuvem. Tente novamente.');
+              return;
+            }
+            setStores((prev) =>
+              prev.map((s) =>
+                s.id === inspectedStore.id
+                  ? {
+                      ...s,
+                      menu: s.menu.map((item) =>
+                        item.id === itemId ? normalized : item
+                      ),
+                    }
+                  : s
+              )
+            );
+            onToast('Produto atualizado na nuvem!');
+          });
         }}
         onDeleteMenuItem={(itemId: string) => {
-          setStores((prev) =>
-            prev.map((s) =>
-              s.id === inspectedStore.id
-                ? { ...s, menu: s.menu.filter((item) => item.id !== itemId) }
-                : s
-            )
-          );
-          onToast('Produto excluído do cardápio.');
+          const currentItem = inspectedStore.menu.find((item) => item.id === itemId);
+          const oldImageUrl = currentItem?.imageUrl;
+          void deleteStoreMenuItemFirestore(inspectedStore.id, itemId).then((ok) => {
+            if (!ok) {
+              onToast('Erro ao excluir produto da nuvem. Tente novamente.');
+              return;
+            }
+            setStores((prev) =>
+              prev.map((s) =>
+                s.id === inspectedStore.id
+                  ? { ...s, menu: s.menu.filter((item) => item.id !== itemId) }
+                  : s
+              )
+            );
+            if (oldImageUrl) {
+              void deleteStorageImageByUrl(oldImageUrl, inspectedStore.id);
+            }
+            onToast('Produto excluído da nuvem.');
+          });
         }}
         onToggleMenuItemAvailable={(itemId: string) => {
-          setStores((prev) =>
-            prev.map((s) =>
-              s.id === inspectedStore.id
-                ? {
-                    ...s,
-                    menu: s.menu.map((item) =>
-                      item.id === itemId
-                        ? { ...item, available: item.available === false }
-                        : item
-                    ),
-                  }
-                : s
-            )
-          );
+          const currentItem = inspectedStore.menu.find((item) => item.id === itemId);
+          if (!currentItem) return;
+          const nextAvailable = currentItem.available === false;
+          if (nextAvailable && currentItem.trackStock && (currentItem.stock ?? 0) <= 0) {
+            onToast('Atualize o estoque antes de reativar este produto.');
+            return;
+          }
+          const nextItem: MenuItem = {
+            ...currentItem,
+            available: nextAvailable,
+            storeId: inspectedStore.id,
+          };
+          void saveStoreMenuItemFirestore(inspectedStore.id, nextItem).then((ok) => {
+            if (!ok) {
+              onToast('Erro ao alterar disponibilidade na nuvem.');
+              return;
+            }
+            setStores((prev) =>
+              prev.map((s) =>
+                s.id === inspectedStore.id
+                  ? {
+                      ...s,
+                      menu: s.menu.map((item) =>
+                        item.id === itemId ? nextItem : item
+                      ),
+                    }
+                  : s
+              )
+            );
+          });
         }}
         onUpdateNeighborhoodFees={(nextEntries: StoreNeighborhoodFee[]) => {
           setStores((prev) =>
@@ -930,6 +1044,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
           {[
             { id: 'stores' as const, label: '🏪 Rede de Lojas' },
+            { id: 'catalog' as const, label: '📦 Catálogo na Nuvem' },
             { id: 'meis' as const, label: '🏷️ MEIs & Cotas' },
             { id: 'motoboys' as const, label: '🛵 Motoboys' },
             {
@@ -1130,6 +1245,95 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 </div>
               )}
             </div>
+
+            {onToggleBusinessSignup && (
+              <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#EADFCF] shadow-xs space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#6E5C52]">
+                      Tela de Pré-lançamento
+                    </p>
+                    <h2 className="mt-1 text-lg sm:text-xl font-black text-[#1F1713]">
+                      Cadastrar Empresa ("Quero vender no Saborô")
+                    </h2>
+                    <p className="mt-1 text-xs sm:text-sm text-[#6E5C52] leading-relaxed">
+                      Ative ou oculte o botão dourado de cadastro de restaurantes e lojas na tela de pré-lançamento.
+                    </p>
+                  </div>
+
+                  <span
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap shrink-0 ${
+                      businessSignupEnabled
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : 'bg-amber-100 text-amber-900 border border-amber-200'
+                    }`}
+                  >
+                    {businessSignupEnabled ? 'Ativado (Botão visível)' : 'Oculto'}
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-[#FFFDF9] border border-[#EADFCF] p-4 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-[#1F1713]">
+                      {businessSignupEnabled
+                        ? 'Cadastro de empresas aberto'
+                        : 'Cadastro de empresas oculto'}
+                    </p>
+                    <p className="text-xs text-[#6E5C52] mt-0.5 leading-relaxed">
+                      {businessSignupEnabled
+                        ? 'Exibe o botão "Quero vender no Saborô" e o aviso de cadastro aberto em Redenção.'
+                        : 'Esconde o botão de cadastro de lojas na tela inicial de pré-lançamento.'}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={businessSignupEnabled}
+                    aria-label="Ativar ou desativar cadastro de empresas"
+                    disabled={savingBusinessSignupToggle || !isVerifiedAdminUser(authUser)}
+                    onClick={async () => {
+                      if (!isVerifiedAdminUser(authUser)) {
+                        setBusinessSignupError('Somente o Admin Master autenticado pode alterar esta opção.');
+                        return;
+                      }
+                      setSavingBusinessSignupToggle(true);
+                      setBusinessSignupError(null);
+                      try {
+                        const ok = await onToggleBusinessSignup(!businessSignupEnabled);
+                        if (ok === false) {
+                          setBusinessSignupError('Não foi possível salvar a alteração no servidor.');
+                        }
+                      } catch (err) {
+                        setBusinessSignupError(
+                          err instanceof Error ? err.message : 'Erro ao salvar cadastro de empresas.'
+                        );
+                      } finally {
+                        setSavingBusinessSignupToggle(false);
+                      }
+                    }}
+                    className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition-colors cursor-pointer disabled:opacity-60 ${
+                      businessSignupEnabled ? 'bg-emerald-600' : 'bg-[#D6C7B5]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-6 w-6 rounded-full bg-white shadow-sm transition-transform ${
+                        businessSignupEnabled ? 'translate-x-6' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {businessSignupError && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-bold text-red-800"
+                  >
+                    {businessSignupError}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         )}
 
@@ -1343,6 +1547,16 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           </section>
         )}
 
+        {/* ABA CATÁLOGO NA NUVEM */}
+        {masterSubTab === 'catalog' && (
+          <AdminMasterCatalogSection
+            authUser={authUser}
+            stores={stores}
+            onToast={onToast}
+            onInspectStore={(storeId) => setInspectedStoreId(storeId)}
+          />
+        )}
+
         {/* ABA MEIs & COTAS DE DESTAQUE */}
         {masterSubTab === 'meis' && (
           <AdminMasterMeiSection
@@ -1386,6 +1600,13 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   <span>{storeAdsEnabled ? 'Ads Ativado ✓' : 'Ads Desativado'}</span>
                 </button>
               </div>
+            )}
+            {isVerifiedAdminUser(authUser) && (
+              <AdminMasterManualPixReviewSection
+                authUser={authUser}
+                onToast={onToast}
+                onPendingCountChange={setManualPixPendingFromApi}
+              />
             )}
             <AdminMasterBoostsSection
               stores={stores}
@@ -1995,6 +2216,14 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   </p>
                 )}
               </div>
+            )}
+
+            {isVerifiedAdminUser(authUser) && (
+              <AdminMasterPaymentMethodsSection
+                authUser={authUser}
+                onToast={onToast}
+                onPricingSaved={(nextPricing) => onUpdateTurbinarMasterPricing?.(nextPricing)}
+              />
             )}
 
             {isVerifiedAdminUser(authUser) && (

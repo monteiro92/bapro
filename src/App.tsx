@@ -477,6 +477,7 @@ export default function App() {
   const [isProfileSigningOut, setIsProfileSigningOut] = useState(false);
   const [isAccountPhotoModalOpen, setIsAccountPhotoModalOpen] = useState(false);
   const [isCustomerVitrineEnabled, setIsCustomerVitrineEnabled] = useState<boolean>(false);
+  const [isBusinessSignupEnabled, setIsBusinessSignupEnabled] = useState<boolean>(true);
   const [isBusinessSignupOpen, setIsBusinessSignupOpen] = useState<boolean>(false);
   const [isPartnerAuthOpen, setIsPartnerAuthOpen] = useState<boolean>(false);
   const [isPartnerStoreOwner, setIsPartnerStoreOwner] = useState(false);
@@ -1064,12 +1065,7 @@ export default function App() {
     }
     const targetId = openMenuRestaurantId;
     return subscribeStoreMenuItems(targetId, (cloudItems) => {
-      if (cloudItems.length > 0) {
-        cloudMenuHydratedRef.current.add(targetId);
-      }
-      if (cloudItems.length === 0 && !cloudMenuHydratedRef.current.has(targetId)) {
-        return;
-      }
+      cloudMenuHydratedRef.current.add(targetId);
       setStores((prev) =>
         prev.map((store) => (store.id === targetId ? { ...store, menu: cloudItems } : store))
       );
@@ -1182,8 +1178,11 @@ export default function App() {
 
 
   useEffect(() => {
-    return subscribeAppLaunchConfig((remoteEnabled) => {
+    return subscribeAppLaunchConfig((remoteEnabled, remoteBusinessSignupEnabled) => {
       setIsCustomerVitrineEnabled(remoteEnabled);
+      if (typeof remoteBusinessSignupEnabled === 'boolean') {
+        setIsBusinessSignupEnabled(remoteBusinessSignupEnabled);
+      }
     });
   }, []);
 
@@ -1238,7 +1237,7 @@ export default function App() {
       showToast('Somente o Admin Master autenticado pode alterar o status do App Cliente.');
       return false;
     }
-    const result = await saveAppLaunchConfigFirestore(nextEnabled);
+    const result = await saveAppLaunchConfigFirestore(nextEnabled, isBusinessSignupEnabled);
     if (!result.ok) {
       showToast(result.error || 'Não foi possível salvar o status do App Cliente no servidor.');
       return false;
@@ -1253,6 +1252,25 @@ export default function App() {
       nextEnabled
         ? 'App Cliente ativado para todos os usuários!'
         : 'App voltou para a tela de Pré-lançamento.'
+    );
+    return true;
+  };
+
+  const handleToggleBusinessSignup = async (nextEnabled: boolean): Promise<boolean> => {
+    if (!isVerifiedAdminUser(authUser)) {
+      showToast('Somente o Admin Master autenticado pode alterar o cadastro de empresas.');
+      return false;
+    }
+    const result = await saveAppLaunchConfigFirestore(isCustomerVitrineEnabled, nextEnabled);
+    if (!result.ok) {
+      showToast(result.error || 'Não foi possível salvar o status do cadastro de empresas.');
+      return false;
+    }
+    setIsBusinessSignupEnabled(nextEnabled);
+    showToast(
+      nextEnabled
+        ? 'Cadastro de empresas ativado na tela de Pré-lançamento!'
+        : 'Botão "Quero vender no Saborô" ocultado na tela de Pré-lançamento.'
     );
     return true;
   };
@@ -4839,6 +4857,8 @@ export default function App() {
           onToggleStoreAdsEnabled={handleToggleStoreAdsEnabled}
           customerVitrineEnabled={isCustomerVitrineEnabled}
           onToggleCustomerVitrine={handleToggleCustomerVitrine}
+          businessSignupEnabled={isBusinessSignupEnabled}
+          onToggleBusinessSignup={handleToggleBusinessSignup}
           platformDemoModeEnabled={platformDemoModeEnabled}
           onPlatformDemoModeChanged={(enabled) => setPlatformDemoModeEnabled(enabled)}
           freeAdGrants={freeAdGrants}
@@ -5085,7 +5105,14 @@ export default function App() {
         />
       ) : !effectiveCustomerVitrineEnabled ? (
         <PreLaunchRedencaoScreen
-          showBusinessSignup={false}
+          showBusinessSignup={isBusinessSignupEnabled}
+          onOpenBusinessSignup={() => {
+            if (isStoreOwner) {
+              handleOpenPartnerPortal();
+            } else {
+              setIsBusinessSignupOpen(true);
+            }
+          }}
           onOpenMotoboy={() => {
             setIsSaboroMotoboyOpen(true);
           }}

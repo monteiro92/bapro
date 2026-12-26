@@ -13,16 +13,22 @@ export type RestaurantId = string;
 
 export interface MenuItem {
   id: string;
+  storeId?: string;
   name: string;
   description: string;
   price: number;
   category?: string;
   tag?: string;
   available?: boolean;
+  trackStock?: boolean;
+  stock?: number;
   imageUrl?: string;
   offerPrice?: number;
   offerLabel?: string;
   isOfferActive?: boolean;
+  createdAt?: string;
+  updatedAt?: unknown;
+  updatedByUid?: string;
 }
 
 export type BranchOrderStatus =
@@ -90,11 +96,30 @@ export type BoostStatus = 'inativo' | 'aguardando_aprovacao' | 'ativo' | 'pausad
 
 export type TurbinarAdStatus =
   | 'aguardando_pagamento'
+  | 'em_analise'
   | 'no_ar'
+  | 'recusado'
   | 'pausado'
   | 'expirado'
   | 'cancelado'
   | 'encerrado';
+
+export type AdPaymentMethod = 'asaas' | 'manual_pix';
+
+export interface AdPaymentMethodsConfig {
+  asaasEnabled: boolean;
+  manualPixEnabled: boolean;
+  pixKey: string;
+  receiverName: string;
+  allowedPeriodsDays: number[];
+  updatedAt?: string | null;
+  updatedByEmail?: string | null;
+}
+
+export interface PublicAdPaymentMethodsConfig extends AdPaymentMethodsConfig {
+  enabledMethods: AdPaymentMethod[];
+  pricing?: TurbinarMasterPricing;
+}
 
 export interface TurbinarAdDoc {
   id: string;
@@ -104,7 +129,9 @@ export interface TurbinarAdDoc {
   spaceTitle: string;
   subtitle?: string;
   amount: number;
+  periodDays?: number;
   durationHours: number;
+  paymentMethod?: AdPaymentMethod;
   status: TurbinarAdStatus;
   paymentId: string;
   paymentStatus:
@@ -115,13 +142,23 @@ export interface TurbinarAdDoc {
     | 'REFUNDED'
     | 'DELETED';
   pixPayload: string;
+  pixReceiverName?: string;
   pixQrEncodedImage?: string | null;
   qrPayload?: string;
   qrEncodedImage?: string | null;
   qrExpiresAt: string;
+  receiptFileName?: string;
+  receiptMimeType?: string;
+  receiptSizeBytes?: number;
+  receiptUploadedAt?: string;
+  rejectionReason?: string;
+  reviewedAt?: string;
+  reviewedByEmail?: string;
+  bankStatementVerified?: boolean;
   createdAt: string;
   confirmedAt?: string;
   expiresAt?: string;
+  expiredAt?: string;
   pausedRemainingMs?: number;
   linkedPromoCardId?: string;
   linkedStoryId?: string;

@@ -12,6 +12,7 @@ import {
   PauseCircle,
   QrCode,
   RefreshCw,
+  Upload,
   X,
   XCircle,
 } from 'lucide-react';
@@ -46,6 +47,7 @@ import {
   PromoCardThemeKey,
   PromoCarouselCard,
   PromoStory,
+  PublicAdPaymentMethodsConfig,
   Restaurant,
   TurbinarAdDoc,
   TurbinarAdStatus,
@@ -65,7 +67,10 @@ type TurbinarSpaceKey =
   | 'vitrine_gratis'
   | 'pacote_completo';
 
-type SheetStep = 'config' | 'payment' | 'confirmation';
+type SheetStep = 'config' | 'payment' | 'confirmation' | 'manual_submitted';
+
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
+const ALLOWED_RECEIPT_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 
 interface ActivePixChargeState {
   adId: string;
@@ -288,6 +293,50 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
   const [formError, setFormError] = useState('');
   const [creatingCharge, setCreatingCharge] = useState(false);
 
+  // Payment methods config loaded from server (only shows enabled methods)
+  const [paymentConfig, setPaymentConfig] = useState<PublicAdPaymentMethodsConfig>({
+    asaasEnabled: true,
+    manualPixEnabled: false,
+    enabledMethods: ['asaas'],
+    pixKey: '',
+    receiverName: '',
+    allowedPeriodsDays: [2, 7, 15, 30],
+  });
+  const [selectedPeriodDays, setSelectedPeriodDays] = useState<number>(7);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'asaas' | 'manual_pix'>('asaas');
+  const [manualPixKeyCopied, setManualPixKeyCopied] = useState(false);
+  const [receiptFile, setReceiptFile] = useState<{
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    dataBase64: string;
+  } | null>(null);
+  const [manualSubmitSummary, setManualSubmitSummary] = useState<{
+    adId: string;
+    amount: number;
+    periodDays: number;
+    spaceTitle: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch('/api/ads/payment-config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: PublicAdPaymentMethodsConfig | null) => {
+        if (cancelled || !data) return;
+        setPaymentConfig(data);
+        if (data.asaasEnabled && !data.manualPixEnabled) {
+          setSelectedPaymentMethod('asaas');
+        } else if (!data.asaasEnabled && data.manualPixEnabled) {
+          setSelectedPaymentMethod('manual_pix');
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // CPF/CNPJ state (only asked if missing on store profile)
   const storedValidCpfCnpj = useMemo(
     () => (isValidCpfCnpj(store.cpfCnpj || '') ? digitsOnly(store.cpfCnpj || '') : ''),
@@ -348,6 +397,29 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
     [catalogRows, activeSpaceKey]
   );
 
+  const activeBaseDays = useMemo(() => {
+    if (!activeSpaceKey) return 7;
+    if (activeSpaceKey === 'story_48h') return 2;
+    if (activeSpaceKey === 'card_142x188') return cardDurationDays || 7;
+    return 7;
+  }, [activeSpaceKey, cardDurationDays]);
+
+  const availablePeriodOptions = useMemo(() => {
+    const base = paymentConfig.allowedPeriodsDays?.length
+      ? paymentConfig.allowedPeriodsDays
+      : [2, 7, 15, 30];
+    return Array.from(new Set([...base, activeBaseDays])).sort((a, b) => a - b);
+  }, [paymentConfig.allowedPeriodsDays, activeBaseDays]);
+
+  // Display estimate matching server calculation formula (server always recalculates & validates!)
+  const computedOrderTotal = useMemo(() => {
+    if (!activeCatalogItem || activeCatalogItem.price === null || activeCatalogItem.price <= 0) {
+      return null;
+    }
+    const raw = activeCatalogItem.price * (selectedPeriodDays / Math.max(1, activeBaseDays));
+    return Math.round((Math.max(0.01, raw) + Number.EPSILON) * 100) / 100;
+  }, [activeCatalogItem, selectedPeriodDays, activeBaseDays]);
+
   const effectiveCardTitle = useMemo(() => {
     if (cardVariant === 'coupon') {
       return sanitizePromoCardTitle(
@@ -378,7 +450,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
       if (effStatus === 'aguardando_pagamento' && Number.isFinite(qrExpMs) && qrExpMs <= now) {
         effStatus = 'expirado';
       } else if (effStatus === 'no_ar' && Number.isFinite(adExpMs) && adExpMs <= now) {
-        effStatus = 'encerrado';
+        effStatus = 'expirado';
       }
 
       if (effStatus === 'no_ar') {
@@ -554,11 +626,16 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
 
   const resumo = useMemo(() => {
     const noAr = myAds.filter((item) => item.status === 'no_ar').length;
-    const aguardando = myAds.filter((item) => item.status === 'aguardando_pagamento').length;
+    const aguardando = myAds.filter(
+      (item) => item.status === 'aguardando_pagamento' || item.status === 'em_analise'
+    ).length;
     const investido = myAds
       .filter(
         (item) =>
-          (item.status === 'no_ar' || item.status === 'pausado' || item.status === 'encerrado') &&
+          (item.status === 'no_ar' ||
+            item.status === 'pausado' ||
+            item.status === 'encerrado' ||
+            (item.status === 'expirado' && Boolean(item.turbinarAd?.confirmedAt))) &&
           !item.isFreeTrial &&
           typeof item.value === 'number' &&
           item.value > 0
@@ -665,7 +742,16 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
     setActiveCharge(null);
     setFormError('');
     setPixCopied(false);
+    setManualPixKeyCopied(false);
+    setReceiptFile(null);
+    setManualSubmitSummary(null);
     setPaymentError('');
+    setSelectedPeriodDays(spaceKey === 'story_48h' ? 2 : spaceKey === 'card_142x188' ? cardDurationDays || 7 : 7);
+    if (paymentConfig.asaasEnabled && !paymentConfig.manualPixEnabled) {
+      setSelectedPaymentMethod('asaas');
+    } else if (!paymentConfig.asaasEnabled && paymentConfig.manualPixEnabled) {
+      setSelectedPaymentMethod('manual_pix');
+    }
     if (storedValidCpfCnpj) {
       setCpfCnpjInput(formatCpfCnpj(storedValidCpfCnpj));
     }
@@ -956,6 +1042,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
         body: JSON.stringify({
           storeId: store.id,
           spaceId: activeSpaceKey,
+          periodDays: selectedPeriodDays,
           cpfCnpj: cpfCnpjDigits,
           ...(storyDraftPayload ? { storyDraft: storyDraftPayload } : {}),
           ...(promoCardPayload ? { promoCard: promoCardPayload } : {}),
@@ -1003,6 +1090,161 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
       setSheetStep('payment');
     } catch {
       setFormError('Falha de conexão com o servidor de pagamentos PIX.');
+    } finally {
+      setCreatingCharge(false);
+    }
+  };
+
+  const handleCopyManualPixKey = async () => {
+    if (!paymentConfig.pixKey) return;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(paymentConfig.pixKey);
+      }
+      setManualPixKeyCopied(true);
+      onToast('Chave Pix copiada.');
+      window.setTimeout(() => setManualPixKeyCopied(false), 2400);
+    } catch {
+      onToast('Copie a chave Pix exibida acima.');
+    }
+  };
+
+  const handleReceiptFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError('');
+    const mime = (file.type || '').toLowerCase() === 'image/jpg' ? 'image/jpeg' : (file.type || '').toLowerCase();
+    if (!ALLOWED_RECEIPT_MIMES.includes(mime)) {
+      setFormError('Formato inválido. Envie imagem (JPG, PNG, WebP) ou PDF.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_RECEIPT_BYTES) {
+      setFormError('O comprovante ultrapassa o limite máximo de 5 MB.');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result) {
+        setFormError('Não foi possível ler o arquivo selecionado.');
+        return;
+      }
+      setReceiptFile({
+        fileName: file.name,
+        mimeType: mime,
+        sizeBytes: file.size,
+        dataBase64: result,
+      });
+    };
+    reader.onerror = () => {
+      setFormError('Erro ao ler o comprovante.');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleSubmitManualPix = async () => {
+    if (!activeSpaceKey || !activeCatalogItem) return;
+    if (onEnsureNotBlocked && !onEnsureNotBlocked()) return;
+    setFormError('');
+
+    if (activeCatalogItem.price === null || activeCatalogItem.price <= 0) {
+      setFormError('Este espaço ainda aguarda definição de preço pelo Admin Master.');
+      return;
+    }
+    if (!receiptFile) {
+      setFormError('Anexe o comprovante de pagamento (imagem ou PDF, até 5 MB).');
+      return;
+    }
+
+    let storyDraftPayload: DemoAdArtifactsPayload['storyDraft'] | undefined;
+    let promoCardPayload: Record<string, unknown> | undefined;
+
+    if (activeSpaceKey === 'story_48h') {
+      if (!storyTitle.trim() || !storyImageUrl.trim()) {
+        setFormError('Informe o título da oferta e selecione uma imagem 9:16.');
+        return;
+      }
+      storyDraftPayload = {
+        title: storyTitle.trim(),
+        subtitle: storySubtitle.trim() || undefined,
+        badgeText: storyBadge.trim() || 'Oferta',
+        priceLabel: storyPriceLabel.trim() || undefined,
+        couponCode: storyCouponCode.trim().toUpperCase() || undefined,
+        imageUrl: storyImageUrl.trim(),
+      };
+    }
+
+    if (activeSpaceKey === 'card_142x188' || activeSpaceKey === 'pacote_completo') {
+      const built = buildPromoCardInput();
+      if (!built) return;
+      promoCardPayload = built;
+    }
+
+    if (activeSpaceKey === 'pacote_completo') {
+      if (!bannerHeadline.trim()) {
+        setFormError('Informe a chamada do Banner em Destaque (Topo).');
+        return;
+      }
+      if (!vitrineComboText.trim()) {
+        setFormError('Informe a oferta para a Vitrine Entrega Grátis.');
+        return;
+      }
+    }
+
+    if (isDemoMode) {
+      setFormError('No modo demonstração não é possível enviar comprovantes reais.');
+      return;
+    }
+
+    const activeUser = getAuthUser();
+    if (!activeUser || activeUser.isAnonymous) {
+      setFormError('Faça login com sua conta de loja para enviar o comprovante.');
+      return;
+    }
+
+    setCreatingCharge(true);
+    try {
+      const token = await activeUser.getIdToken();
+      const res = await fetch('/api/turbinar/manual-pix', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Firebase-Auth': token,
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          spaceId: activeSpaceKey,
+          periodDays: selectedPeriodDays,
+          ...(storyDraftPayload ? { storyDraft: storyDraftPayload } : {}),
+          ...(promoCardPayload ? { promoCard: promoCardPayload } : {}),
+          ...(bannerHeadline.trim() ? { bannerHeadline: bannerHeadline.trim() } : {}),
+          ...(fomeDeliveryNote.trim() ? { fomeDeliveryNote: fomeDeliveryNote.trim() } : {}),
+          ...(vitrineComboText.trim() ? { vitrineComboText: vitrineComboText.trim() } : {}),
+          receipt: {
+            fileName: receiptFile.fileName,
+            mimeType: receiptFile.mimeType,
+            dataBase64: receiptFile.dataBase64,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFormError(data?.error || 'Não foi possível enviar o comprovante.');
+        return;
+      }
+      setManualSubmitSummary({
+        adId: String(data.adId || ''),
+        amount: Number(data.amount || computedOrderTotal || 0),
+        periodDays: Number(data.periodDays || selectedPeriodDays),
+        spaceTitle: String(data.spaceTitle || activeCatalogItem.name),
+      });
+      setSheetStep('manual_submitted');
+      onToast('Comprovante enviado para análise do Admin Master!');
+    } catch {
+      setFormError('Falha de conexão ao enviar o comprovante.');
     } finally {
       setCreatingCharge(false);
     }
@@ -1253,13 +1495,32 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                           <span>Aguardando pagamento</span>
                         </span>
                       )}
+                      {item.status === 'em_analise' && (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+                          <Clock className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                          <span>Em análise</span>
+                        </span>
+                      )}
                       {item.status === 'no_ar' && (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1E7A3E] tabular-nums">
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
                           <span>
-                            No ar ({item.remainingLabel || '7 dias restantes'})
+                            Ativo ({item.remainingLabel || '7 dias restantes'})
                           </span>
                         </span>
+                      )}
+                      {item.status === 'recusado' && (
+                        <div className="space-y-0.5">
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C62F2B]">
+                            <XCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                            <span>Recusado</span>
+                          </span>
+                          {item.turbinarAd?.rejectionReason && (
+                            <p className="text-[11px] text-[#C62F2B] leading-snug">
+                              Motivo: {item.turbinarAd.rejectionReason}
+                            </p>
+                          )}
+                        </div>
                       )}
                       {item.status === 'pausado' && (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#5A5048]">
@@ -1267,21 +1528,16 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                           <span>Pausado</span>
                         </span>
                       )}
-                      {item.status === 'expirado' && (
+                      {(item.status === 'expirado' || item.status === 'encerrado') && (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C62F2B]">
                           <Clock className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-                          <span>Expirado</span>
+                          <span>Vencido</span>
                         </span>
                       )}
                       {item.status === 'cancelado' && (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C62F2B]">
                           <XCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
                           <span>Cancelado</span>
-                        </span>
-                      )}
-                      {item.status === 'encerrado' && (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#5A5048]">
-                          <span>Encerrado</span>
                         </span>
                       )}
                     </div>
@@ -1299,7 +1555,9 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                 </div>
 
                 {item.turbinarAd &&
-                  (item.status === 'aguardando_pagamento' || item.status === 'expirado') && (
+                  item.turbinarAd.paymentMethod !== 'manual_pix' &&
+                  (item.status === 'aguardando_pagamento' ||
+                    (item.status === 'expirado' && !item.turbinarAd.confirmedAt)) && (
                     <button
                       type="button"
                       onClick={() => reopenPendingAdCharge(item.turbinarAd!)}
@@ -1340,7 +1598,9 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                       ? 'Configurar anúncio'
                       : sheetStep === 'payment'
                         ? 'Pagamento automático via PIX'
-                        : 'Pagamento confirmado'}
+                        : sheetStep === 'manual_submitted'
+                          ? 'Comprovante enviado'
+                          : 'Pagamento confirmado'}
                   </p>
                   <h3 className="text-base font-bold text-[#1F1A17] truncate">
                     {activeCatalogItem.name}
@@ -1957,33 +2217,182 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                   </div>
                 )}
 
-              {/* CPF/CNPJ da loja antes da primeira compra (oculto no MODO DEMO) */}
-              {sheetStep === 'config' && !isDemoMode && !storedValidCpfCnpj && (
-                <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 space-y-2">
-                  <label
-                    htmlFor="turbinar-cpf-cnpj"
-                    className="block text-xs font-bold text-[#1F1A17]"
-                  >
-                    CPF ou CNPJ da loja (para emitir o PIX)
-                  </label>
-                  <p className="text-[11px] text-[#5A5048] leading-snug">
-                    Solicitado apenas nesta primeira compra e salvo no perfil da sua loja.
-                  </p>
-                  <input
-                    id="turbinar-cpf-cnpj"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={18}
-                    value={cpfCnpjInput}
-                    onChange={(e) => {
-                      setCpfCnpjInput(formatCpfCnpj(e.target.value));
-                      if (formError) setFormError('');
-                    }}
-                    placeholder="000.000.000-00 ou 00.000.000/0000-00"
-                    className="w-full min-h-[44px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-sm font-semibold tabular-nums text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
-                  />
+              {/* PERÍODO, VALOR TOTAL & FORMA DE PAGAMENTO */}
+              {sheetStep === 'config' && (
+                <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 space-y-3">
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-bold text-[#1F1A17]">Período de contratação</p>
+                    <div className="flex flex-wrap gap-2">
+                      {availablePeriodOptions.map((days) => {
+                        const active = selectedPeriodDays === days;
+                        return (
+                          <button
+                            key={days}
+                            type="button"
+                            onClick={() => setSelectedPeriodDays(days)}
+                            className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold tabular-nums transition cursor-pointer ${
+                              active
+                                ? 'bg-[#C62F2B] text-white'
+                                : 'bg-white border border-[#E9DCC8] text-[#1F1A17]'
+                            }`}
+                          >
+                            {days === 1 ? '1 dia' : `${days} dias`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-[#E9DCC8]">
+                    <span className="text-xs font-semibold text-[#5A5048]">Valor total</span>
+                    <span className="text-lg font-extrabold text-[#1F1A17] tabular-nums">
+                      {computedOrderTotal !== null ? formatBRL(computedOrderTotal) : 'A definir'}
+                    </span>
+                  </div>
+
+                  {(paymentConfig.asaasEnabled || paymentConfig.manualPixEnabled) && (
+                    <div className="space-y-1.5 pt-2 border-t border-[#E9DCC8]">
+                      <p className="text-xs font-bold text-[#1F1A17]">Forma de pagamento</p>
+                      <div className="grid grid-cols-1 gap-2">
+                        {paymentConfig.asaasEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedPaymentMethod('asaas');
+                              setFormError('');
+                            }}
+                            className={`min-h-[44px] px-3.5 py-2.5 rounded-2xl text-left border text-xs transition cursor-pointer ${
+                              selectedPaymentMethod === 'asaas'
+                                ? 'bg-white border-[#C62F2B] text-[#1F1A17] shadow-xs'
+                                : 'bg-white/60 border-[#E9DCC8] text-[#5A5048]'
+                            }`}
+                          >
+                            <p className="font-bold">Asaas — PIX automático</p>
+                            <p className="text-[11px] opacity-80">
+                              Liberação automática após confirmação bancária.
+                            </p>
+                          </button>
+                        )}
+                        {paymentConfig.manualPixEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedPaymentMethod('manual_pix');
+                              setFormError('');
+                            }}
+                            className={`min-h-[44px] px-3.5 py-2.5 rounded-2xl text-left border text-xs transition cursor-pointer ${
+                              selectedPaymentMethod === 'manual_pix'
+                                ? 'bg-white border-[#C62F2B] text-[#1F1A17] shadow-xs'
+                                : 'bg-white/60 border-[#E9DCC8] text-[#5A5048]'
+                            }`}
+                          >
+                            <p className="font-bold">Pix manual — Enviar comprovante</p>
+                            <p className="text-[11px] opacity-80">
+                              Ativado após conferência do Admin Master.
+                            </p>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
+
+              {/* DADOS DO PIX MANUAL E ANEXO DE COMPROVANTE */}
+              {sheetStep === 'config' &&
+                selectedPaymentMethod === 'manual_pix' &&
+                paymentConfig.manualPixEnabled && (
+                  <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 space-y-3">
+                    <div className="space-y-1 text-xs">
+                      <p className="font-bold text-[#1F1A17]">Transfira via Pix para:</p>
+                      <p className="text-[#5A5048]">
+                        Recebedor:{' '}
+                        <strong className="text-[#1F1A17]">{paymentConfig.receiverName}</strong>
+                      </p>
+                      <p className="text-[#5A5048]">
+                        Valor:{' '}
+                        <strong className="text-[#1F1A17] tabular-nums">
+                          {computedOrderTotal !== null ? formatBRL(computedOrderTotal) : '-'}
+                        </strong>
+                      </p>
+                    </div>
+
+                    <div className="bg-white rounded-2xl border border-[#E9DCC8] p-3 flex items-center justify-between gap-2">
+                      <span className="text-xs font-mono text-[#1F1A17] break-all select-all">
+                        {paymentConfig.pixKey}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyManualPixKey()}
+                        className="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-[11px] font-bold text-[#1F1A17] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {manualPixKeyCopied ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#1E7A3E]" />
+                            <span>Copiada</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5 text-[#C62F2B]" />
+                            <span>Copiar chave Pix</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-[#1F1A17]">
+                        Comprovante de pagamento (JPG, PNG, WebP ou PDF · máx. 5 MB)
+                      </label>
+                      <label className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-white border border-dashed border-[#C62F2B]/50 hover:border-[#C62F2B] text-xs font-semibold text-[#1F1A17] flex items-center justify-center gap-2 cursor-pointer">
+                        <Upload className="w-4 h-4 text-[#C62F2B]" />
+                        <span className="truncate">
+                          {receiptFile
+                            ? `${receiptFile.fileName} (${(receiptFile.sizeBytes / 1024).toFixed(0)} KB)`
+                            : 'Anexar comprovante'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          onChange={handleReceiptFileSelected}
+                          className="sr-only"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+              {/* CPF/CNPJ da loja antes da primeira compra Asaas (oculto no MODO DEMO e Pix manual) */}
+              {sheetStep === 'config' &&
+                selectedPaymentMethod === 'asaas' &&
+                paymentConfig.asaasEnabled &&
+                !isDemoMode &&
+                !storedValidCpfCnpj && (
+                  <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 space-y-2">
+                    <label
+                      htmlFor="turbinar-cpf-cnpj"
+                      className="block text-xs font-bold text-[#1F1A17]"
+                    >
+                      CPF ou CNPJ da loja (para emitir o PIX)
+                    </label>
+                    <p className="text-[11px] text-[#5A5048] leading-snug">
+                      Solicitado apenas nesta primeira compra e salvo no perfil da sua loja.
+                    </p>
+                    <input
+                      id="turbinar-cpf-cnpj"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={18}
+                      value={cpfCnpjInput}
+                      onChange={(e) => {
+                        setCpfCnpjInput(formatCpfCnpj(e.target.value));
+                        if (formError) setFormError('');
+                      }}
+                      placeholder="000.000.000-00 ou 00.000.000/0000-00"
+                      className="w-full min-h-[44px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-sm font-semibold tabular-nums text-[#1F1A17] focus:outline-none focus:border-[#C62F2B]"
+                    />
+                  </div>
+                )}
 
               {formError && sheetStep === 'config' && (
                 <p className="text-xs font-semibold text-[#C62F2B]">{formError}</p>
@@ -2136,6 +2545,47 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                   </div>
                 </div>
               )}
+              {/* ETAPA DE COMPROVANTE ENVIADO (PIX MANUAL) */}
+              {sheetStep === 'manual_submitted' && manualSubmitSummary && (
+                <div className="py-5 text-center space-y-4">
+                  <div className="w-14 h-14 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+                    <Clock className="w-8 h-8" strokeWidth={2.2} />
+                  </div>
+                  <div className="space-y-1">
+                    <h4 className="text-lg font-bold text-[#1F1A17]">
+                      Comprovante em análise
+                    </h4>
+                    <p className="text-xs text-[#5A5048] leading-relaxed">
+                      O Admin Master foi notificado e conferirá o valor no extrato bancário.
+                      Assim que confirmado, o prazo de vigência começará a contar.
+                    </p>
+                  </div>
+                  <div className="rounded-[24px] bg-[#FDF6EC] border border-[#E9DCC8] p-4 text-left space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#5A5048]">Espaço</span>
+                      <span className="font-semibold text-[#1F1A17] text-right">
+                        {manualSubmitSummary.spaceTitle}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#5A5048]">Período</span>
+                      <span className="font-semibold text-[#1F1A17] tabular-nums">
+                        {manualSubmitSummary.periodDays} dia(s)
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#5A5048]">Valor</span>
+                      <span className="font-bold text-[#1F1A17] tabular-nums">
+                        {formatBRL(manualSubmitSummary.amount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#5A5048]">Status</span>
+                      <span className="font-semibold text-amber-700">Em análise</span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Rodapé do Bottom Sheet */}
@@ -2147,22 +2597,33 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                     creatingCharge ||
                     uploadingCardImg ||
                     uploadingStoryImg ||
-                    activeCatalogItem.price === null ||
-                    activeCatalogItem.price <= 0
+                    computedOrderTotal === null ||
+                    computedOrderTotal <= 0 ||
+                    (!paymentConfig.asaasEnabled && !paymentConfig.manualPixEnabled)
                   }
-                  onClick={() => void handleCreatePixCharge()}
+                  onClick={() =>
+                    void (selectedPaymentMethod === 'manual_pix' && paymentConfig.manualPixEnabled
+                      ? handleSubmitManualPix()
+                      : handleCreatePixCharge())
+                  }
                   className="w-full min-h-[44px] px-5 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
                 >
                   {creatingCharge ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
-                      <span>Gerando PIX...</span>
+                      <span>
+                        {selectedPaymentMethod === 'manual_pix'
+                          ? 'Enviando comprovante...'
+                          : 'Gerando PIX...'}
+                      </span>
                     </>
-                  ) : activeCatalogItem.price !== null && activeCatalogItem.price > 0 ? (
+                  ) : computedOrderTotal !== null && computedOrderTotal > 0 ? (
                     <span>
-                      {isDemoMode
-                        ? 'Simular PIX Grátis (MODO DEMO)'
-                        : `Pagar ${formatBRL(activeCatalogItem.price)} via PIX`}
+                      {selectedPaymentMethod === 'manual_pix' && paymentConfig.manualPixEnabled
+                        ? `Enviar comprovante (${formatBRL(computedOrderTotal)})`
+                        : isDemoMode
+                          ? 'Simular PIX Grátis (MODO DEMO)'
+                          : `Pagar ${formatBRL(computedOrderTotal)} via PIX`}
                     </span>
                   ) : (
                     <span>Valor a definir pelo Master</span>
@@ -2223,7 +2684,7 @@ export const OwnerTurbinarSection: React.FC<OwnerTurbinarSectionProps> = ({
                 </div>
               )}
 
-              {sheetStep === 'confirmation' && (
+              {(sheetStep === 'confirmation' || sheetStep === 'manual_submitted') && (
                 <button
                   type="button"
                   onClick={handleGoToMyAds}

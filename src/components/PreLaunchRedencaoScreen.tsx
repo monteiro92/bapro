@@ -11,7 +11,7 @@ interface PreLaunchRedencaoScreenProps {
 
 export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = ({
   onOpenBusinessSignup,
-  showBusinessSignup = false,
+  showBusinessSignup = true,
   onOpenMotoboy,
   onEnterDemoMode,
 }) => {

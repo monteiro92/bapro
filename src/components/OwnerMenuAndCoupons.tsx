@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { UploadTask } from 'firebase/storage';
-import { Camera, Image as ImageIcon, RotateCcw, X } from 'lucide-react';
+import { Camera, Download, Image as ImageIcon, RotateCcw, X } from 'lucide-react';
 import {
   formatBRL,
   generateStoreCouponCode,
   QUICK_MENU_IMAGE_PRESETS,
   STORE_COUPON_PERCENT_OPTIONS,
 } from '../data/saboroData';
-import { auth } from '../firebase';
+import { auth, fetchStoreMenuItemsFirestore } from '../firebase';
 import { Coupon, MenuItem } from '../types/saboro';
 import {
   deleteStorageImageByUrl,
@@ -87,7 +87,11 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
   const [name, setName] = useState('');
   const [priceText, setPriceText] = useState('');
   const [description, setDescription] = useState('');
+  const [category, setCategory] = useState('');
   const [tag, setTag] = useState('');
+  const [trackStock, setTrackStock] = useState(false);
+  const [stockText, setStockText] = useState('0');
+  const [exportingBackup, setExportingBackup] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [showUrlField, setShowUrlField] = useState(false);
@@ -196,7 +200,10 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     setName('');
     setPriceText('');
     setDescription('');
+    setCategory('');
     setTag('');
+    setTrackStock(false);
+    setStockText('0');
     setImageUrl('');
     setShowUrlField(false);
     resetErrors();
@@ -210,7 +217,10 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     setName(item.name);
     setPriceText(item.price.toFixed(2).replace('.', ','));
     setDescription(item.description || '');
+    setCategory(item.category || '');
     setTag(item.tag || '');
+    setTrackStock(item.trackStock === true);
+    setStockText(typeof item.stock === 'number' && Number.isFinite(item.stock) ? String(item.stock) : '0');
     setImageUrl(item.imageUrl && !isDataImageUrl(item.imageUrl) ? item.imageUrl : '');
     setShowUrlField(false);
     resetErrors();
@@ -383,16 +393,24 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
 
     const cleanDesc =
       description.trim() || `Preparado na hora em ${storeName}`;
+    const cleanCategory = category.trim() || undefined;
     const cleanTag = tag.trim() || undefined;
+    const parsedStock = Math.max(0, Math.min(1000000, Math.floor(Number(stockText) || 0)));
+    const effectiveAvailable = trackStock && parsedStock <= 0 ? false : (editingItem ? editingItem.available !== false : true);
     const ownerUid = auth.currentUser?.uid || storeId;
 
     if (editingItem) {
       const oldImageUrl = editingItem.imageUrl?.trim() || '';
       onUpdateItem(editingItem.id, {
+        storeId: storeId || editingItem.storeId,
         name: cleanName,
         price: parsedPrice,
         description: cleanDesc,
+        ...(cleanCategory ? { category: cleanCategory } : { category: '' }),
         tag: cleanTag,
+        trackStock,
+        ...(trackStock ? { stock: parsedStock } : {}),
+        available: effectiveAvailable,
         ...(cleanImg ? { imageUrl: cleanImg } : { imageUrl: '' }),
       });
       // Exclui foto antiga do Storage somente após salvar a substituição/remoção
@@ -413,16 +431,54 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
 
     const newItem: MenuItem = {
       id: `item-${Date.now()}`,
+      ...(storeId ? { storeId } : {}),
       name: cleanName,
       description: cleanDesc,
+      ...(cleanCategory ? { category: cleanCategory } : {}),
       price: parsedPrice,
       ...(cleanTag ? { tag: cleanTag } : {}),
+      trackStock,
+      ...(trackStock ? { stock: parsedStock } : {}),
       imageUrl: cleanImg,
-      available: true,
+      available: effectiveAvailable,
+      createdAt: new Date().toISOString(),
     };
     onAddItem(newItem);
     pendingUploadedUrlsRef.current.delete(cleanImg);
     closeSheet(cleanImg);
+  };
+
+  const handleExportCloudBackup = async () => {
+    setExportingBackup(true);
+    try {
+      const cloudList = storeId ? await fetchStoreMenuItemsFirestore(storeId) : items;
+      const exportItems = cloudList.length > 0 ? cloudList : items;
+      const backupPayload = {
+        exportedAt: new Date().toISOString(),
+        source: 'saboro-cloud-firestore',
+        storeId: storeId || '',
+        storeName,
+        totalProducts: exportItems.length,
+        products: exportItems,
+      };
+      const blob = new Blob([JSON.stringify(backupPayload, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const slug = storeName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'loja';
+      a.href = url;
+      a.download = `backup-produtos-${slug}-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      onToast(`Backup exportado com ${exportItems.length} produto(s) da nuvem.`);
+    } catch {
+      onToast('Não foi possível exportar o backup agora.');
+    } finally {
+      setExportingBackup(false);
+    }
   };
 
   const handleConfirmDelete = () => {
@@ -450,6 +506,15 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
             {counts.total} itens · {counts.available} disponíveis · {counts.soldout} esgotados
           </p>
         </div>
+        <button
+          type="button"
+          disabled={exportingBackup}
+          onClick={() => void handleExportCloudBackup()}
+          className="min-h-[38px] px-3 py-1.5 rounded-full bg-white hover:bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#1F1A17] inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+        >
+          <Download className="w-3.5 h-3.5 text-[#C62F2B]" />
+          <span>{exportingBackup ? 'Exportando...' : 'Backup'}</span>
+        </button>
       </div>
 
       {/* Lista de Itens */}
@@ -519,11 +584,31 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                         {formatBRL(item.price)}
                       </p>
                     )}
-                    {item.tag && (
-                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-[#5A5048] text-[10px] font-bold">
-                        {item.tag}
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {item.category && (
+                        <span className="inline-block px-2 py-0.5 rounded-full bg-[#F8F1E6] text-[#5A5048] text-[10px] font-bold">
+                          {item.category}
+                        </span>
+                      )}
+                      {item.tag && (
+                        <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-[#5A5048] text-[10px] font-bold">
+                          {item.tag}
+                        </span>
+                      )}
+                      {item.trackStock && (
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                            typeof item.stock === 'number' && item.stock > 0
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border border-rose-200'
+                          }`}
+                        >
+                          {typeof item.stock === 'number' && item.stock > 0
+                            ? `Estoque: ${item.stock}`
+                            : 'Sem estoque'}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </button>
 
@@ -690,6 +775,61 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                   placeholder="Ingredientes, tamanho, acompanhamentos..."
                   className="w-full px-4 py-2.5 rounded-2xl bg-[#FDF6EC]/45 border border-[#E9DCC8] text-base sm:text-sm text-[#1F1A17] resize-none focus:outline-none focus:border-[#C62F2B] focus:bg-white transition"
                 />
+              </div>
+
+              {/* 3b. Categoria e Controle de Estoque */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="menu-item-category"
+                    className="block text-xs font-bold text-[#1F1A17]"
+                  >
+                    Categoria (opcional)
+                  </label>
+                  <input
+                    id="menu-item-category"
+                    type="text"
+                    maxLength={60}
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    placeholder="Ex: Lanches, Bebidas"
+                    className="w-full min-h-[44px] px-4 py-2 rounded-2xl bg-[#FDF6EC]/45 border border-[#E9DCC8] text-sm font-semibold text-[#1F1A17] focus:outline-none focus:border-[#C62F2B] focus:bg-white transition"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#1F1A17]">Controlar estoque</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={trackStock}
+                      onClick={() => setTrackStock((prev) => !prev)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                        trackStock ? 'bg-[#1E7A3E]' : 'bg-[#D6CBC0]'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform ${
+                          trackStock ? 'translate-x-[22px]' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                  {trackStock && (
+                    <input
+                      id="menu-item-stock"
+                      type="number"
+                      min={0}
+                      max={1000000}
+                      value={stockText}
+                      onChange={(e) => setStockText(e.target.value)}
+                      placeholder="Qtd. disponível"
+                      aria-label="Quantidade em estoque"
+                      className="w-full min-h-[44px] px-4 py-2 rounded-2xl bg-[#FDF6EC]/45 border border-[#E9DCC8] text-sm font-bold tabular-nums text-[#1F1A17] focus:outline-none focus:border-[#C62F2B] focus:bg-white transition"
+                    />
+                  )}
+                </div>
               </div>
 
               {/* 4. Chips de etiqueta (escolha única, opcional) */}

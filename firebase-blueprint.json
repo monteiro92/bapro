@@ -1007,6 +1007,22 @@
         "required": ["id", "title", "message", "audience", "recipientCount", "recipientStoreIds", "sentByUid", "createdAt"]
       },
       "description": "Avisos enviados pelo Admin Master exclusivamente para lojas MEI autorizadas."
+    },
+    "/push_subscriptions/{subId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "maxLength": 128 },
+          "uid": { "type": "string", "maxLength": 128 },
+          "role": { "type": "string", "enum": ["owner", "motoboy", "admin"] },
+          "storeId": { "type": "string", "maxLength": 128 },
+          "endpointHash": { "type": "string", "maxLength": 128 },
+          "active": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "uid", "role", "endpointHash", "active", "updatedAt"]
+      },
+      "description": "Metadados de assinaturas Web Push gerenciados exclusivamente pelo servidor."
     }
   }
 }

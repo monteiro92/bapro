@@ -102,6 +102,10 @@ import {
   buildStoreDedupKey,
   validateAdminImportStoreInput,
 } from './server/cloudStores.js';
+import {
+  WebPushError,
+  createWebPushService,
+} from './server/webPush.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1208,14 +1212,239 @@ async function cancelOrRefundTurbinarPaymentTransaction({ paymentId, verifiedPay
 
 
 const saboroIaLimiter = createIpRateLimiter();
+const pushNotifyLimiter = createIpRateLimiter();
 
 function getFirestoreRestBaseUrl() {
   const dbId = firestoreDatabaseId && firestoreDatabaseId !== '(default)' ? firestoreDatabaseId : '(default)';
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseProjectId)}/databases/${encodeURIComponent(dbId)}/documents`;
 }
 
+const serverWebPushService = createWebPushService({
+  env: process.env,
+  storageFilePath: path.join(__dirname, 'data', 'push_subscriptions.json'),
+  adminDb,
+});
+
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+
+app.get('/api/push/vapid-public-key', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json(serverWebPushService.getPublicKey());
+});
+
+app.post('/api/push/subscribe', requireUser, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    if (req.user.firebase?.sign_in_provider === 'anonymous') {
+      return res.status(403).json({ error: 'Entre com sua conta Google para ativar notificações.' });
+    }
+    const requestedRole = String(req.body?.role || '').trim().toLowerCase();
+    const isAdmin = await isAdminUser(req.user);
+
+    let effectiveRole = 'owner';
+    let effectiveStoreId = req.user.uid;
+
+    if (requestedRole === 'admin') {
+      if (!isAdmin) {
+        return res.status(403).json({ error: 'Permissão exclusiva do Admin Master.' });
+      }
+      effectiveRole = 'admin';
+      effectiveStoreId = '';
+    } else if (requestedRole === 'motoboy') {
+      effectiveRole = 'motoboy';
+      const rawStoreId = String(req.body?.storeId || '').trim();
+      effectiveStoreId = rawStoreId.replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 128);
+      try {
+        const motoSnap = await adminDb.collection('motoboys').doc(req.user.uid).get();
+        if (motoSnap.exists) {
+          const motoData = motoSnap.data() || {};
+          if (typeof motoData.storeId === 'string' && motoData.storeId.trim()) {
+            effectiveStoreId = motoData.storeId.trim().slice(0, 128);
+          }
+        }
+      } catch {
+        // Fallback silencioso se Starter Tier sem IAM server-side
+      }
+    } else if (requestedRole === 'customer') {
+      effectiveRole = 'customer';
+      effectiveStoreId = '';
+    } else {
+      effectiveRole = 'owner';
+      effectiveStoreId = req.user.uid;
+    }
+
+    const result = await serverWebPushService.subscribe({
+      uid: req.user.uid,
+      role: effectiveRole,
+      storeId: effectiveStoreId,
+      promotionsEnabled:
+        typeof req.body?.promotionsEnabled === 'boolean'
+          ? req.body.promotionsEnabled
+          : undefined,
+      subscription: req.body?.subscription,
+    });
+    return res.json(result);
+  } catch (err) {
+    if (err instanceof WebPushError) {
+      return res.status(err.statusCode).json({ errorCode: err.errorCode, error: err.message });
+    }
+    console.error('[web-push] subscribe_error', err?.message || err);
+    return res.status(500).json({ error: 'Não foi possível ativar notificações neste aparelho.' });
+  }
+});
+
+app.post('/api/push/unsubscribe', requireUser, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint : '';
+    const result = await serverWebPushService.unsubscribe({
+      uid: req.user.uid,
+      endpoint,
+    });
+    return res.json(result);
+  } catch (err) {
+    if (err instanceof WebPushError) {
+      return res.status(err.statusCode).json({ errorCode: err.errorCode, error: err.message });
+    }
+    return res.status(500).json({ error: 'Não foi possível desativar notificações.' });
+  }
+});
+
+app.post('/api/push/test', requireUser, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const roleHint = String(req.body?.role || 'owner').trim().toLowerCase();
+    const result = await serverWebPushService.sendTest({
+      uid: req.user.uid,
+      role: roleHint,
+    });
+    if (!result.ok) {
+      const status = result.configured === false ? 503 : 400;
+      return res.status(status).json(result);
+    }
+    return res.json(result);
+  } catch (err) {
+    if (err instanceof WebPushError) {
+      return res.status(err.statusCode).json({ errorCode: err.errorCode, error: err.message });
+    }
+    return res.status(500).json({ error: 'Não foi possível enviar a notificação de teste.' });
+  }
+});
+
+app.post('/api/push/notify', requireUser, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const clientIp =
+      String(req.headers['x-forwarded-for'] || req.ip || 'anonymous')
+        .split(',')[0]
+        .trim() || 'anonymous';
+    const rate = pushNotifyLimiter.checkAndRecord(`push-${clientIp}`);
+    if (!rate.allowed) {
+      return res.status(429).json({ error: 'Muitas notificações em sequência.' });
+    }
+
+    const eventType = String(req.body?.eventType || '').trim();
+    const data = req.body?.data && typeof req.body.data === 'object' ? req.body.data : {};
+    const targetStoreId = String(data.storeId || '').trim();
+    const isAdmin = await isAdminUser(req.user);
+
+    if (eventType === 'delivery_assigned' || eventType === 'order_ready') {
+      if (!isAdmin && targetStoreId !== req.user.uid) {
+        return res.status(403).json({ error: 'Acesso negado para notificar entregadores de outra loja.' });
+      }
+    } else if (eventType === 'customer_order_status') {
+      if (!isAdmin && targetStoreId !== req.user.uid) {
+        return res.status(403).json({ error: 'Acesso negado para notificar cliente de outra loja.' });
+      }
+      if (!data.customerUid || typeof data.customerUid !== 'string') {
+        return res.status(400).json({ error: 'Cliente do pedido não informado.' });
+      }
+    } else if (eventType === 'mei_queue_new') {
+      if (!isAdmin && targetStoreId && targetStoreId !== req.user.uid) {
+        return res.status(403).json({ error: 'Acesso negado.' });
+      }
+    } else if (eventType === 'new_store') {
+      if (!isAdmin && targetStoreId !== req.user.uid) {
+        return res.status(403).json({ error: 'Acesso negado.' });
+      }
+    } else if (eventType !== 'new_order' && eventType !== 'order_cancelled') {
+      return res.status(400).json({ error: 'Evento de notificação inválido.' });
+    }
+
+    const result = await serverWebPushService.sendEvent({
+      eventType,
+      data: {
+        storeId: data.storeId,
+        storeName: data.storeName,
+        city: data.city,
+        orderId: data.orderId,
+        orderCode: data.orderCode,
+        entryId: data.entryId,
+        motoboyUid: data.motoboyUid,
+        customerUid: data.customerUid,
+        customerStatus: data.customerStatus,
+      },
+      dedupKey: typeof req.body?.dedupKey === 'string' ? req.body.dedupKey.slice(0, 140) : '',
+    });
+    return res.json(result);
+  } catch (err) {
+    if (err instanceof WebPushError) {
+      return res.status(err.statusCode).json({ errorCode: err.errorCode, error: err.message });
+    }
+    console.error('[web-push] notify_error', err?.message || err);
+    return res.status(500).json({ error: 'Não foi possível disparar a notificação.' });
+  }
+});
+
+app.get('/api/push/preferences', requireUser, (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.json(serverWebPushService.getPreferences({ uid: req.user.uid }));
+});
+
+app.post('/api/push/preferences', requireUser, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const enabled = req.body?.promotionsEnabled === true;
+    const result = await serverWebPushService.setPromotionsPreference({
+      uid: req.user.uid,
+      enabled,
+    });
+    return res.json(result);
+  } catch (err) {
+    if (err instanceof WebPushError) {
+      return res.status(err.statusCode).json({ errorCode: err.errorCode, error: err.message });
+    }
+    return res.status(500).json({ error: 'Não foi possível atualizar suas preferências.' });
+  }
+});
+
+app.get('/api/admin/push/broadcast-stats', requireUser, requireAdmin, (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.json(serverWebPushService.getBroadcastStats());
+});
+
+app.post('/api/admin/push/broadcast', requireUser, requireAdmin, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const result = await serverWebPushService.sendBroadcast({
+      title: req.body?.title,
+      message: req.body?.message,
+      isPromotion: req.body?.isPromotion !== false,
+      confirmed: req.body?.confirmed === true,
+    });
+    if (!result.ok && result.configured === false) {
+      return res.status(503).json(result);
+    }
+    return res.json(result);
+  } catch (err) {
+    if (err instanceof WebPushError) {
+      return res.status(err.statusCode).json({ errorCode: err.errorCode, error: err.message });
+    }
+    console.error('[web-push] broadcast_error', err?.message || err);
+    return res.status(500).json({ error: 'Não foi possível enviar a notificação para os usuários.' });
+  }
+});
 
 app.post('/api/saboro-ia', async (req, res) => {
   const startedAt = Date.now();
@@ -2970,6 +3199,15 @@ app.post('/api/mei/queue', requireUser, async (req, res) => {
       displayName: req.user.name || '',
       input: req.body?.profile || null,
     });
+    void serverWebPushService.sendEvent({
+      eventType: 'mei_queue_new',
+      data: {
+        storeId: req.user.uid,
+        entryId: result?.entry?.id || req.user.uid,
+        storeName: result?.entry?.storeName || req.body?.profile?.storeName || 'Loja MEI',
+        city: result?.entry?.city || req.body?.profile?.city || 'Redenção - PA',
+      },
+    }).catch(() => {});
     return res.status(201).json(result);
   } catch (error) {
     if (error instanceof MeiProgramError) {
@@ -3164,6 +3402,17 @@ app.post('/api/admin/cloud-sync/import-store', requireUser, requireAdmin, async 
     }
 
     await batch.commit();
+
+    if (!deduplicated) {
+      void serverWebPushService.sendEvent({
+        eventType: 'new_store',
+        data: {
+          storeId: targetId,
+          storeName: validated.name,
+          city: validated.city,
+        },
+      }).catch(() => {});
+    }
 
     return res.status(deduplicated ? 200 : 201).json({
       ok: true,

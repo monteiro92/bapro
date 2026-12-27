@@ -23,6 +23,7 @@ interface AdminOrderCardProps {
   pedido: AdminOrderCardPedido;
   lojaNome: string;
   onStatusChange: (orderId: string, novoStatus: AdminOrderLifecycleStatus) => void;
+  onMarkPreparing?: (orderId: string) => void;
   onPrintOrder?: () => void;
   onToast: (msg: string) => void;
 }
@@ -42,6 +43,7 @@ export const AdminOrderCard: React.FC<AdminOrderCardProps> = ({
   pedido,
   lojaNome,
   onStatusChange,
+  onMarkPreparing,
   onPrintOrder,
   onToast,
 }) => {
@@ -208,7 +210,18 @@ export const AdminOrderCard: React.FC<AdminOrderCardProps> = ({
         )}
 
         {normalizedStatus === 'pix_recebido' && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {onMarkPreparing && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => onMarkPreparing(pedido.id)}
+                className="px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-95 min-h-[42px] disabled:opacity-60 cursor-pointer"
+              >
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>Em preparo</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={loading}

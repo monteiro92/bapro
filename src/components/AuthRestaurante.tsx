@@ -14,6 +14,7 @@ import {
   subscribeAuthState,
   syncPublicStoreMirrorFirestore,
 } from '../firebase';
+import { triggerServerPushNotification } from '../utils/webPushClient';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 import { formatCnpjInput, isValidCnpjClient } from './StoreMeiSection';
 
@@ -119,6 +120,11 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
         category: 'Restaurantes',
         isOpen: true,
         bloqueada: false,
+      });
+      void triggerServerPushNotification('new_store', {
+        storeId: targetUser.uid,
+        storeName: cleanNome,
+        city: resolvedCidade,
       });
     } catch (fsErr) {
       handleFirestoreError(fsErr, OperationType.WRITE, storePath);

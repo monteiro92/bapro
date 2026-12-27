@@ -40,6 +40,8 @@ import {
   type MotoboyProfileDoc,
 } from '../firebase';
 import { formatarTelefoneDDI } from '../utils/whatsappOrder';
+import { WebPushControlCard } from './WebPushControlCard';
+import { unregisterPushOnSignOut } from '../utils/webPushClient';
 
 type MotoboyTabKey = 'entregas' | 'ganhos' | 'historico' | 'perfil';
 type ActiveStepIndex = 0 | 1 | 2 | 3;
@@ -348,7 +350,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   const handleSaveProfileForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) {
-      setProfileFormError('Peça ao Admin Master para cadastrar sua conta de motoboy.');
+      setProfileFormError('Peça ao dono da loja ou ao Admin Master para cadastrar sua conta de motoboy.');
       return;
     }
     const cleanName = formName.trim();
@@ -529,6 +531,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   };
 
   const handleLogout = async () => {
+    await unregisterPushOnSignOut();
     await signOutFirebase();
     setProfile(null);
     setAvailableDeliveries([]);
@@ -647,7 +650,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   Conta não cadastrada como motoboy
                 </h1>
                 <p className="text-xs text-[#5A5048] leading-relaxed">
-                  O cadastro de entregadores é feito somente pelo Admin Master. Envie o código (UID) abaixo para liberar seu acesso.
+                  O cadastro de entregadores é feito pelo dono da loja ou pelo Admin Master. Envie o código (UID) abaixo para liberar seu acesso.
                 </p>
               </div>
 
@@ -1606,6 +1609,13 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                       </span>
                     </div>
                   </div>
+
+                  <WebPushControlCard
+                    role="motoboy"
+                    storeId={profile.storeId || ''}
+                    compact
+                    onToast={setFeedbackMessage}
+                  />
 
                   <div className="space-y-3">
                     <button

@@ -88,16 +88,17 @@ service cloud.firestore {
         get(/databases/$(database)/documents/motoboys/$(request.auth.uid)).data.get('ativo', false) == true;
     }
 
-    // 3b. Motoboys Collection (Admin Master creates/activates/deactivates; no client self-signup)
+    // 3b. Motoboys Collection (Admin Master or Store Owner for their own storeId; no client self-signup)
     match /motoboys/{userId} {
       function isValidMotoboyProfile(data) {
         return isValidId(userId) &&
           data.keys().hasAll(['uid', 'name', 'city', 'ativo', 'online', 'createdAt', 'updatedAt']) &&
           data.keys().hasOnly([
-            'uid', 'name', 'email', 'photoUrl', 'plate', 'phone',
+            'uid', 'storeId', 'name', 'email', 'photoUrl', 'plate', 'phone',
             'pixKey', 'city', 'ativo', 'online', 'createdAt', 'updatedAt'
           ]) &&
           data.uid == userId &&
+          (!('storeId' in data) || (data.storeId is string && data.storeId.size() <= 128)) &&
           isNonEmptyString(data.name, 120) &&
           (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
           (!('photoUrl' in data) || (
@@ -115,23 +116,47 @@ service cloud.firestore {
           isNonEmptyString(data.updatedAt, 64);
       }
 
-      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(userId) && isValidMotoboyProfile(request.resource.data);
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        isAdmin() ||
+        (('storeId' in resource.data) && resource.data.storeId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (('storeId' in resource.data) && resource.data.storeId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(userId) && isValidMotoboyProfile(request.resource.data) && (
+        isAdmin() ||
+        (
+          ('storeId' in request.resource.data) &&
+          request.resource.data.storeId == request.auth.uid &&
+          isOwnStore(request.auth.uid)
+        )
+      );
       allow update: if isSignedIn() && isValidId(userId) &&
         isValidMotoboyProfile(request.resource.data) &&
         request.resource.data.uid == resource.data.uid &&
         request.resource.data.createdAt == resource.data.createdAt && (
         isAdmin() ||
         (
+          ('storeId' in resource.data) &&
+          resource.data.storeId == request.auth.uid &&
+          request.resource.data.get('storeId', '') == resource.data.storeId &&
+          isOwnStore(request.auth.uid)
+        ) ||
+        (
           request.auth.uid == userId &&
           request.resource.data.ativo == resource.data.ativo &&
+          request.resource.data.get('storeId', '') == resource.data.get('storeId', '') &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'photoUrl', 'plate', 'phone', 'pixKey', 'city', 'online', 'updatedAt'
           ])
         )
       );
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if isSignedIn() && isValidId(userId) && (
+        isAdmin() ||
+        (('storeId' in resource.data) && resource.data.storeId == request.auth.uid && isOwnStore(request.auth.uid))
+      );
     }
 
     // 3c. Motoboy Deliveries Collection (Real dispatches & courier earnings; strict PII protection)
@@ -1763,6 +1788,11 @@ service cloud.firestore {
         request.resource.data.updatedByUid == request.auth.uid &&
         isNonEmptyString(request.resource.data.updatedByEmail, 160);
       allow update, delete: if false;
+    }
+
+    // Web Push subscriptions metadata (strictly server-managed; never readable/writable by clients)
+    match /push_subscriptions/{subId} {
+      allow read, write: if false;
     }
   }
 }

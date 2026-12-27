@@ -2502,6 +2502,7 @@ export type MotoboyDeliveryStatus =
 
 export interface MotoboyProfileDoc {
   uid: string;
+  storeId?: string;
   name: string;
   email: string;
   photoUrl: string;
@@ -2545,6 +2546,7 @@ export interface MotoboyDeliveryDoc {
 function mapMotoboyProfile(docId: string, d: Record<string, unknown>): MotoboyProfileDoc {
   return {
     uid: typeof d.uid === 'string' && d.uid ? d.uid : docId,
+    ...(typeof d.storeId === 'string' && d.storeId ? { storeId: d.storeId } : {}),
     name: typeof d.name === 'string' ? d.name : '',
     email: typeof d.email === 'string' ? d.email : '',
     photoUrl: typeof d.photoUrl === 'string' ? d.photoUrl : '',
@@ -2813,6 +2815,96 @@ export async function deleteMotoboyAdminFirestore(uid: string): Promise<boolean>
     return true;
   } catch (error) {
     console.warn('Erro ao remover motoboy no Admin Master:', error);
+    return false;
+  }
+}
+
+export function subscribeOwnerMotoboys(
+  storeId: string,
+  onData: (list: MotoboyProfileDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const safeStoreId = sanitizeId(storeId, '');
+  if (!safeStoreId) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(collection(db, 'motoboys'), where('storeId', '==', safeStoreId), limit(50));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((d) => mapMotoboyProfile(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || ''));
+      onData(list);
+    },
+    (error) => {
+      console.warn('Erro ao listar motoboys da loja:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export async function saveMotoboyByOwnerFirestore(input: {
+  uid: string;
+  name: string;
+  email?: string;
+  plate: string;
+  phone: string;
+  pixKey: string;
+  city: string;
+  ativo: boolean;
+  online?: boolean;
+  existingCreatedAt?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) {
+    return { ok: false, error: 'Faça login com Google primeiro.' };
+  }
+  const safeUid = sanitizeId(input.uid.trim(), '');
+  if (!safeUid) {
+    return { ok: false, error: 'Informe um UID válido (apenas letras, números, _ ou -).' };
+  }
+  const nowIso = new Date().toISOString();
+  const payload: MotoboyProfileDoc = {
+    uid: safeUid,
+    storeId: user.uid,
+    name: clampStr(input.name, 'Motoboy', 1, 120),
+    email: clampStr(input.email || '', '', 0, 160),
+    photoUrl: '',
+    plate: clampStr(input.plate.toUpperCase(), '', 0, 20),
+    phone: clampStr(input.phone, '', 0, 30),
+    pixKey: clampStr(input.pixKey, '', 0, 160),
+    city: clampStr(input.city, 'Redenção - PA', 1, 100),
+    ativo: Boolean(input.ativo),
+    online: Boolean(input.online),
+    createdAt: input.existingCreatedAt || nowIso,
+    updatedAt: nowIso,
+  };
+  try {
+    await setDoc(doc(db, 'motoboys', safeUid), payload);
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao salvar motoboy pela loja:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível salvar o motoboy na nuvem.',
+    };
+  }
+}
+
+export async function deleteMotoboyByOwnerFirestore(uid: string): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const safeUid = sanitizeId(uid, '');
+  if (!safeUid) return false;
+  try {
+    await deleteDoc(doc(db, 'motoboys', safeUid));
+    return true;
+  } catch (error) {
+    console.warn('Erro ao remover motoboy pela loja:', error);
     return false;
   }
 }

@@ -42,6 +42,13 @@ import {
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
 import { CloudSaveState, CloudSaveStatus } from './CloudSaveStatus';
+import { OwnerMotoboysSection } from './OwnerMotoboysSection';
+import { WebPushControlCard } from './WebPushControlCard';
+import {
+  triggerServerPushNotification,
+  unregisterPushOnSignOut,
+  type CustomerPushOrderStatus,
+} from '../utils/webPushClient';
 import { isDemoStoreId } from '../utils/demoMode';
 import {
   deleteStorageImageByUrl,
@@ -176,6 +183,7 @@ type StoreSubTab =
   | 'kitchen'
   | 'divulgacao'
   | 'turbinar'
+  | 'motoboys'
   | 'mei';
 
 function formatWhatsappDisplay(raw: string): string {
@@ -749,6 +757,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         status: localOrderStatusMap[key] || ro.status,
         horario: ro.horario,
         restaurantId: ro.restaurantId,
+        ownerUid: ro.ownerUid,
         lojaNome: ro.lojaNome,
         checkoutSessionId: ro.checkoutSessionId,
         createdAt: ro.createdAt,
@@ -1053,6 +1062,67 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         ),
       });
     }
+
+    if (!isDemoMode && user?.uid) {
+      const targetOrder = mergedOrders.find(
+        (ord) => ord.id.replace(/^#/, '').toLowerCase() === key
+      );
+      const customerPushStatusMap: Partial<
+        Record<AdminOrderLifecycleStatus, CustomerPushOrderStatus>
+      > = {
+        pix_recebido: 'aceito',
+        em_rota: 'saiu_para_entrega',
+        concluido: 'entregue',
+        recusado: 'cancelado',
+      };
+      const customerPushStatus = customerPushStatusMap[novoStatus];
+      if (targetOrder?.ownerUid && customerPushStatus) {
+        void triggerServerPushNotification('customer_order_status', {
+          storeId: user.uid,
+          storeName,
+          orderId: normalizedId,
+          orderCode: normalizedId,
+          customerUid: targetOrder.ownerUid,
+          customerStatus: customerPushStatus,
+        });
+      }
+
+      if (novoStatus === 'recusado') {
+        void triggerServerPushNotification('order_cancelled', {
+          storeId: user.uid,
+          storeName,
+          orderId: normalizedId,
+          orderCode: normalizedId,
+        });
+      } else if (novoStatus === 'em_rota') {
+        void triggerServerPushNotification('order_ready', {
+          storeId: user.uid,
+          storeName,
+          orderId: normalizedId,
+          orderCode: normalizedId,
+        });
+      }
+    }
+  };
+
+  const handleMarkOrderPreparing = (orderId: string) => {
+    if (!ensureNotBlocked()) return;
+    const normalizedId = orderId.replace(/^#/, '');
+    const key = normalizedId.toLowerCase();
+    const targetOrder = mergedOrders.find(
+      (ord) => ord.id.replace(/^#/, '').toLowerCase() === key
+    );
+    if (!isDemoMode && user?.uid && targetOrder?.ownerUid) {
+      void triggerServerPushNotification('customer_order_status', {
+        storeId: user.uid,
+        storeName,
+        orderId: normalizedId,
+        orderCode: normalizedId,
+        customerUid: targetOrder.ownerUid,
+        customerStatus: 'em_preparo',
+      });
+    }
+    notify(`Cliente avisado que o pedido #${normalizedId} está em preparo!`);
   };
 
   const handleAddMenuItem = async (newItem: MenuItem) => {
@@ -1663,7 +1733,10 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => void onLogout()}
+              onClick={async () => {
+                await unregisterPushOnSignOut();
+                await onLogout();
+              }}
               className="min-h-[44px] px-3 sm:px-4 py-2 rounded-full bg-[#FFF0F0] border border-[#E9DCC8] hover:bg-[#FFE3E3] active:scale-95 text-[#C62F2B] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
@@ -1917,6 +1990,9 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
               { id: 'divulgacao' as const, label: 'Divulgação' },
               { id: 'turbinar' as const, label: 'Turbinar' },
               ...(!isDemoMode
+                ? [{ id: 'motoboys' as const, label: 'Motoboys' }]
+                : []),
+              ...(!isDemoMode
                 ? [
                     {
                       id: 'mei' as const,
@@ -1975,6 +2051,15 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
               </span>
             </div>
 
+            {!isDemoMode && (
+              <WebPushControlCard
+                role="owner"
+                storeId={user.uid}
+                compact
+                onToast={notify}
+              />
+            )}
+
             {mergedOrders.length === 0 ? (
               <div className="bg-white rounded-[24px] p-8 text-center border border-[#E9DCC8] shadow-xs space-y-1.5">
                 <p className="text-sm font-extrabold text-[#1F1A17]">
@@ -2006,6 +2091,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                       }}
                       lojaNome={storeName}
                       onStatusChange={handleOrderStatusChange}
+                      onMarkPreparing={handleMarkOrderPreparing}
                       onPrintOrder={() => setPrintOrderTarget({ order: o, autoPrinted: false })}
                       onToast={notify}
                     />
@@ -2165,6 +2251,17 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             onDemoRenewAd={onDemoRenewAd}
             onCpfCnpjSaved={(cpfCnpj) => onUpdateOwnStore?.({ cpfCnpj })}
             onEnsureNotBlocked={ensureNotBlocked}
+            onToast={notify}
+          />
+        )}
+
+        {/* ABA: MOTOBOYS DA LOJA */}
+        {storeSubTab === 'motoboys' && !isDemoMode && (
+          <OwnerMotoboysSection
+            storeId={user.uid}
+            storeName={storeName}
+            storeCity={storeCity}
+            orders={mergedOrders}
             onToast={notify}
           />
         )}

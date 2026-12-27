@@ -61,6 +61,7 @@ export interface BranchOrder {
   status: BranchOrderStatus;
   horario?: string;
   restaurantId?: string;
+  ownerUid?: string;
   lojaNome?: string;
   checkoutSessionId?: string;
   createdAt?: unknown;

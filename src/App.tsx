@@ -118,6 +118,11 @@ import {
   upsertPromoCardFirestore,
 } from './firebase';
 import {
+  triggerServerPushNotification,
+  unregisterPushOnSignOut,
+} from './utils/webPushClient';
+import { WebPushControlCard } from './components/WebPushControlCard';
+import {
   AdminOrderLifecycleStatus,
   BoostPackageConfig,
   BoostRequest,
@@ -322,9 +327,21 @@ export default function App() {
   const [trackedOrderId, setTrackedOrderId] = useState<string | null>(() =>
     extractTrackedOrderIdFromUrl()
   );
-  const [activeTab, setActiveTab] = useState<TabKey>(() =>
-    extractTrackedOrderIdFromUrl() ? 'pedidos' : 'inicio'
-  );
+  const [activeTab, setActiveTab] = useState<TabKey>(() => {
+    if (typeof window !== 'undefined') {
+      const tabParam = (new URLSearchParams(window.location.search).get('tab') || '').toLowerCase();
+      if (
+        tabParam === 'inicio' ||
+        tabParam === 'buscar' ||
+        tabParam === 'cupons' ||
+        tabParam === 'pedidos' ||
+        tabParam === 'perfil'
+      ) {
+        return tabParam;
+      }
+    }
+    return extractTrackedOrderIdFromUrl() ? 'pedidos' : 'inicio';
+  });
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey>('Todos');
   const [activePromoFilter, setActivePromoFilter] = useState<PromoCardAction | null>(null);
   const [activePromoCardId, setActivePromoCardId] = useState<string | null>(null);
@@ -1457,6 +1474,16 @@ export default function App() {
       const hash = window.location.hash.toLowerCase();
       const path = window.location.pathname.toLowerCase();
       const params = new URLSearchParams(window.location.search);
+      const tabParam = (params.get('tab') || '').toLowerCase();
+      if (
+        tabParam === 'inicio' ||
+        tabParam === 'buscar' ||
+        tabParam === 'cupons' ||
+        tabParam === 'pedidos' ||
+        tabParam === 'perfil'
+      ) {
+        setActiveTab(tabParam);
+      }
       const panel = (params.get('painel') || '').toLowerCase();
       if (/^\/ads\/?$/i.test(path) || hash === '#/ads' || panel === 'ads') {
         setIsSaboroAdsOwnerOpen(true);
@@ -1798,6 +1825,7 @@ export default function App() {
     if (isProfileSigningOut) return false;
     setIsProfileSigningOut(true);
     try {
+      await unregisterPushOnSignOut();
       await signOutFirebase();
       setCustomerPhotoUrl(null);
       setCustomerDisplayName(null);
@@ -4660,9 +4688,19 @@ export default function App() {
       rouletteCouponCode: newOrder.rouletteCouponCode,
       rouletteDiscount: newOrder.rouletteDiscount,
       freeShippingApplied: newOrder.freeShippingApplied,
-    }).catch((err) => {
-      console.error('Erro ao gravar pedido no Firestore:', err);
-    });
+    })
+      .then(() => {
+        const cleanCode = newOrder.id.replace(/^#/, '');
+        void triggerServerPushNotification('new_order', {
+          storeId: newOrder.restaurantId,
+          storeName: newOrder.restaurantName,
+          orderId: cleanCode,
+          orderCode: cleanCode,
+        });
+      })
+      .catch((err) => {
+        console.error('Erro ao gravar pedido no Firestore:', err);
+      });
   };
 
   const handleSyncCustomerOrderStatus = (orderId: string, status: OrderStatus) => {
@@ -5999,6 +6037,16 @@ export default function App() {
                   />
                 </button>
               )}
+            </div>
+
+            <div className="mt-4">
+              <WebPushControlCard
+                role="customer"
+                compact
+                isSignedIn={Boolean(authUser)}
+                onRequestSignIn={() => void handleGoogleSignIn()}
+                onToast={showToast}
+              />
             </div>
 
             <div className="mt-4">

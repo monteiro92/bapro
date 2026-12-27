@@ -73,6 +73,13 @@ import { MasterAdminRouletteControl } from './roulette/MasterAdminRouletteContro
 import type { StoreReview } from '../types/reputation';
 import { isDemoStoreId } from '../utils/demoMode';
 import { deleteStorageImageByUrl } from '../utils/imageUpload';
+import { WebPushControlCard } from './WebPushControlCard';
+import { AdminMasterPushBroadcastCard } from './AdminMasterPushBroadcastCard';
+import {
+  triggerServerPushNotification,
+  unregisterPushOnSignOut,
+  type CustomerPushOrderStatus,
+} from '../utils/webPushClient';
 
 interface AdminMasterPanelProps {
   stores: Restaurant[];
@@ -278,7 +285,31 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     () => rawReviews.filter((rev) => !isDemoStoreId(rev.storeId)),
     [rawReviews]
   );
-  const [masterSubTab, setMasterSubTab] = useState<MasterSubTab>('stores');
+  const [masterSubTab, setMasterSubTab] = useState<MasterSubTab>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const tab = (params.get('tab') || '').trim();
+      const valid: MasterSubTab[] = [
+        'stores',
+        'catalog',
+        'mei_queue',
+        'meis',
+        'motoboys',
+        'launch',
+        'boosts',
+        'free_ads',
+        'stories',
+        'popup',
+        'divulgacao',
+        'payments',
+        'settings',
+      ];
+      if (valid.includes(tab as MasterSubTab)) {
+        return tab as MasterSubTab;
+      }
+    }
+    return 'stores';
+  });
   const [inspectedStoreId, setInspectedStoreId] = useState<string | null>(null);
   const [confirmVitrineTarget, setConfirmVitrineTarget] = useState<boolean | null>(null);
   const [savingVitrineToggle, setSavingVitrineToggle] = useState(false);
@@ -870,6 +901,13 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
       setNewStoreCategory('Lanches');
       setNewStoreIcon('🍔');
       setShowNewStoreModal(false);
+      if (!duplicated) {
+        void triggerServerPushNotification('new_store', {
+          storeId: created.id,
+          storeName: created.name,
+          city: created.city,
+        });
+      }
       onToast(
         duplicated
           ? `Loja ${created.name} atualizada na nuvem sem duplicar!`
@@ -953,6 +991,28 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             recusado: 'recusado',
           };
           onSyncCustomerOrderStatus(normalizedId, customerStatusMap[novoStatus]);
+          const matchedOrder = inspectedStore.liveOrders.find(
+            (ord) => ord.id === orderId || ord.id.replace(/^#/, '') === normalizedId
+          );
+          const customerPushStatusMap: Partial<
+            Record<AdminOrderLifecycleStatus, CustomerPushOrderStatus>
+          > = {
+            pix_recebido: 'aceito',
+            em_rota: 'saiu_para_entrega',
+            concluido: 'entregue',
+            recusado: 'cancelado',
+          };
+          const customerPushStatus = customerPushStatusMap[novoStatus];
+          if (matchedOrder?.ownerUid && customerPushStatus) {
+            void triggerServerPushNotification('customer_order_status', {
+              storeId: inspectedStore.id,
+              storeName: inspectedStore.name,
+              orderId: normalizedId,
+              orderCode: normalizedId,
+              customerUid: matchedOrder.ownerUid,
+              customerStatus: customerPushStatus,
+            });
+          }
           setStores((prev) =>
             prev.map((s) => {
               if (s.id !== inspectedStore.id) return s;
@@ -1215,7 +1275,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={onSignOutMaster}
+              onClick={async () => {
+                await unregisterPushOnSignOut();
+                onSignOutMaster();
+              }}
               className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FFF0F0] border border-[#F3C8CA] hover:bg-[#FFE3E3] active:scale-95 text-[#D71920] text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
@@ -2384,6 +2447,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 </div>
               </div>
             </div>
+
+            <WebPushControlCard role="admin" onToast={onToast} />
+
+            <AdminMasterPushBroadcastCard onToast={onToast} />
 
             {/* Sincronização avançada Firestore (Cidades & Destaques) para Master Google conectado */}
             <div className="bg-white rounded-3xl p-4 border border-[#EADFCF] flex flex-wrap items-center justify-between gap-3">

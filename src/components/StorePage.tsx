@@ -608,7 +608,19 @@ export const StorePage: React.FC<StorePageProps> = ({
             </div>
 
             <p className="text-xs sm:text-sm font-semibold text-[var(--saboro-muted)]">
-              {restaurant.category} · {restaurant.subtitle} · {restaurant.city}
+              {(() => {
+                const cityText = (restaurant.city || '').trim();
+                const cityPrefix = cityText.split(' - ')[0]?.trim().toLowerCase() || '';
+                const subtitleText = (restaurant.subtitle || '').trim();
+                const showSubtitle =
+                  subtitleText.length > 0 &&
+                  subtitleText.toLowerCase() !== cityText.toLowerCase() &&
+                  subtitleText.toLowerCase() !== cityPrefix &&
+                  !cityText.toLowerCase().includes(subtitleText.toLowerCase());
+                return [restaurant.category, showSubtitle ? subtitleText : '', cityText]
+                  .filter(Boolean)
+                  .join(' · ');
+              })()}
             </p>
 
             {/* Metadados limpos sem ponto solto antes do status */}

@@ -207,7 +207,7 @@ export const PreLaunchRedencaoScreen: React.FC<PreLaunchRedencaoScreenProps> = (
 
           {showBusinessSignup && (
             <p className="text-xs font-extrabold text-[#FFF6E6]/85 leading-relaxed">
-              Cadastro aberto para restaurantes e lojas de Redenção
+              NÃO FIQUE DE FORA! CADASTRE SEU RESTAURANTE NO SABORÔ!
             </p>
           )}
         </footer>

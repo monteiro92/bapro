@@ -1661,15 +1661,6 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <CloudSaveStatus
-              status={cloudSaveState}
-              errorMessage={cloudSaveError}
-              onRetry={() => {
-                if (lastRetryActionRef.current) {
-                  void lastRetryActionRef.current();
-                }
-              }}
-            />
             <button
               type="button"
               onClick={() => void onLogout()}
@@ -1684,6 +1675,19 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
       <main className="flex-1 w-full overflow-y-auto overscroll-contain">
         <div className="max-w-3xl mx-auto px-3.5 sm:px-4 pt-4 sm:pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-4">
+        {cloudSaveState !== 'idle' && (
+          <div className="flex justify-center">
+            <CloudSaveStatus
+              status={cloudSaveState}
+              errorMessage={cloudSaveError}
+              onRetry={() => {
+                if (lastRetryActionRef.current) {
+                  void lastRetryActionRef.current();
+                }
+              }}
+            />
+          </div>
+        )}
         {isDemoMode && (
           <div
             role="region"

@@ -3252,4 +3252,213 @@ export async function syncPublicStoreMirrorFirestore(
   }
 }
 
+function normalizeStoreDedupText(value: string): string {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export async function syncAllStoresToPublicCloudFirestore(): Promise<{
+  ok: boolean;
+  syncedCount: number;
+  error?: string;
+}> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    return { ok: false, syncedCount: 0, error: 'Apenas o Admin Master pode sincronizar.' };
+  }
+
+  try {
+    const [storesSnap, statusSnap] = await Promise.all([
+      getDocs(query(collection(db, 'stores'), limit(200))),
+      getDocs(query(collection(db, 'store_status'), limit(200))).catch(() => null),
+    ]);
+
+    const statusById = new Map<string, Partial<StoreStatusDoc>>();
+    if (statusSnap) {
+      statusSnap.docs.forEach((d) => {
+        statusById.set(d.id, d.data() as Partial<StoreStatusDoc>);
+      });
+    }
+
+    let syncedCount = 0;
+    for (const storeDoc of storesSnap.docs) {
+      const storeId = storeDoc.id;
+      const data = storeDoc.data() as PartnerStoreDoc;
+      const status = statusById.get(storeId);
+      const isBlocked =
+        typeof status?.bloqueada === 'boolean' ? status.bloqueada : Boolean(data.bloqueada);
+      const isOpen = isBlocked
+        ? false
+        : typeof status?.aberta === 'boolean'
+          ? status.aberta
+          : data.aberta !== false;
+      const ok = await syncPublicStoreMirrorFirestore(storeId, {
+        name: data.nome || 'Loja Parceira',
+        city: data.cidade || 'Redenção - PA',
+        category: data.categoria || 'Restaurantes',
+        icon: data.icone,
+        logoUrl: data.logoUrl,
+        isOpen,
+        bloqueada: isBlocked,
+        turboDelivery: Boolean(data.turboDelivery),
+        neighborhoodFees: Array.isArray(data.neighborhoodFees) ? data.neighborhoodFees : undefined,
+      });
+      if (ok) syncedCount += 1;
+    }
+
+    return { ok: true, syncedCount };
+  } catch (error) {
+    console.warn('Erro ao sincronizar lojas via cliente:', error);
+    return {
+      ok: false,
+      syncedCount: 0,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível sincronizar as lojas agora.',
+    };
+  }
+}
+
+export async function createOrUpdateStoreCloudForAdmin(input: {
+  name: string;
+  whatsapp?: string;
+  email?: string;
+  city: string;
+  category: Exclude<CategoryKey, 'Todos'>;
+  icon?: string;
+  logoUrl?: string;
+  coverUrl?: string;
+  isOpen?: boolean;
+  bloqueada?: boolean;
+  cardGradient?: string;
+  promoBadge?: string;
+  eta?: string;
+  menu?: MenuItem[];
+}): Promise<{ ok: boolean; storeId?: string; deduplicated?: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    return { ok: false, error: 'Apenas o Admin Master pode cadastrar lojas.' };
+  }
+
+  const cleanName = clampStr(input.name || '', '', 1, 120);
+  if (!cleanName) {
+    return { ok: false, error: 'Informe o nome da loja.' };
+  }
+  const cleanCity = clampStr(input.city || 'Redenção - PA', 'Redenção - PA', 1, 100);
+  const incomingKey = `${normalizeStoreDedupText(cleanName)}::${normalizeStoreDedupText(cleanCity)}`;
+
+  try {
+    const storesSnap = await getDocs(query(collection(db, 'stores'), limit(200)));
+    let targetId = '';
+    let existingDocData: PartnerStoreDoc | null = null;
+    let deduplicated = false;
+
+    for (const d of storesSnap.docs) {
+      const data = d.data() as PartnerStoreDoc;
+      const existingKey = `${normalizeStoreDedupText(data.nome || '')}::${normalizeStoreDedupText(data.cidade || '')}`;
+      if (existingKey === incomingKey) {
+        targetId = d.id;
+        existingDocData = data;
+        deduplicated = true;
+        break;
+      }
+    }
+
+    if (!targetId) {
+      const slug = normalizeStoreDedupText(cleanName).replace(/\s+/g, '-').slice(0, 40) || 'loja';
+      targetId = sanitizeId(`${slug}-${Date.now()}`, `loja-${Date.now()}`);
+    }
+
+    const cleanDigits = (input.whatsapp || '').replace(/\D/g, '');
+    const waDigits =
+      cleanDigits.length >= 8
+        ? cleanDigits.slice(0, 30)
+        : existingDocData?.whatsapp && existingDocData.whatsapp.length >= 8
+          ? existingDocData.whatsapp.slice(0, 30)
+          : '5594999990000';
+    const cleanEmail = clampStr(
+      input.email || existingDocData?.email || 'contato@saboro.app',
+      'contato@saboro.app',
+      3,
+      160
+    ).toLowerCase();
+    const safeLogo = sanitizeRemotePhotoUrl(input.logoUrl);
+    const isBlocked = Boolean(input.bloqueada);
+    const isOpen = isBlocked ? false : input.isOpen !== false;
+
+    if (deduplicated) {
+      await updateDoc(doc(db, 'stores', targetId), {
+        nome: cleanName,
+        whatsapp: waDigits,
+        cidade: cleanCity,
+        categoria: input.category,
+        ...(input.icon ? { icone: clampStr(input.icon, '🍽️', 1, 16) } : {}),
+        ...(input.logoUrl !== undefined ? { logoUrl: safeLogo } : {}),
+        aberta: isOpen,
+        bloqueada: isBlocked,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, 'stores', targetId), {
+        ownerId: targetId,
+        nome: cleanName,
+        whatsapp: waDigits,
+        email: cleanEmail,
+        aberta: isOpen,
+        bloqueada: isBlocked,
+        cidade: cleanCity,
+        categoria: input.category,
+        ...(input.icon ? { icone: clampStr(input.icon, '🍽️', 1, 16) } : {}),
+        ...(safeLogo ? { logoUrl: safeLogo } : {}),
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    const mirrorOk = await syncPublicStoreMirrorFirestore(targetId, {
+      name: cleanName,
+      city: cleanCity,
+      category: input.category,
+      icon: input.icon,
+      logoUrl: input.logoUrl,
+      coverUrl: input.coverUrl,
+      isOpen,
+      bloqueada: isBlocked,
+      cardGradient: input.cardGradient,
+      promoBadge: input.promoBadge,
+      eta: input.eta,
+    });
+
+    await setStoreStatusFirestore(
+      targetId,
+      { aberta: isOpen, bloqueada: isBlocked },
+      isOpen,
+      isBlocked
+    ).catch(() => false);
+
+    if (Array.isArray(input.menu) && input.menu.length > 0 && !deduplicated) {
+      for (const item of input.menu) {
+        await saveStoreMenuItemFirestore(targetId, { ...item, storeId: targetId });
+      }
+    }
+
+    if (!mirrorOk) {
+      return { ok: false, error: 'Erro ao publicar a loja na vitrine.' };
+    }
+
+    return { ok: true, storeId: targetId, deduplicated };
+  } catch (error) {
+    console.warn('Erro ao salvar loja via Admin Master:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível salvar a loja na nuvem.',
+    };
+  }
+}
+
 

@@ -355,19 +355,27 @@ service cloud.firestore {
       );
 
       allow create: if isSignedIn() &&
-        !isAdmin() &&
-        storeId == request.auth.uid &&
         request.resource.data.keys().hasAll(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'createdAt']) &&
-        request.resource.data.keys().hasOnly(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'bloqueada', 'cidade', 'cpfCnpj', 'createdAt']) &&
+        request.resource.data.keys().hasOnly([
+          'ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'bloqueada',
+          'cidade', 'categoria', 'icone', 'logoUrl', 'cpfCnpj', 'createdAt'
+        ]) &&
         isValidStore(request.resource.data) &&
-        request.resource.data.get('bloqueada', false) == false &&
+        request.resource.data.createdAt == request.time &&
         (
-          request.auth.token.firebase.sign_in_provider == 'anonymous' ||
-          !('email' in request.auth.token) ||
-          request.resource.data.email.lower() == request.auth.token.email.lower()
-        ) &&
-        request.resource.data.ownerId == request.auth.uid &&
-        request.resource.data.createdAt == request.time;
+          isAdmin() ||
+          (
+            !isAdmin() &&
+            storeId == request.auth.uid &&
+            request.resource.data.ownerId == request.auth.uid &&
+            request.resource.data.get('bloqueada', false) == false &&
+            (
+              request.auth.token.firebase.sign_in_provider == 'anonymous' ||
+              !('email' in request.auth.token) ||
+              request.resource.data.email.lower() == request.auth.token.email.lower()
+            )
+          )
+        );
 
       allow update: if isValidStore(request.resource.data) &&
         request.resource.data.ownerId == resource.data.ownerId &&

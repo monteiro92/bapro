@@ -15,6 +15,7 @@ import {
 import {
   AiScanRecord,
   CidadeAtendidaAdminDoc,
+  createOrUpdateStoreCloudForAdmin,
   deleteStoreMenuItemFirestore,
   isVerifiedAdminUser,
   saveStoreMenuItemFirestore,
@@ -22,6 +23,7 @@ import {
   subscribeAllCidadesAtendidas,
   subscribeMonthlyAiScans,
   subscribeStoreMenuItems,
+  syncAllStoresToPublicCloudFirestore,
   syncPublicStoreMirrorFirestore,
   syncStoreTurboDelivery,
 } from '../firebase';
@@ -291,7 +293,6 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [savingNewStore, setSavingNewStore] = useState(false);
   const lastCloudRetryRef = useRef<(() => Promise<void>) | null>(null);
-  const autoCloudSyncedUidRef = useRef<string | null>(null);
   const [demoModeMeta, setDemoModeMeta] = useState<{
     updatedAt: string | null;
     updatedByEmail: string | null;
@@ -609,42 +610,29 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     if (!authUser || !isVerifiedAdminUser(authUser)) return;
     setCloudSyncing(true);
     try {
+      let errorMsg = '';
       const ok = await trackCloudSave(async () => {
-        const token = await authUser.getIdToken();
-        const response = await fetch('/api/admin/cloud-sync/sync-all', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-            'X-Firebase-Auth': token,
-          },
-        });
-        if (!response.ok) return false;
-        const data = (await response.json().catch(() => ({}))) as { syncedCount?: number };
+        const result = await syncAllStoresToPublicCloudFirestore();
+        if (!result.ok) {
+          errorMsg = result.error || '';
+          return false;
+        }
         if (!silent) {
-          const count = Number(data.syncedCount || 0);
           onToast(
-            count > 0
-              ? `${count} loja${count === 1 ? '' : 's'} sincronizada${count === 1 ? '' : 's'} com a nuvem!`
+            result.syncedCount > 0
+              ? `${result.syncedCount} loja${result.syncedCount === 1 ? '' : 's'} sincronizada${result.syncedCount === 1 ? '' : 's'} com a nuvem!`
               : 'Nuvem atualizada sem alterações pendentes.'
           );
         }
         return true;
       });
       if (!ok && !silent) {
-        onToast('Não foi possível sincronizar as lojas com a nuvem agora.');
+        onToast(errorMsg || 'Não foi possível sincronizar as lojas com a nuvem agora.');
       }
     } finally {
       setCloudSyncing(false);
     }
   };
-
-  useEffect(() => {
-    if (!authUser || !isVerifiedAdminUser(authUser)) return;
-    if (autoCloudSyncedUidRef.current === authUser.uid) return;
-    autoCloudSyncedUidRef.current = authUser.uid;
-    void syncAllStoresToCloud(true);
-  }, [authUser]);
 
   const toggleStoreOpenById = (storeId: string) => {
     const target = stores.find((s) => s.id === storeId);
@@ -818,44 +806,33 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     try {
       let persistedStoreId = '';
       let duplicated = false;
+      let errorMsg = '';
       const ok = await trackCloudSave(async () => {
-        const token = await authUser.getIdToken();
-        const response = await fetch('/api/admin/cloud-sync/import-store', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-            'X-Firebase-Auth': token,
-          },
-          body: JSON.stringify({
-            name: cleanName,
-            ownerName: newOwnerName.trim(),
-            whatsapp: waDigits,
-            city: newStoreCity,
-            category: newStoreCategory,
-            icon: newStoreIcon || CATEGORY_ICONS[newStoreCategory],
-            logoUrl: cleanLogoUrl,
-            isOpen: true,
-            bloqueada: false,
-            cardGradient: CATEGORY_GRADIENTS[newStoreCategory],
-            promoBadge: 'Nova Loja',
-            eta: '25-35 min',
-            menu: [starterItem],
-          }),
+        const result = await createOrUpdateStoreCloudForAdmin({
+          name: cleanName,
+          whatsapp: waDigits,
+          city: newStoreCity,
+          category: newStoreCategory,
+          icon: newStoreIcon || CATEGORY_ICONS[newStoreCategory],
+          logoUrl: cleanLogoUrl,
+          isOpen: true,
+          bloqueada: false,
+          cardGradient: CATEGORY_GRADIENTS[newStoreCategory],
+          promoBadge: 'Nova Loja',
+          eta: '25-35 min',
+          menu: [starterItem],
         });
-        if (!response.ok) return false;
-        const data = (await response.json().catch(() => ({}))) as {
-          storeId?: string;
-          deduplicated?: boolean;
-        };
-        if (!data.storeId) return false;
-        persistedStoreId = data.storeId;
-        duplicated = Boolean(data.deduplicated);
+        if (!result.ok || !result.storeId) {
+          errorMsg = result.error || '';
+          return false;
+        }
+        persistedStoreId = result.storeId;
+        duplicated = Boolean(result.deduplicated);
         return true;
       });
 
       if (!ok || !persistedStoreId) {
-        onToast('Erro ao salvar loja na nuvem. Tente novamente.');
+        onToast(errorMsg || 'Erro ao salvar loja na nuvem. Tente novamente.');
         return;
       }
 
@@ -1236,17 +1213,6 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <CloudSaveStatus
-              status={cloudSaveState}
-              errorMessage={cloudSaveError || undefined}
-              onRetry={() => {
-                if (lastCloudRetryRef.current) {
-                  void lastCloudRetryRef.current();
-                } else {
-                  void syncAllStoresToCloud(false);
-                }
-              }}
-            />
             <button
               type="button"
               onClick={onSignOutMaster}
@@ -1261,6 +1227,21 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
 
       <main className="flex-1 w-full overflow-y-auto overscroll-contain">
         <div className="max-w-5xl mx-auto px-3 sm:px-4 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-5">
+        {cloudSaveState !== 'idle' && (
+          <div className="flex justify-center">
+            <CloudSaveStatus
+              status={cloudSaveState}
+              errorMessage={cloudSaveError || undefined}
+              onRetry={() => {
+                if (lastCloudRetryRef.current) {
+                  void lastCloudRetryRef.current();
+                } else {
+                  void syncAllStoresToCloud(false);
+                }
+              }}
+            />
+          </div>
+        )}
         {/* KPIs Globais da Plataforma em grade 2x2 */}
         <section aria-label="Indicadores da plataforma" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums">
           <div className="bg-white rounded-3xl p-3.5 sm:p-5 border border-[#EADFCF] shadow-xs">

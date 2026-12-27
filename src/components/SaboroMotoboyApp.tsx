@@ -25,6 +25,7 @@ import {
 import {
   acceptMotoboyDeliveryFirestore,
   advanceMotoboyDeliveryStepFirestore,
+  checkMotoboyProfileOnceFromServer,
   confirmMotoboyPixReceivedFirestore,
   fetchAvailableMotoboyDeliveriesOnce,
   registerOrUpdateMotoboySelfFirestore,
@@ -168,6 +169,8 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   const [authError, setAuthError] = useState<string>('');
 
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [checkingProfile, setCheckingProfile] = useState<boolean>(false);
   const [profile, setProfile] = useState<MotoboyProfileDoc | null>(
     isReadOnlyMode ? impersonateMotoboy : null
   );
@@ -253,14 +256,17 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
     }
     if (!authUser?.uid) {
       setProfile(null);
+      setProfileError(null);
       setProfileLoading(false);
       return;
     }
     setProfileLoading(true);
+    setProfileError(null);
     const unsub = subscribeMotoboyProfile(
       authUser.uid,
       (loaded) => {
         setProfile(loaded);
+        setProfileError(null);
         setProfileLoading(false);
         if (loaded) {
           setFormName(loaded.name);
@@ -274,6 +280,9 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
       },
       () => {
         setProfileLoading(false);
+        setProfileError(
+          'Não foi possível verificar seu cadastro agora. Toque em "Verificar novamente" ou abra no Safari/Chrome.'
+        );
       }
     );
     return () => unsub();
@@ -361,11 +370,45 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
         code === 'auth/cancelled-popup-request'
       ) {
         setAuthError('Login com Google cancelado. Tente novamente.');
+      } else if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        setAuthError('Abra saboro.pro/motoboy no Safari ou Chrome para entrar com o Google.');
       } else {
-        setAuthError('Não foi possível entrar com o Google. Tente novamente.');
+        setAuthError(
+          'Não foi possível entrar com o Google. Se abriu pelo Instagram, abra no Safari ou Chrome.'
+        );
       }
     } finally {
       setIsSigningIn(false);
+    }
+  };
+
+  const handleRecheckProfile = async () => {
+    if (!authUser?.uid || checkingProfile) return;
+    setCheckingProfile(true);
+    setProfileError(null);
+    const res = await checkMotoboyProfileOnceFromServer(authUser.uid);
+    setCheckingProfile(false);
+    if (!res.ok) {
+      setProfileError(res.error || 'Erro ao consultar o servidor.');
+      return;
+    }
+    if (res.profile) {
+      setProfile(res.profile);
+      setFormName(res.profile.name);
+      setFormPhone(res.profile.phone);
+      setFormPlate(res.profile.plate);
+      setFormPixKey(res.profile.pixKey);
+      setFormCity(res.profile.city || 'Redenção - PA');
+      setFeedbackMessage(
+        res.profile.ativo
+          ? 'Cadastro ativo encontrado!'
+          : 'Cadastro encontrado (aguardando ativação).'
+      );
+    } else {
+      setFeedbackMessage('Ainda não encontrado para este UID. Confira a conta Google.');
     }
   };
 
@@ -728,17 +771,24 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   Saborô Motoboy
                 </p>
                 <h1 className="text-lg font-bold text-[#1F1A17]">
-                  Conta não cadastrada como motoboy
+                  {profileError ? 'Erro ao verificar seu cadastro' : 'Conta não cadastrada como motoboy'}
                 </h1>
                 <p className="text-xs text-[#5A5048] leading-relaxed">
-                  O cadastro de entregadores é feito pelo dono da loja ou pelo Admin Master. Envie o código (UID) abaixo para liberar seu acesso.
+                  {profileError
+                    ? profileError
+                    : 'O cadastro de entregadores é feito pelo dono da loja ou pelo Admin Master. Envie o código (UID) abaixo para liberar seu acesso.'}
                 </p>
+                {authUser?.email && (
+                  <p className="text-[11px] font-semibold text-[#5A5048] pt-1 break-all">
+                    Conta conectada: <strong className="text-[#1F1A17]">{authUser.email}</strong>
+                  </p>
+                )}
               </div>
 
               <div className="rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] p-3.5 text-left space-y-1.5">
                 <p className="text-[11px] font-bold text-[#5A5048]">Seu identificador (UID):</p>
-                <div className="flex items-center justify-between gap-2">
-                  <code className="text-[11px] font-semibold text-[#1F1A17] truncate">
+                <div className="flex items-start justify-between gap-2">
+                  <code className="text-[11px] font-semibold text-[#1F1A17] break-all leading-snug">
                     {authUser?.uid || ''}
                   </code>
                   <button
@@ -750,6 +800,23 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   </button>
                 </div>
               </div>
+
+              <button
+                type="button"
+                disabled={checkingProfile}
+                onClick={() => void handleRecheckProfile()}
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] disabled:opacity-60 text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 shrink-0 ${checkingProfile ? 'animate-spin' : ''}`}
+                  strokeWidth={2.2}
+                />
+                <span>{checkingProfile ? 'Verificando...' : 'Verificar novamente'}</span>
+              </button>
+
+              <p className="text-[11px] text-[#7A6658]">
+                Dica: se você abriu pelo Instagram, abra <strong>saboro.pro/motoboy</strong> no Safari ou Chrome.
+              </p>
 
               <div className="grid grid-cols-2 gap-2.5">
                 {onExitToApp ? (

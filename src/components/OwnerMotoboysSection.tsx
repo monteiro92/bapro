@@ -10,6 +10,7 @@ import {
 import type { BranchOrder } from '../types/saboro';
 import { triggerServerPushNotification } from '../utils/webPushClient';
 import {
+  cleanMotoboyUid,
   formatMotoboyName,
   formatMotoboyPhone,
   formatMotoboyPlate,
@@ -53,13 +54,14 @@ export const OwnerMotoboysSection: React.FC<OwnerMotoboysSectionProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uidInput.trim() || !nameInput.trim()) {
+    const cleanUid = cleanMotoboyUid(uidInput);
+    if (!cleanUid || !nameInput.trim()) {
       onToast('Informe o UID Google e o nome do motoboy.');
       return;
     }
     setSaving(true);
     const res = await saveMotoboyByOwnerFirestore({
-      uid: uidInput.trim(),
+      uid: cleanUid,
       name: formatMotoboyName(nameInput),
       phone: formatMotoboyPhone(phoneInput),
       plate: formatMotoboyPlate(plateInput),
@@ -149,7 +151,10 @@ export const OwnerMotoboysSection: React.FC<OwnerMotoboysSectionProps> = ({
                 type="text"
                 placeholder="UID Google do motoboy"
                 value={uidInput}
-                onChange={(e) => setUidInput(e.target.value)}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                onChange={(e) => setUidInput(cleanMotoboyUid(e.target.value))}
                 className="h-10 px-3 rounded-xl bg-white border border-[#E9DCC8] text-xs font-medium text-[#1F1A17]"
               />
               <input

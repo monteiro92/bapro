@@ -2630,6 +2630,34 @@ export function subscribeMotoboyProfile(
   );
 }
 
+export async function checkMotoboyProfileOnceFromServer(
+  uid: string
+): Promise<{ ok: boolean; profile: MotoboyProfileDoc | null; error?: string }> {
+  const safeUid = sanitizeId(uid, '');
+  if (!safeUid) {
+    return { ok: false, profile: null, error: 'Conta inválida.' };
+  }
+  try {
+    const snap = await getDocFromServer(doc(db, 'motoboys', safeUid));
+    if (!snap.exists()) {
+      return { ok: true, profile: null };
+    }
+    return {
+      ok: true,
+      profile: mapMotoboyProfile(snap.id, snap.data() as Record<string, unknown>),
+    };
+  } catch (error) {
+    console.warn('Erro ao reconsultar perfil do motoboy no servidor:', error);
+    return {
+      ok: false,
+      profile: null,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível consultar seu cadastro agora. Tente novamente em instantes.',
+    };
+  }
+}
+
 export async function registerOrUpdateMotoboySelfFirestore(input: {
   name: string;
   plate: string;
@@ -2767,10 +2795,11 @@ export async function saveMotoboyAdminFirestore(input: {
   if (!user || !isVerifiedAdminUser(user)) {
     return { ok: false, error: 'Conecte sua conta Google Admin Master.' };
   }
-  const safeUid = sanitizeId(input.uid.trim(), '');
-  if (!safeUid) {
-    return { ok: false, error: 'Informe um UID válido (apenas letras, números, _ ou -).' };
+  const cleanedUid = input.uid.replace(/[\u200B-\u200D\uFEFF\u00A0\s]+/g, '');
+  if (!/^[a-zA-Z0-9_\-]{2,140}$/.test(cleanedUid)) {
+    return { ok: false, error: 'UID inválido. Cole apenas letras, números, _ ou - (sem espaços).' };
   }
+  const safeUid = cleanedUid;
   const nowIso = new Date().toISOString();
   const safePhoto = (() => {
     const raw = (input.photoUrl ?? '').trim();
@@ -3003,10 +3032,11 @@ export async function saveMotoboyByOwnerFirestore(input: {
   if (!user) {
     return { ok: false, error: 'Faça login com Google primeiro.' };
   }
-  const safeUid = sanitizeId(input.uid.trim(), '');
-  if (!safeUid) {
-    return { ok: false, error: 'Informe um UID válido (apenas letras, números, _ ou -).' };
+  const cleanedUid = input.uid.replace(/[\u200B-\u200D\uFEFF\u00A0\s]+/g, '');
+  if (!/^[a-zA-Z0-9_\-]{2,140}$/.test(cleanedUid)) {
+    return { ok: false, error: 'UID inválido. Cole apenas letras, números, _ ou - (sem espaços).' };
   }
+  const safeUid = cleanedUid;
   const nowIso = new Date().toISOString();
   const payload: MotoboyProfileDoc = {
     uid: safeUid,

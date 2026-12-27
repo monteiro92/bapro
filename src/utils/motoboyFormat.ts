@@ -58,3 +58,13 @@ export function normalizeMotoboySearch(raw: string): string {
     .toLowerCase()
     .trim();
 }
+
+/**
+ * Remove espaços e caracteres invisíveis (ex.: ao copiar UID do Instagram/WhatsApp).
+ */
+export function cleanMotoboyUid(raw: string): string {
+  return String(raw || '')
+    .replace(/[\u200B-\u200D\uFEFF\u00A0\s]+/g, '')
+    .slice(0, 140);
+}
+

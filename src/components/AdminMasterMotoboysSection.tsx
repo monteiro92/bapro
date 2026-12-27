@@ -27,6 +27,7 @@ import {
 } from '../firebase';
 import type { Restaurant } from '../types/saboro';
 import {
+  cleanMotoboyUid,
   formatMotoboyName,
   formatMotoboyPhone,
   formatMotoboyPlate,
@@ -149,7 +150,8 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
       const plateMatch =
         (m.plate || '').toLowerCase().includes(q) ||
         (qPlate.length > 0 && plateNormalized.includes(qPlate));
-      return nameMatch || phoneMatch || plateMatch;
+      const uidMatch = m.uid.toLowerCase().includes(q);
+      return nameMatch || phoneMatch || plateMatch || uidMatch;
     });
   }, [motoboys, searchQuery]);
 
@@ -245,13 +247,14 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
   const handleCreateMotoboy = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = formatMotoboyName(nameInput);
-    if (!uidInput.trim() || !cleanName) {
+    const cleanUid = cleanMotoboyUid(uidInput);
+    if (!cleanUid || !cleanName) {
       onToast('Informe o UID Google e o nome do motoboy.');
       return;
     }
     setSavingMotoboy(true);
     const res = await saveMotoboyAdminFirestore({
-      uid: uidInput.trim(),
+      uid: cleanUid,
       name: cleanName,
       plate: formatMotoboyPlate(plateInput),
       phone: formatMotoboyPhone(phoneInput),
@@ -436,7 +439,10 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
                 type="text"
                 placeholder="UID Google do motoboy"
                 value={uidInput}
-                onChange={(e) => setUidInput(e.target.value)}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                onChange={(e) => setUidInput(cleanMotoboyUid(e.target.value))}
                 className="h-10 px-3 rounded-xl bg-white border border-[#EADFCF] text-xs font-medium text-[#1F1713]"
               />
               <input

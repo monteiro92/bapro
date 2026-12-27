@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowLeft, Ban, CheckCircle2, LogOut, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Ban, Camera, CheckCircle2, LogOut, RefreshCw, Trash2 } from 'lucide-react';
 import {
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
@@ -75,6 +75,8 @@ import { isDemoStoreId } from '../utils/demoMode';
 import { deleteStorageImageByUrl } from '../utils/imageUpload';
 import { WebPushControlCard } from './WebPushControlCard';
 import { AdminMasterPushBroadcastCard } from './AdminMasterPushBroadcastCard';
+import { StoreMediaEditorModal } from './StoreMediaEditorModal';
+import type { StoreMediaKind } from '../utils/storeMediaClient';
 import {
   triggerServerPushNotification,
   unregisterPushOnSignOut,
@@ -284,6 +286,17 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const reviews = useMemo(
     () => rawReviews.filter((rev) => !isDemoStoreId(rev.storeId)),
     [rawReviews]
+  );
+  const [mediaEditorTarget, setMediaEditorTarget] = useState<{
+    storeId: string;
+    type: StoreMediaKind;
+  } | null>(null);
+  const mediaEditorStore = useMemo(
+    () =>
+      mediaEditorTarget
+        ? rawStores.find((s) => s.id === mediaEditorTarget.storeId) || null
+        : null,
+    [mediaEditorTarget, rawStores]
   );
   const [masterSubTab, setMasterSubTab] = useState<MasterSubTab>(() => {
     if (typeof window !== 'undefined') {
@@ -1756,6 +1769,29 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                     </div>
 
                     <div className="pt-1 border-t border-gray-100 space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMediaEditorTarget({ storeId: store.id, type: 'cover' })
+                          }
+                          className="min-h-[36px] px-3 py-1.5 rounded-full bg-[#FFF7EC] hover:bg-[#F5E9D6] border border-[#EADFCF] text-[#1F1713] text-[11px] font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+                        >
+                          <Camera className="w-3.5 h-3.5 text-[#D71920] shrink-0" />
+                          <span>Alterar capa</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMediaEditorTarget({ storeId: store.id, type: 'logo' })
+                          }
+                          className="min-h-[36px] px-3 py-1.5 rounded-full bg-[#FFF7EC] hover:bg-[#F5E9D6] border border-[#EADFCF] text-[#1F1713] text-[11px] font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+                        >
+                          <Camera className="w-3.5 h-3.5 text-[#D71920] shrink-0" />
+                          <span>Alterar logo</span>
+                        </button>
+                      </div>
+
                       <div className="flex items-center justify-between gap-3">
                         <span className="text-xs font-bold text-gray-800">
                           ⚡ Ativar Entrega Turbo (20 min)
@@ -2711,6 +2747,37 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             </div>
           </form>
         </div>
+      )}
+
+      {mediaEditorTarget && mediaEditorStore && (
+        <StoreMediaEditorModal
+          isOpen
+          type={mediaEditorTarget.type}
+          storeId={mediaEditorStore.id}
+          storeName={mediaEditorStore.name}
+          storeCity={mediaEditorStore.city}
+          storeCategory={mediaEditorStore.category}
+          storeIcon={mediaEditorStore.icon}
+          currentCoverUrl={mediaEditorStore.coverUrl}
+          currentLogoUrl={mediaEditorStore.logoUrl}
+          isOpenFlag={mediaEditorStore.isOpen}
+          bloqueada={Boolean(mediaEditorStore.bloqueada)}
+          turboDelivery={Boolean(mediaEditorStore.turboDelivery)}
+          neighborhoodFees={mediaEditorStore.neighborhoodFees}
+          onClose={() => setMediaEditorTarget(null)}
+          onSaved={(kind, nextUrl) => {
+            setStores((prev) =>
+              prev.map((s) =>
+                s.id === mediaEditorStore.id
+                  ? kind === 'cover'
+                    ? { ...s, coverUrl: nextUrl || undefined }
+                    : { ...s, logoUrl: nextUrl || undefined }
+                  : s
+              )
+            );
+          }}
+          onToast={onToast}
+        />
       )}
     </div>
   );

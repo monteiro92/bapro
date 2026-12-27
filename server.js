@@ -3033,6 +3033,208 @@ app.post('/api/stores/:storeId/products/sync', requireUser, async (req, res) => 
   }
 });
 
+// Validação de permissão no servidor para editar ou remover capa/logo da loja
+app.post('/api/stores/:storeId/media', requireUser, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const storeId = sanitizeProductStoreId(req.params.storeId);
+    if (!storeId) {
+      return res.status(400).json({ error: 'Identificador da loja inválido.' });
+    }
+    const allowed = await isAuthorizedForStoreProducts(req.user, storeId);
+    if (!allowed) {
+      return res.status(403).json({
+        error: 'Sem permissão para alterar a capa ou logo desta loja.',
+      });
+    }
+
+    const mediaType = String(req.body?.type || '').trim().toLowerCase();
+    if (mediaType !== 'cover' && mediaType !== 'logo') {
+      return res.status(400).json({ error: 'Tipo de mídia inválido. Use cover ou logo.' });
+    }
+
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (rawUrl) {
+      if (/^data:/i.test(rawUrl)) {
+        return res.status(400).json({
+          error: 'Imagens em base64 não são permitidas. Envie a imagem para o armazenamento na nuvem.',
+        });
+      }
+      if (rawUrl.length > 500 || (!/^https?:\/\//i.test(rawUrl) && !rawUrl.startsWith('/'))) {
+        return res.status(400).json({ error: 'URL da imagem inválida.' });
+      }
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.hostname === 'firebasestorage.googleapis.com') {
+          const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
+          if (match) {
+            const objectPath = decodeURIComponent(match[2]);
+            if (objectPath.includes('..') || !objectPath.startsWith(`destaques/${storeId}/`)) {
+              return res.status(403).json({
+                error: 'A imagem deve pertencer à pasta desta loja.',
+              });
+            }
+          }
+        }
+      } catch {
+        if (!rawUrl.startsWith('/')) {
+          return res.status(400).json({ error: 'URL da imagem inválida.' });
+        }
+      }
+    }
+
+    const field = mediaType === 'cover' ? 'coverUrl' : 'logoUrl';
+    const nowIso = new Date().toISOString();
+    let syncedByServer = false;
+
+    if (adminDb) {
+      try {
+        const storeRef = adminDb.collection('stores').doc(storeId);
+        const publicRef = adminDb.collection(PUBLIC_STORES_COLLECTION).doc(storeId);
+        const [storeSnap, publicSnap] = await Promise.all([storeRef.get(), publicRef.get()]);
+        const batch = adminDb.batch();
+        if (storeSnap.exists) {
+          batch.update(storeRef, {
+            [field]: rawUrl,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+        if (publicSnap.exists) {
+          batch.update(publicRef, {
+            [field]: rawUrl,
+            updatedAt: nowIso,
+          });
+        } else if (storeSnap.exists) {
+          const mirror = buildPublicStoreMirror({
+            storeId,
+            storeData: { ...(storeSnap.data() || {}), [field]: rawUrl },
+            nowIso,
+          });
+          batch.set(publicRef, mirror, { merge: true });
+        }
+        await batch.commit();
+        syncedByServer = storeSnap.exists || publicSnap.exists;
+      } catch (dbErr) {
+        console.warn('[store-media] server_sync_fallback', dbErr?.message || dbErr);
+        syncedByServer = false;
+      }
+    }
+
+    return res.json({
+      ok: true,
+      authorized: true,
+      storeId,
+      type: mediaType,
+      url: rawUrl,
+      syncedByServer,
+      updatedAt: nowIso,
+    });
+  } catch (error) {
+    console.error('[store-media] error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível validar e salvar a imagem agora.' });
+  }
+});
+
+// Validação no servidor + registro de auditoria quando o Admin Master entra como motoboy (somente leitura)
+app.post('/api/admin/motoboys/:uid/impersonate', requireUser, requireAdmin, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const targetUid = sanitizeProductStoreId(req.params.uid);
+    if (!targetUid) {
+      return res.status(400).json({ error: 'UID do motoboy inválido.' });
+    }
+    const targetName = String(req.body?.name || 'Motoboy').trim().slice(0, 120) || 'Motoboy';
+    const nowIso = new Date().toISOString();
+    const auditPayload = {
+      action: 'enter_motoboy_view',
+      adminUid: String(req.user.uid || ''),
+      adminEmail: String(req.user.email || '').toLowerCase().slice(0, 160),
+      targetUid,
+      targetName,
+      readOnly: true,
+      createdAt: nowIso,
+    };
+
+    console.info('[admin-audit] enter_motoboy_view', JSON.stringify(auditPayload));
+
+    let auditRecorded = false;
+    if (adminDb) {
+      try {
+        const logId = `mb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        await adminDb.collection('admin_audit_logs').doc(logId).set(auditPayload);
+        auditRecorded = true;
+      } catch (err) {
+        console.warn('[admin-audit] server_log_fallback', err?.message || err);
+        auditRecorded = false;
+      }
+    }
+
+    return res.json({
+      ok: true,
+      authorized: true,
+      readOnly: true,
+      motoboyUid: targetUid,
+      auditRecorded,
+      enteredAt: nowIso,
+    });
+  } catch (error) {
+    console.error('[admin-audit] impersonate_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível validar o acesso ao painel do motoboy.' });
+  }
+});
+
+// Bloqueio server-side de exclusão de motoboy caso exista entrega em andamento ou valor a pagar
+app.post('/api/admin/motoboys/:uid/check-delete', requireUser, requireAdmin, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const targetUid = sanitizeProductStoreId(req.params.uid);
+    if (!targetUid) {
+      return res.status(400).json({ error: 'UID do motoboy inválido.' });
+    }
+    if (!adminDb) {
+      return res.json({ ok: true, checkedByServer: false });
+    }
+    try {
+      const snap = await adminDb
+        .collection('motoboy_deliveries')
+        .where('courierUid', '==', targetUid)
+        .get();
+      let activeCount = 0;
+      let pendingPix = 0;
+      for (const docSnap of snap.docs) {
+        const d = docSnap.data() || {};
+        if (
+          d.status === 'aceita' ||
+          d.status === 'no_restaurante' ||
+          d.status === 'em_rota' ||
+          d.status === 'no_cliente'
+        ) {
+          activeCount += 1;
+        }
+        if (d.status === 'entregue' && d.pixStatus === 'aguardando_pix') {
+          pendingPix += (Number(d.baseEarnings) || 0) + (Number(d.bonus) || 0);
+        }
+      }
+      if (activeCount > 0 || pendingPix > 0) {
+        return res.status(409).json({
+          ok: false,
+          blocked: true,
+          activeCount,
+          pendingPix: Math.round(pendingPix * 100) / 100,
+          error: 'Exclusão bloqueada: existem entregas em andamento ou valores a pagar para este motoboy.',
+        });
+      }
+      return res.json({ ok: true, checkedByServer: true, activeCount: 0, pendingPix: 0 });
+    } catch (err) {
+      console.warn('[admin-motoboy] check_delete_fallback', err?.message || err);
+      return res.json({ ok: true, checkedByServer: false });
+    }
+  } catch (error) {
+    console.error('[admin-motoboy] check_delete_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível verificar as pendências do motoboy.' });
+  }
+});
+
 app.post('/api/stores/:storeId/products/validate-cart', requireUser, async (req, res) => {
   try {
     const storeId = sanitizeProductStoreId(req.params.storeId);

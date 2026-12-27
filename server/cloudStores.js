@@ -150,11 +150,19 @@ export function buildPublicStoreMirror({
     name,
     displayPart1: clampString(storeData.displayPart1 || existingPublic?.displayPart1 || displayPart1, 60, displayPart1),
     displayPart2: clampString(storeData.displayPart2 || existingPublic?.displayPart2 || displayPart2, 60, displayPart2),
-    subtitle: clampString(
-      storeData.subtitle || existingPublic?.subtitle || city.split(' - ')[0] || 'Parceiro',
-      80,
-      'Parceiro'
-    ),
+    subtitle: (() => {
+      const cityPrefix = city.split(' - ')[0]?.trim().toLowerCase() || '';
+      const rawSub = clampString(storeData.subtitle || existingPublic?.subtitle || '', 80, '');
+      if (
+        !rawSub ||
+        rawSub.toLowerCase() === city.toLowerCase() ||
+        rawSub.toLowerCase() === cityPrefix ||
+        city.toLowerCase().includes(rawSub.toLowerCase())
+      ) {
+        return '';
+      }
+      return rawSub;
+    })(),
     city,
     category,
     icon: clampString(storeData.icone || storeData.icon || existingPublic?.icon || '🍽️', 16, '🍽️'),

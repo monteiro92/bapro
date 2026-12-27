@@ -473,6 +473,12 @@ export const StorePage: React.FC<StorePageProps> = ({
   const coverUrl =
     restaurant.coverUrl?.trim() || restaurant.boosts?.banner_topo?.bannerUrl?.trim() || '';
   const logoUrl = restaurant.logoUrl?.trim() || '';
+  useEffect(() => {
+    setBannerFailed(false);
+  }, [coverUrl]);
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [logoUrl]);
   const storeInitials = getStoreInitials(restaurant.name);
   const totalReviews = restaurant.reputationSummary?.totalReviews || 0;
   const deliveryFeeValue = effectiveDeliveryFee ?? restaurant.deliveryFee;
@@ -609,15 +615,22 @@ export const StorePage: React.FC<StorePageProps> = ({
 
             <p className="text-xs sm:text-sm font-semibold text-[var(--saboro-muted)]">
               {(() => {
-                const cityText = (restaurant.city || '').trim();
-                const cityPrefix = cityText.split(' - ')[0]?.trim().toLowerCase() || '';
+                const rawCityParts = (restaurant.city || '')
+                  .split('·')
+                  .map((p) => p.trim())
+                  .filter(Boolean);
+                const fullCity =
+                  rawCityParts.find((p) => p.includes(' - ')) ||
+                  rawCityParts[rawCityParts.length - 1] ||
+                  '';
+                const cityPrefix = fullCity.split(' - ')[0]?.trim().toLowerCase() || '';
                 const subtitleText = (restaurant.subtitle || '').trim();
                 const showSubtitle =
                   subtitleText.length > 0 &&
-                  subtitleText.toLowerCase() !== cityText.toLowerCase() &&
+                  subtitleText.toLowerCase() !== fullCity.toLowerCase() &&
                   subtitleText.toLowerCase() !== cityPrefix &&
-                  !cityText.toLowerCase().includes(subtitleText.toLowerCase());
-                return [restaurant.category, showSubtitle ? subtitleText : '', cityText]
+                  !fullCity.toLowerCase().includes(subtitleText.toLowerCase());
+                return [restaurant.category, showSubtitle ? subtitleText : '', fullCity]
                   .filter(Boolean)
                   .join(' · ');
               })()}

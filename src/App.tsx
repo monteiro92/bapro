@@ -927,7 +927,12 @@ export default function App() {
         name: ps.name,
         displayPart1,
         displayPart2,
-        subtitle: ps.subtitle || ps.city.split(' - ')[0] || 'Parceiro Saborô',
+        subtitle:
+          ps.subtitle &&
+          ps.subtitle.trim().toLowerCase() !== ps.city.trim().toLowerCase() &&
+          ps.subtitle.trim().toLowerCase() !== (ps.city.split(' - ')[0] || '').trim().toLowerCase()
+            ? ps.subtitle.trim()
+            : '',
         city: ps.city,
         category: ps.category,
         icon: ps.icon || prev?.icon || fallbackIcon,
@@ -1016,7 +1021,12 @@ export default function App() {
             displayPart1: existing?.displayPart1 || parts[0] || name,
             displayPart2:
               existing?.displayPart2 || parts.slice(1).join(' ') || city.split(' - ')[0] || 'Parceiro',
-            subtitle: existing?.subtitle || city.split(' - ')[0] || 'Parceiro Saborô',
+            subtitle:
+              existing?.subtitle &&
+              existing.subtitle.trim().toLowerCase() !== city.trim().toLowerCase() &&
+              existing.subtitle.trim().toLowerCase() !== (city.split(' - ')[0] || '').trim().toLowerCase()
+                ? existing.subtitle.trim()
+                : '',
             city,
             category,
             icon,

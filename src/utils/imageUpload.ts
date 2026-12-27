@@ -502,6 +502,139 @@ export async function processImageForUpload(
   }
 }
 
+export interface EditableImageFileResult {
+  objectUrl: string;
+  width: number;
+  height: number;
+  convertedFromHeic: boolean;
+}
+
+/**
+ * Valida JPG/PNG/WebP/HEIC, converte HEIC/HEIF quando necessário, corrige rotação EXIF
+ * e gera uma URL local pronta para recorte interativo (16:9 ou 1:1) em canvas.
+ */
+export async function decodeImageFileForCrop(
+  file: File,
+  onStage?: (stage: ImageProcessingStage) => void
+): Promise<EditableImageFileResult> {
+  const { isHeic } = await validateImageFile(file);
+  let workingBlob: Blob = file;
+  let convertedFromHeic = false;
+  let decoded: DecodedSource | null = null;
+
+  if (isHeic) {
+    decoded = await decodeWithCreateImageBitmap(file);
+    if (!decoded) {
+      try {
+        decoded = await decodeWithHtmlImage(file);
+      } catch {
+        decoded = null;
+      }
+    }
+    if (!decoded) {
+      onStage?.('converting');
+      try {
+        workingBlob = await convertHeicToJpegBlob(file);
+        convertedFromHeic = true;
+      } catch {
+        throw new Error(
+          'Não foi possível converter a foto HEIC. Tente escolher outra foto ou salvar como JPG.'
+        );
+      }
+    }
+  }
+
+  onStage?.('processing');
+
+  let exifOrientation = 1;
+  if (
+    !decoded &&
+    (workingBlob.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name || ''))
+  ) {
+    try {
+      const headerSlice = await workingBlob.slice(0, 128 * 1024).arrayBuffer();
+      exifOrientation = readJpegExifOrientation(headerSlice);
+    } catch {
+      exifOrientation = 1;
+    }
+  }
+
+  if (!decoded) {
+    decoded = await decodeWithCreateImageBitmap(workingBlob);
+  }
+  if (!decoded) {
+    decoded = await decodeWithHtmlImage(workingBlob);
+  }
+
+  try {
+    if (!decoded.width || !decoded.height) {
+      throw new Error('A imagem selecionada não pôde ser lida.');
+    }
+    const needsManualExif = !decoded.orientationApplied && exifOrientation >= 2 && exifOrientation <= 8;
+    const swap = needsManualExif && exifOrientation >= 5 && exifOrientation <= 8;
+    const maxDim = 2000;
+    const baseW = swap ? decoded.height : decoded.width;
+    const baseH = swap ? decoded.width : decoded.height;
+    const scale = Math.min(1, maxDim / Math.max(baseW, baseH));
+    const outW = Math.max(1, Math.round(baseW * scale));
+    const outH = Math.max(1, Math.round(baseH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Não foi possível abrir o editor de recorte neste dispositivo.');
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, outW, outH);
+    if (needsManualExif) {
+      ctx.save();
+      switch (exifOrientation) {
+        case 2:
+          ctx.transform(-scale, 0, 0, scale, outW, 0);
+          break;
+        case 3:
+          ctx.transform(-scale, 0, 0, -scale, outW, outH);
+          break;
+        case 4:
+          ctx.transform(scale, 0, 0, -scale, 0, outH);
+          break;
+        case 5:
+          ctx.transform(0, scale, scale, 0, 0, 0);
+          break;
+        case 6:
+          ctx.transform(0, scale, -scale, 0, outW, 0);
+          break;
+        case 7:
+          ctx.transform(0, -scale, -scale, 0, outW, outH);
+          break;
+        case 8:
+          ctx.transform(0, -scale, scale, 0, 0, outH);
+          break;
+        default:
+          ctx.scale(scale, scale);
+          break;
+      }
+      ctx.drawImage(decoded.drawable, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.drawImage(decoded.drawable, 0, 0, outW, outH);
+    }
+
+    const normalizedBlob = await canvasToJpegBlob(canvas, 0.92);
+    const objectUrl = URL.createObjectURL(normalizedBlob);
+    return {
+      objectUrl,
+      width: outW,
+      height: outH,
+      convertedFromHeic,
+    };
+  } finally {
+    decoded.cleanup();
+  }
+}
+
 export function extractStorageObjectPathFromUrl(
   url: string | null | undefined,
   expectedBucket: string = firebaseConfig.storageBucket

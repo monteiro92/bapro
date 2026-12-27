@@ -378,6 +378,7 @@ export interface PartnerStoreDoc {
   categoria?: Exclude<CategoryKey, 'Todos'>;
   icone?: string;
   logoUrl?: string;
+  coverUrl?: string;
   cpfCnpj?: string;
   asaasCustomerId?: string;
   turboDelivery?: boolean;
@@ -2750,6 +2751,7 @@ export function subscribeAllMotoboys(
 
 export async function saveMotoboyAdminFirestore(input: {
   uid: string;
+  storeId?: string;
   name: string;
   email?: string;
   photoUrl?: string;
@@ -2779,6 +2781,7 @@ export async function saveMotoboyAdminFirestore(input: {
   })();
   const payload: MotoboyProfileDoc = {
     uid: safeUid,
+    ...(input.storeId ? { storeId: sanitizeId(input.storeId, '') } : {}),
     name: clampStr(input.name, 'Motoboy', 1, 120),
     email: clampStr(input.email || '', '', 0, 160),
     photoUrl: safePhoto,
@@ -2793,6 +2796,17 @@ export async function saveMotoboyAdminFirestore(input: {
   };
   try {
     await setDoc(doc(db, 'motoboys', safeUid), payload);
+    if (payload.storeId) {
+      await setDoc(doc(db, 'owner_motoboys', safeUid), {
+        uid: safeUid,
+        storeId: payload.storeId,
+        name: payload.name,
+        city: payload.city,
+        ativo: payload.ativo,
+        online: payload.online,
+        updatedAt: nowIso,
+      }).catch(() => {});
+    }
     return { ok: true };
   } catch (error) {
     console.warn('Erro ao salvar motoboy no Admin Master:', error);
@@ -2812,10 +2826,120 @@ export async function deleteMotoboyAdminFirestore(uid: string): Promise<boolean>
   if (!safeUid) return false;
   try {
     await deleteDoc(doc(db, 'motoboys', safeUid));
+    await deleteDoc(doc(db, 'owner_motoboys', safeUid)).catch(() => {});
     return true;
   } catch (error) {
     console.warn('Erro ao remover motoboy no Admin Master:', error);
     return false;
+  }
+}
+
+export async function enterMotoboyMasterViewWithAudit(
+  targetUid: string,
+  targetName: string
+): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    return { ok: false, error: 'Acesso restrito ao Admin Master.' };
+  }
+  const safeUid = sanitizeId(targetUid, '');
+  if (!safeUid) return { ok: false, error: 'UID do motoboy inválido.' };
+  const cleanName = clampStr(targetName, 'Motoboy', 1, 120);
+
+  try {
+    const token = await user.getIdToken();
+    const resp = await fetch(
+      `/api/admin/motoboys/${encodeURIComponent(safeUid)}/impersonate`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Firebase-Auth': token,
+        },
+        body: JSON.stringify({ name: cleanName }),
+      }
+    );
+    const data = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      auditRecorded?: boolean;
+      enteredAt?: string;
+    };
+    if (!resp.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error || 'Acesso negado pelo servidor.',
+      };
+    }
+
+    if (!data.auditRecorded) {
+      const logId = `mb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      await setDoc(doc(db, 'admin_audit_logs', logId), {
+        action: 'enter_motoboy_view',
+        adminUid: user.uid,
+        adminEmail: (user.email || '').toLowerCase().slice(0, 160),
+        targetUid: safeUid,
+        targetName: cleanName,
+        readOnly: true,
+        createdAt: data.enteredAt || new Date().toISOString(),
+      }).catch((err) => {
+        console.warn('Não foi possível registrar auditoria local no Firestore:', err);
+      });
+    }
+
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Não foi possível validar o acesso no servidor. Verifique sua conexão.',
+    };
+  }
+}
+
+export async function checkMotoboyDeleteWithServer(
+  targetUid: string
+): Promise<{ ok: boolean; blocked?: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    return { ok: false, error: 'Acesso restrito ao Admin Master.' };
+  }
+  const safeUid = sanitizeId(targetUid, '');
+  if (!safeUid) return { ok: false, error: 'UID inválido.' };
+
+  try {
+    const token = await user.getIdToken();
+    const resp = await fetch(
+      `/api/admin/motoboys/${encodeURIComponent(safeUid)}/check-delete`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Firebase-Auth': token,
+        },
+      }
+    );
+    const data = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      blocked?: boolean;
+      error?: string;
+    };
+    if (resp.status === 409 || data.blocked) {
+      return {
+        ok: false,
+        blocked: true,
+        error:
+          data.error ||
+          'Exclusão bloqueada: há entrega em andamento ou valor a pagar.',
+      };
+    }
+    if (!resp.ok) {
+      return { ok: false, error: data.error || 'Erro ao verificar pendências.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: true };
   }
 }
 
@@ -2829,12 +2953,30 @@ export function subscribeOwnerMotoboys(
     onData([]);
     return () => {};
   }
-  const q = query(collection(db, 'motoboys'), where('storeId', '==', safeStoreId), limit(50));
+  // Reads non-PII mirror: phone, plate and PIX are never exposed to store owners
+  const q = query(collection(db, 'owner_motoboys'), where('storeId', '==', safeStoreId), limit(50));
   return onSnapshot(
     q,
     (snapshot) => {
-      const list = snapshot.docs
-        .map((d) => mapMotoboyProfile(d.id, d.data() as Record<string, unknown>))
+      const list: MotoboyProfileDoc[] = snapshot.docs
+        .map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            uid: typeof raw.uid === 'string' ? raw.uid : d.id,
+            storeId: typeof raw.storeId === 'string' ? raw.storeId : safeStoreId,
+            name: typeof raw.name === 'string' ? raw.name : 'Motoboy',
+            email: '',
+            photoUrl: '',
+            plate: '',
+            phone: '',
+            pixKey: '',
+            city: typeof raw.city === 'string' ? raw.city : 'Redenção - PA',
+            ativo: raw.ativo === true,
+            online: raw.online === true,
+            createdAt: '',
+            updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+          };
+        })
         .sort((a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || ''));
       onData(list);
     },
@@ -2883,6 +3025,15 @@ export async function saveMotoboyByOwnerFirestore(input: {
   };
   try {
     await setDoc(doc(db, 'motoboys', safeUid), payload);
+    await setDoc(doc(db, 'owner_motoboys', safeUid), {
+      uid: safeUid,
+      storeId: user.uid,
+      name: payload.name,
+      city: payload.city,
+      ativo: payload.ativo,
+      online: payload.online,
+      updatedAt: nowIso,
+    });
     return { ok: true };
   } catch (error) {
     console.warn('Erro ao salvar motoboy pela loja:', error);
@@ -2895,6 +3046,36 @@ export async function saveMotoboyByOwnerFirestore(input: {
   }
 }
 
+export async function updateMotoboyActiveByOwnerFirestore(
+  uid: string,
+  nextAtivo: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Faça login com Google primeiro.' };
+  const safeUid = sanitizeId(uid, '');
+  if (!safeUid) return { ok: false, error: 'UID inválido.' };
+  const nowIso = new Date().toISOString();
+  try {
+    await updateDoc(doc(db, 'motoboys', safeUid), {
+      ativo: Boolean(nextAtivo),
+      updatedAt: nowIso,
+    });
+    await updateDoc(doc(db, 'owner_motoboys', safeUid), {
+      ativo: Boolean(nextAtivo),
+      updatedAt: nowIso,
+    }).catch(() => {});
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao atualizar status do motoboy pela loja:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível atualizar o status do motoboy.',
+    };
+  }
+}
+
 export async function deleteMotoboyByOwnerFirestore(uid: string): Promise<boolean> {
   const user = auth.currentUser;
   if (!user) return false;
@@ -2902,6 +3083,7 @@ export async function deleteMotoboyByOwnerFirestore(uid: string): Promise<boolea
   if (!safeUid) return false;
   try {
     await deleteDoc(doc(db, 'motoboys', safeUid));
+    await deleteDoc(doc(db, 'owner_motoboys', safeUid)).catch(() => {});
     return true;
   } catch (error) {
     console.warn('Erro ao remover motoboy pela loja:', error);
@@ -3304,7 +3486,7 @@ export async function syncPublicStoreMirrorFirestore(
     name: cleanName,
     displayPart1: (parts[0] || cleanName).slice(0, 60),
     displayPart2: (parts.slice(1).join(' ') || cleanCity.split(' - ')[0] || 'Parceiro').slice(0, 60),
-    subtitle: (cleanCity.split(' - ')[0] || 'Parceiro').slice(0, 80),
+    subtitle: '',
     city: cleanCity,
     category: cleanCategory,
     isOpen: input.bloqueada ? false : input.isOpen !== false,
@@ -3394,6 +3576,7 @@ export async function syncAllStoresToPublicCloudFirestore(): Promise<{
         category: data.categoria || 'Restaurantes',
         icon: data.icone,
         logoUrl: data.logoUrl,
+        ...(data.coverUrl !== undefined ? { coverUrl: data.coverUrl } : {}),
         isOpen,
         bloqueada: isBlocked,
         turboDelivery: Boolean(data.turboDelivery),

@@ -115,6 +115,7 @@
         },
         "icone": { "type": "string", "minLength": 1, "maxLength": 16 },
         "logoUrl": { "type": "string", "maxLength": 500 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
         "cpfCnpj": { "type": "string", "pattern": "^[0-9]{11,14}$" },
         "asaasCustomerId": { "type": "string", "maxLength": 128 },
         "turboDelivery": { "type": "boolean", "description": "Indica se a loja oferece Entrega Turbo em até 20 minutos." },

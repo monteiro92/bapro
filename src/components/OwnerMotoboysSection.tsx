@@ -4,10 +4,16 @@ import {
   deleteMotoboyByOwnerFirestore,
   saveMotoboyByOwnerFirestore,
   subscribeOwnerMotoboys,
+  updateMotoboyActiveByOwnerFirestore,
   type MotoboyProfileDoc,
 } from '../firebase';
 import type { BranchOrder } from '../types/saboro';
 import { triggerServerPushNotification } from '../utils/webPushClient';
+import {
+  formatMotoboyName,
+  formatMotoboyPhone,
+  formatMotoboyPlate,
+} from '../utils/motoboyFormat';
 
 interface OwnerMotoboysSectionProps {
   storeId: string;
@@ -54,9 +60,9 @@ export const OwnerMotoboysSection: React.FC<OwnerMotoboysSectionProps> = ({
     setSaving(true);
     const res = await saveMotoboyByOwnerFirestore({
       uid: uidInput.trim(),
-      name: nameInput.trim(),
-      phone: phoneInput.trim(),
-      plate: plateInput.trim().toUpperCase(),
+      name: formatMotoboyName(nameInput),
+      phone: formatMotoboyPhone(phoneInput),
+      plate: formatMotoboyPlate(plateInput),
       pixKey: pixInput.trim(),
       city: cityInput.trim() || storeCity || 'Redenção - PA',
       ativo: true,
@@ -76,23 +82,13 @@ export const OwnerMotoboysSection: React.FC<OwnerMotoboysSectionProps> = ({
   };
 
   const handleToggleAtivo = async (m: MotoboyProfileDoc) => {
-    const res = await saveMotoboyByOwnerFirestore({
-      uid: m.uid,
-      name: m.name,
-      email: m.email,
-      phone: m.phone,
-      plate: m.plate,
-      pixKey: m.pixKey,
-      city: m.city,
-      ativo: !m.ativo,
-      online: m.online,
-      existingCreatedAt: m.createdAt,
-    });
+    const res = await updateMotoboyActiveByOwnerFirestore(m.uid, !m.ativo);
     if (!res.ok) {
       onToast(res.error || 'Não foi possível atualizar o status.');
       return;
     }
-    onToast(m.ativo ? `${m.name} desativado.` : `${m.name} ativado!`);
+    const label = formatMotoboyName(m.name);
+    onToast(m.ativo ? `${label} desativado.` : `${label} ativado!`);
   };
 
   const handleDelete = async (m: MotoboyProfileDoc) => {
@@ -167,14 +163,14 @@ export const OwnerMotoboysSection: React.FC<OwnerMotoboysSectionProps> = ({
                 type="tel"
                 placeholder="WhatsApp (94) 99999-9999"
                 value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
+                onChange={(e) => setPhoneInput(formatMotoboyPhone(e.target.value))}
                 className="h-10 px-3 rounded-xl bg-white border border-[#E9DCC8] text-xs font-medium text-[#1F1A17]"
               />
               <input
                 type="text"
                 placeholder="Placa da moto"
                 value={plateInput}
-                onChange={(e) => setPlateInput(e.target.value.toUpperCase())}
+                onChange={(e) => setPlateInput(formatMotoboyPlate(e.target.value))}
                 className="h-10 px-3 rounded-xl bg-white border border-[#E9DCC8] text-xs font-medium uppercase text-[#1F1A17]"
               />
               <input
@@ -234,9 +230,11 @@ export const OwnerMotoboysSection: React.FC<OwnerMotoboysSectionProps> = ({
                 className="rounded-2xl border border-[#E9DCC8] bg-[#FFFBF5] p-3.5 flex flex-wrap items-center justify-between gap-2.5"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-extrabold text-[#1F1A17] truncate">{m.name}</p>
+                  <p className="text-sm font-extrabold text-[#1F1A17] truncate">
+                    {formatMotoboyName(m.name)}
+                  </p>
                   <p className="text-[11px] text-[#6E5C52] truncate">
-                    {m.phone || 'Sem telefone'} · {m.plate || 'Sem placa'} · {m.city}
+                    {m.city} · {m.ativo ? 'Ativo' : 'Inativo'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">

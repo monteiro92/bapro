@@ -49,6 +49,8 @@ import {
   unregisterPushOnSignOut,
   type CustomerPushOrderStatus,
 } from '../utils/webPushClient';
+import { StoreMediaEditorModal } from './StoreMediaEditorModal';
+import type { StoreMediaKind } from '../utils/storeMediaClient';
 import { isDemoStoreId } from '../utils/demoMode';
 import {
   deleteStorageImageByUrl,
@@ -453,6 +455,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
   const [togglingOpen, setTogglingOpen] = useState(false);
   const [isLogoModalOpen, setIsLogoModalOpen] = useState(false);
+  const [mediaEditorType, setMediaEditorType] = useState<StoreMediaKind | null>(null);
   const [logoUploadStatus, setLogoUploadStatus] = useState<
     'idle' | 'converting' | 'processing' | 'uploading' | 'done' | 'error'
   >('idle');
@@ -818,9 +821,18 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
           ? remoteStore.logoUrl
           : undefined) ||
         (ownStore.logoUrl && !isDataImageUrl(ownStore.logoUrl) ? ownStore.logoUrl : undefined);
+      const resolvedCover =
+        remoteStore?.coverUrl !== undefined
+          ? remoteStore.coverUrl && !isDataImageUrl(remoteStore.coverUrl)
+            ? remoteStore.coverUrl
+            : undefined
+          : ownStore.coverUrl && !isDataImageUrl(ownStore.coverUrl)
+            ? ownStore.coverUrl
+            : undefined;
       return {
         ...ownStore,
-        ...(resolvedLogo ? { logoUrl: resolvedLogo } : {}),
+        logoUrl: resolvedLogo,
+        coverUrl: resolvedCover,
         ...(resolvedCpfCnpj ? { cpfCnpj: resolvedCpfCnpj } : {}),
         ...(resolvedAsaasCustomerId ? { asaasCustomerId: resolvedAsaasCustomerId } : {}),
         isOpen: storeIsOpen,
@@ -837,16 +849,21 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
       remoteStore?.logoUrl && !isDataImageUrl(remoteStore.logoUrl)
         ? remoteStore.logoUrl
         : undefined;
+    const resolvedCover =
+      remoteStore?.coverUrl && !isDataImageUrl(remoteStore.coverUrl)
+        ? remoteStore.coverUrl
+        : undefined;
     return {
       id: user.uid,
       name: storeName,
       displayPart1: parts[0] || storeName,
       displayPart2: parts.slice(1).join(' ') || 'Parceiro',
-      subtitle: 'Parceiro Saborô',
+      subtitle: '',
       city: storeCity,
       category: cat,
       icon: remoteStore?.icone || getStoreAvatarTheme({ name: storeName, category: cat }).icon,
       ...(resolvedLogo ? { logoUrl: resolvedLogo } : {}),
+      ...(resolvedCover ? { coverUrl: resolvedCover } : {}),
       ...(resolvedCpfCnpj ? { cpfCnpj: resolvedCpfCnpj } : {}),
       ...(resolvedAsaasCustomerId ? { asaasCustomerId: resolvedAsaasCustomerId } : {}),
       rating: 5.0,
@@ -1882,11 +1899,14 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
                 <button
                   type="button"
                   disabled={isBlocked}
-                  onClick={openLogoModal}
+                  onClick={() => {
+                    if (!ensureNotBlocked()) return;
+                    setMediaEditorType('logo');
+                  }}
                   aria-label={
                     currentRestaurantObj.logoUrl
-                      ? `Alterar foto da logo de ${storeName}`
-                      : `Adicionar foto da logo de ${storeName}`
+                      ? `Alterar logo de ${storeName}`
+                      : `Adicionar logo de ${storeName}`
                   }
                   title={
                     currentRestaurantObj.logoUrl
@@ -1955,6 +1975,32 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             </button>
           </div>
 
+          {!isBlocked && (
+            <div className="pt-3 border-t border-[#F1E6D6] flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!ensureNotBlocked()) return;
+                  setMediaEditorType('cover');
+                }}
+                className="min-h-[38px] px-3.5 py-2 rounded-full bg-[#FDF6EC] hover:bg-[#F5E9D6] border border-[#E9DCC8] text-[#1F1A17] text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#C62F2B] shrink-0" />
+                <span>Alterar capa</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!ensureNotBlocked()) return;
+                  setMediaEditorType('logo');
+                }}
+                className="min-h-[38px] px-3.5 py-2 rounded-full bg-[#FDF6EC] hover:bg-[#F5E9D6] border border-[#E9DCC8] text-[#1F1A17] text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#C62F2B] shrink-0" />
+                <span>Alterar logo</span>
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Abas Exclusivas do Dono da Loja */}
@@ -2304,6 +2350,33 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         error={meiModalError}
         onEnterQueue={() => void handleModalEnterMeiQueue()}
         onDismissForNow={handleDismissMeiNoticeForNow}
+      />
+
+      <StoreMediaEditorModal
+        isOpen={mediaEditorType !== null}
+        type={mediaEditorType || 'logo'}
+        storeId={user.uid}
+        storeName={storeName}
+        storeCity={storeCity}
+        storeCategory={currentRestaurantObj.category}
+        storeIcon={currentRestaurantObj.icon}
+        currentCoverUrl={currentRestaurantObj.coverUrl}
+        currentLogoUrl={currentRestaurantObj.logoUrl}
+        isOpenFlag={storeIsOpen}
+        bloqueada={isBlocked}
+        turboDelivery={Boolean(currentRestaurantObj.turboDelivery)}
+        neighborhoodFees={currentRestaurantObj.neighborhoodFees}
+        onClose={() => setMediaEditorType(null)}
+        onSaved={(kind, nextUrl) => {
+          if (kind === 'cover') {
+            setRemoteStore((prev) => (prev ? { ...prev, coverUrl: nextUrl } : prev));
+            onUpdateOwnStore?.({ coverUrl: nextUrl || undefined });
+          } else {
+            setRemoteStore((prev) => (prev ? { ...prev, logoUrl: nextUrl } : prev));
+            onUpdateOwnStore?.({ logoUrl: nextUrl || undefined });
+          }
+        }}
+        onToast={notify}
       />
 
       {isLogoModalOpen && (

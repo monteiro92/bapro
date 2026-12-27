@@ -116,15 +116,12 @@ service cloud.firestore {
           isNonEmptyString(data.updatedAt, 64);
       }
 
+      // Phone, plate and PIX are visible strictly to Admin Master and the motoboy themselves
       allow get: if isSignedIn() && isValidId(userId) && (
         request.auth.uid == userId ||
-        isAdmin() ||
-        (('storeId' in resource.data) && resource.data.storeId == request.auth.uid)
+        isAdmin()
       );
-      allow list: if isSignedIn() && (
-        isAdmin() ||
-        (('storeId' in resource.data) && resource.data.storeId == request.auth.uid)
-      );
+      allow list: if isSignedIn() && isAdmin();
       allow create: if isSignedIn() && isValidId(userId) && isValidMotoboyProfile(request.resource.data) && (
         isAdmin() ||
         (
@@ -157,6 +154,55 @@ service cloud.firestore {
         isAdmin() ||
         (('storeId' in resource.data) && resource.data.storeId == request.auth.uid && isOwnStore(request.auth.uid))
       );
+    }
+
+    // 3b-ii. Non-PII motoboy directory for store owners (NO phone, NO plate, NO pixKey, NO email)
+    match /owner_motoboys/{userId} {
+      function isValidOwnerMotoboy(data) {
+        return isValidId(userId) &&
+          data.keys().hasAll(['uid', 'storeId', 'name', 'city', 'ativo', 'online', 'updatedAt']) &&
+          data.keys().hasOnly(['uid', 'storeId', 'name', 'city', 'ativo', 'online', 'updatedAt']) &&
+          data.uid == userId &&
+          isValidId(data.storeId) &&
+          isNonEmptyString(data.name, 120) &&
+          isNonEmptyString(data.city, 100) &&
+          data.ativo is bool &&
+          data.online is bool &&
+          isNonEmptyString(data.updatedAt, 64);
+      }
+
+      allow get, list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.storeId == request.auth.uid
+      );
+      allow create, update: if isSignedIn() && isValidId(userId) && isValidOwnerMotoboy(request.resource.data) && (
+        isAdmin() ||
+        (request.resource.data.storeId == request.auth.uid && isOwnStore(request.auth.uid))
+      );
+      allow delete: if isSignedIn() && isValidId(userId) && (
+        isAdmin() ||
+        (resource.data.storeId == request.auth.uid && isOwnStore(request.auth.uid))
+      );
+    }
+
+    // 3b-iii. Immutable Admin Master Audit Logs (e.g. entering motoboy view in Master Mode)
+    match /admin_audit_logs/{logId} {
+      function isValidAuditLog(data) {
+        return isValidId(logId) &&
+          data.keys().hasAll(['action', 'adminUid', 'adminEmail', 'targetUid', 'targetName', 'readOnly', 'createdAt']) &&
+          data.keys().hasOnly(['action', 'adminUid', 'adminEmail', 'targetUid', 'targetName', 'readOnly', 'createdAt']) &&
+          data.action in ['enter_motoboy_view'] &&
+          data.adminUid == request.auth.uid &&
+          isNonEmptyString(data.adminEmail, 160) &&
+          isNonEmptyString(data.targetUid, 128) &&
+          isNonEmptyString(data.targetName, 120) &&
+          data.readOnly is bool &&
+          isNonEmptyString(data.createdAt, 64);
+      }
+
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidAuditLog(request.resource.data);
+      allow update, delete: if false;
     }
 
     // 3c. Motoboy Deliveries Collection (Real dispatches & courier earnings; strict PII protection)
@@ -340,6 +386,11 @@ service cloud.firestore {
             data.logoUrl.size() <= 500 &&
             (data.logoUrl == '' || data.logoUrl.matches('^https?://.*') || data.logoUrl.matches('^/.*'))
           )) &&
+          (!('coverUrl' in data) || (
+            data.coverUrl is string &&
+            data.coverUrl.size() <= 500 &&
+            (data.coverUrl == '' || data.coverUrl.matches('^https?://.*') || data.coverUrl.matches('^/.*'))
+          )) &&
           (!('cpfCnpj' in data) || (data.cpfCnpj is string && data.cpfCnpj.matches('^[0-9]{11,14}$'))) &&
           (!('asaasCustomerId' in data) || (data.asaasCustomerId is string && data.asaasCustomerId.size() <= 128)) &&
           (!('turboDelivery' in data) || data.turboDelivery is bool) &&
@@ -383,7 +434,7 @@ service cloud.firestore {
         request.resource.data.keys().hasAll(['ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'createdAt']) &&
         request.resource.data.keys().hasOnly([
           'ownerId', 'nome', 'whatsapp', 'email', 'aberta', 'bloqueada',
-          'cidade', 'categoria', 'icone', 'logoUrl', 'cpfCnpj', 'createdAt'
+          'cidade', 'categoria', 'icone', 'logoUrl', 'coverUrl', 'cpfCnpj', 'createdAt'
         ]) &&
         isValidStore(request.resource.data) &&
         request.resource.data.createdAt == request.time &&
@@ -411,7 +462,7 @@ service cloud.firestore {
             isAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'nome', 'whatsapp', 'aberta', 'bloqueada', 'adsTabEnabled',
-              'categoria', 'icone', 'logoUrl', 'neighborhoodFees', 'turboDelivery',
+              'categoria', 'icone', 'logoUrl', 'coverUrl', 'neighborhoodFees', 'turboDelivery',
               'emDestaque', 'seloVerificado', 'seloAte', 'seloQualidade', 'cidade',
               'rouletteConfig', 'updatedAt'
             ])
@@ -435,7 +486,7 @@ service cloud.firestore {
               )
             ) &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl',
+              'nome', 'whatsapp', 'aberta', 'categoria', 'icone', 'logoUrl', 'coverUrl',
               'cidade', 'cpfCnpj', 'neighborhoodFees', 'rouletteConfig',
               'kitchenPrintConfig', 'updatedAt'
             ])

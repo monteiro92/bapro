@@ -42,6 +42,7 @@ import {
 import { formatarTelefoneDDI } from '../utils/whatsappOrder';
 import { WebPushControlCard } from './WebPushControlCard';
 import { unregisterPushOnSignOut } from '../utils/webPushClient';
+import { formatMotoboyName, formatMotoboyPhone } from '../utils/motoboyFormat';
 
 type MotoboyTabKey = 'entregas' | 'ganhos' | 'historico' | 'perfil';
 type ActiveStepIndex = 0 | 1 | 2 | 3;
@@ -149,18 +150,27 @@ function openWhatsAppDirect(url: string): void {
 
 interface SaboroMotoboyAppProps {
   onExitToApp?: () => void;
+  impersonateMotoboy?: MotoboyProfileDoc | null;
+  isMasterReadOnly?: boolean;
+  onExitMasterMode?: () => void;
 }
 
 export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   onExitToApp,
+  impersonateMotoboy = null,
+  isMasterReadOnly = false,
+  onExitMasterMode,
 }) => {
+  const isReadOnlyMode = Boolean(isMasterReadOnly && impersonateMotoboy);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string>('');
 
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
-  const [profile, setProfile] = useState<MotoboyProfileDoc | null>(null);
+  const [profile, setProfile] = useState<MotoboyProfileDoc | null>(
+    isReadOnlyMode ? impersonateMotoboy : null
+  );
 
   // Registration / Edit profile form
   const [isEditingProfile, setIsEditingProfile] = useState<boolean>(false);
@@ -231,6 +241,16 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   }, []);
 
   useEffect(() => {
+    if (isReadOnlyMode && impersonateMotoboy) {
+      setProfile(impersonateMotoboy);
+      setProfileLoading(false);
+      setFormName(impersonateMotoboy.name);
+      setFormPhone(impersonateMotoboy.phone);
+      setFormPlate(impersonateMotoboy.plate);
+      setFormPixKey(impersonateMotoboy.pixKey);
+      setFormCity(impersonateMotoboy.city || 'Redenção - PA');
+      return;
+    }
     if (!authUser?.uid) {
       setProfile(null);
       setProfileLoading(false);
@@ -257,23 +277,25 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
       }
     );
     return () => unsub();
-  }, [authUser]);
+  }, [authUser, isReadOnlyMode, impersonateMotoboy]);
 
   useEffect(() => {
-    if (!authUser?.uid || !profile?.ativo) {
+    const targetUid = isReadOnlyMode ? impersonateMotoboy?.uid : authUser?.uid;
+    const isTargetActive = isReadOnlyMode ? true : Boolean(profile?.ativo);
+    if (!targetUid || !isTargetActive) {
       setAvailableDeliveries([]);
       setMyDeliveries([]);
       return;
     }
     const unsub = subscribeMotoboyDeliveriesForCourier(
-      authUser.uid,
+      targetUid,
       ({ available, mine }) => {
         setAvailableDeliveries(available);
         setMyDeliveries(mine);
       }
     );
     return () => unsub();
-  }, [authUser?.uid, profile?.ativo]);
+  }, [authUser?.uid, profile?.ativo, isReadOnlyMode, impersonateMotoboy?.uid]);
 
   const activeDelivery = useMemo(() => {
     return (
@@ -349,12 +371,16 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
 
   const handleSaveProfileForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadOnlyMode) {
+      setFeedbackMessage('Modo Master: apenas visualização.');
+      return;
+    }
     if (!profile) {
       setProfileFormError('Peça ao dono da loja ou ao Admin Master para cadastrar sua conta de motoboy.');
       return;
     }
-    const cleanName = formName.trim();
-    const cleanPhone = formPhone.trim();
+    const cleanName = formatMotoboyName(formName);
+    const cleanPhone = formatMotoboyPhone(formPhone);
     const cleanPlate = formPlate.trim().toUpperCase();
     const cleanPix = formPixKey.trim();
     const cleanCity = formCity.trim() || 'Redenção - PA';
@@ -395,6 +421,10 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   };
 
   const handleToggleOnline = async () => {
+    if (isReadOnlyMode) {
+      setFeedbackMessage('Modo Master: não é possível alterar o status do motoboy.');
+      return;
+    }
     if (!profile) return;
     if (activeDelivery && profile.online) {
       setFeedbackMessage('Finalize a entrega em andamento antes de ficar offline.');
@@ -425,6 +455,10 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   };
 
   const handleAcceptDelivery = async (delivery: MotoboyDeliveryDoc) => {
+    if (isReadOnlyMode) {
+      setFeedbackMessage('Modo Master: apenas visualização. Não é possível aceitar entregas.');
+      return;
+    }
     if (!profile || busyDeliveryId) return;
 
     // Regra obrigatória: abrir WhatsApp do restaurante de forma síncrona no toque, antes de qualquer await.
@@ -452,11 +486,19 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   };
 
   const handleRejectDelivery = (delivery: MotoboyDeliveryDoc) => {
+    if (isReadOnlyMode) {
+      setFeedbackMessage('Modo Master: apenas visualização.');
+      return;
+    }
     setDismissedIds((prev) => (prev.includes(delivery.id) ? prev : [...prev, delivery.id]));
     setFeedbackMessage(`Entrega de ${delivery.restaurantName} ocultada nesta lista.`);
   };
 
   const handleAdvanceActiveStep = async () => {
+    if (isReadOnlyMode) {
+      setFeedbackMessage('Modo Master: apenas visualização. Não é possível concluir entregas.');
+      return;
+    }
     if (!activeDelivery || busyDeliveryId) return;
 
     // Regra obrigatória: na etapa de chegada ao cliente (step 2 -> 3), abrir WhatsApp direto no toque.
@@ -493,6 +535,10 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
 
   const handleSavePixKey = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadOnlyMode) {
+      setFeedbackMessage('Modo Master: apenas visualização. Não é possível mudar o PIX.');
+      return;
+    }
     const trimmed = pixKeyInput.trim();
     if (!trimmed) {
       setPixKeyError('Informe uma chave PIX válida.');
@@ -520,6 +566,10 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   };
 
   const handleMarkPaymentReceived = async (deliveryId: string) => {
+    if (isReadOnlyMode) {
+      setFeedbackMessage('Modo Master: apenas visualização.');
+      return;
+    }
     setBusyDeliveryId(deliveryId);
     const res = await confirmMotoboyPixReceivedFirestore(deliveryId);
     setBusyDeliveryId(null);
@@ -546,16 +596,47 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
       .charAt(0)
       .toUpperCase() || 'M';
 
-  const photoUrl = profile?.photoUrl || authUser?.photoURL || '';
+  const photoUrl = isReadOnlyMode
+    ? profile?.photoUrl || ''
+    : profile?.photoUrl || authUser?.photoURL || '';
 
   return (
     <div className="min-h-dvh w-full bg-[#FDF6EC] text-[#1F1A17] font-['Inter',sans-serif] flex justify-center">
       <div className="w-full max-w-[430px] min-h-dvh flex flex-col relative">
+        {/* Faixa fixa Modo Master (somente visualização) */}
+        {isReadOnlyMode && (
+          <div
+            role="region"
+            aria-label="Modo Master somente leitura"
+            className="sticky top-0 z-50 bg-[#1F1713] text-white px-4 py-2.5 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+8px)] flex items-center justify-between gap-2 shadow-md"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-black tracking-wide uppercase text-[#FFB52E] leading-tight">
+                Modo Master
+              </p>
+              <p className="text-[11px] text-white/85 truncate">
+                Apenas visualização · {formatMotoboyName(profile?.name || '')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onExitMasterMode}
+              className="min-h-[36px] px-3 py-1.5 rounded-full bg-white text-[#1F1713] hover:bg-[#FFF7EC] text-[11px] font-extrabold shrink-0 cursor-pointer"
+            >
+              Voltar ao Master
+            </button>
+          </div>
+        )}
+
         {/* Feedback Inline Discreto */}
         {feedbackMessage && (
           <div
             role="status"
-            className="fixed top-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+12px)] left-1/2 -translate-x-1/2 z-50 w-[calc(100%-32px)] max-w-[398px] bg-[#1F1A17] text-[#FDF6EC] pl-4 pr-1.5 py-1 rounded-full shadow-lg flex items-center justify-between gap-2 text-xs font-medium"
+            className={`fixed left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-32px)] max-w-[398px] bg-[#1F1A17] text-[#FDF6EC] pl-4 pr-1.5 py-1 rounded-full shadow-lg flex items-center justify-between gap-2 text-xs font-medium ${
+              isReadOnlyMode
+                ? 'top-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+74px)]'
+                : 'top-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+12px)]'
+            }`}
           >
             <span className="truncate">{feedbackMessage}</span>
             <button
@@ -569,7 +650,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
           </div>
         )}
 
-        {!authReady || profileLoading ? (
+        {!isReadOnlyMode && (!authReady || profileLoading) ? (
           <main className="flex-1 px-4 flex flex-col items-center justify-center gap-3 text-center">
             <div className="w-12 h-12 rounded-full bg-white border border-[#E9DCC8] flex items-center justify-center text-[#C62F2B] shadow-xs">
               <Bike className="w-6 h-6 animate-pulse" strokeWidth={2} />
@@ -578,7 +659,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
               Conectando ao Saborô Motoboy...
             </p>
           </main>
-        ) : !authUser ? (
+        ) : !isReadOnlyMode && !authUser ? (
           /* ======================== TELA DE LOGIN ======================== */
           <main className="flex-1 px-4 py-8 pt-[calc(max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))+24px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)] flex flex-col justify-center">
             {onExitToApp && (
@@ -658,11 +739,11 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                 <p className="text-[11px] font-bold text-[#5A5048]">Seu identificador (UID):</p>
                 <div className="flex items-center justify-between gap-2">
                   <code className="text-[11px] font-semibold text-[#1F1A17] truncate">
-                    {authUser.uid}
+                    {authUser?.uid || ''}
                   </code>
                   <button
                     type="button"
-                    onClick={() => void handleCopyText(authUser.uid, 'UID copiado!')}
+                    onClick={() => void handleCopyText(authUser?.uid || '', 'UID copiado!')}
                     className="px-2.5 py-1 rounded-lg bg-white border border-[#E9DCC8] text-[11px] font-bold text-[#1F1A17] shrink-0 cursor-pointer"
                   >
                     Copiar
@@ -827,7 +908,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   Cadastro aguardando ativação
                 </h1>
                 <p className="text-xs text-[#5A5048] leading-relaxed">
-                  Olá, <strong>{profile.name}</strong>! Seu cadastro real foi salvo na nuvem.
+                  Olá, <strong>{formatMotoboyName(profile.name)}</strong>! Seu cadastro real foi salvo na nuvem.
                   Assim que o Admin Master aprovar sua conta, as corridas disponíveis vão aparecer aqui.
                 </p>
               </div>
@@ -848,31 +929,43 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              {isReadOnlyMode ? (
                 <button
                   type="button"
-                  onClick={() => setIsEditingProfile(true)}
-                  className="min-h-[48px] px-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#1F1A17] cursor-pointer"
+                  onClick={onExitMasterMode}
+                  className="w-full min-h-[48px] px-4 py-2 rounded-full bg-[#1F1713] text-white text-xs font-bold cursor-pointer"
                 >
-                  Editar dados
+                  Voltar ao Master
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void handleLogout()}
-                  className="min-h-[48px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-xs font-bold text-[#C62F2B] cursor-pointer"
-                >
-                  Sair
-                </button>
-              </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingProfile(true)}
+                      className="min-h-[48px] px-4 py-2 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#1F1A17] cursor-pointer"
+                    >
+                      Editar dados
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleLogout()}
+                      className="min-h-[48px] px-4 py-2 rounded-full bg-white border border-[#E9DCC8] text-xs font-bold text-[#C62F2B] cursor-pointer"
+                    >
+                      Sair
+                    </button>
+                  </div>
 
-              {onExitToApp && (
-                <button
-                  type="button"
-                  onClick={onExitToApp}
-                  className="w-full min-h-[44px] text-xs font-bold text-[#5A5048] hover:text-[#1F1A17] cursor-pointer"
-                >
-                  Voltar ao Saborô inicial
-                </button>
+                  {onExitToApp && (
+                    <button
+                      type="button"
+                      onClick={onExitToApp}
+                      className="w-full min-h-[44px] text-xs font-bold text-[#5A5048] hover:text-[#1F1A17] cursor-pointer"
+                    >
+                      Voltar ao Saborô inicial
+                    </button>
+                  )}
+                </>
               )}
             </section>
           </main>
@@ -880,14 +973,18 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
           /* ======================== ÁREA LOGADA E ATIVA DO MOTOBOY ======================== */
           <>
             {/* Barra Superior */}
-            <header className="sticky top-0 z-30 bg-[#FDF6EC]/95 backdrop-blur-md border-b border-[#E9DCC8] pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))]">
+            <header
+              className={`${
+                isReadOnlyMode ? 'relative' : 'sticky top-0 pt-[max(env(safe-area-inset-top,0px),var(--saboro-ios-safe-top,0px))]'
+              } z-30 bg-[#FDF6EC]/95 backdrop-blur-md border-b border-[#E9DCC8]`}
+            >
               <div className="px-4 h-[68px] flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-extrabold tracking-tight text-[#C62F2B] leading-tight truncate">
                     Saborô Motoboy
                   </p>
                   <p className="text-xs font-semibold text-[#5A5048] truncate">
-                    {profile.name}
+                    {formatMotoboyName(profile.name)}
                   </p>
                 </div>
 
@@ -896,8 +993,11 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   type="button"
                   role="switch"
                   aria-checked={profile.online}
+                  disabled={isReadOnlyMode}
                   onClick={() => void handleToggleOnline()}
-                  className={`min-h-[48px] px-5 py-2.5 rounded-full font-bold text-xs inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  className={`min-h-[48px] px-5 py-2.5 rounded-full font-bold text-xs inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition ${
+                    isReadOnlyMode ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
+                  } ${
                     profile.online
                       ? 'bg-[#1E7A3E] text-white'
                       : 'bg-white border border-[#E9DCC8] text-[#1F1A17]'
@@ -927,14 +1027,20 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                           Somente pedidos reais publicados pelos restaurantes ou Admin aparecem para você.
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleOnline()}
-                        className="w-full min-h-[56px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-base font-bold text-white inline-flex items-center justify-center gap-2 transition cursor-pointer"
-                      >
-                        <Power className="w-5 h-5 shrink-0" strokeWidth={2.3} />
-                        <span>Ficar online agora</span>
-                      </button>
+                      {isReadOnlyMode ? (
+                        <div className="w-full min-h-[48px] px-4 py-3 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] text-xs font-bold text-[#5A5048]">
+                          Modo Master: apenas visualização
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleOnline()}
+                          className="w-full min-h-[56px] px-6 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] text-base font-bold text-white inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                        >
+                          <Power className="w-5 h-5 shrink-0" strokeWidth={2.3} />
+                          <span>Ficar online agora</span>
+                        </button>
+                      )}
                     </div>
                   ) : activeDelivery ? (
                     /* ENTREGA ATIVA (4 ETAPAS REAIS NO FIRESTORE) */
@@ -1153,15 +1259,21 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                       </article>
 
                       {/* Único Botão Grande Vermelho da Etapa */}
-                      <button
-                        type="button"
-                        disabled={busyDeliveryId === activeDelivery.id}
-                        onClick={() => void handleAdvanceActiveStep()}
-                        className="w-full min-h-[56px] px-6 py-4 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] disabled:opacity-60 text-base font-bold text-white shadow-md inline-flex items-center justify-center gap-2 transition cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2.3} />
-                        <span>{STEP_BUTTON_LABELS[activeStep]}</span>
-                      </button>
+                      {isReadOnlyMode ? (
+                        <div className="w-full min-h-[52px] px-5 py-3 rounded-full bg-[#E9DCC8]/60 border border-[#D7C6B0] text-xs font-bold text-[#5A5048] inline-flex items-center justify-center text-center">
+                          Modo Master: apenas visualização (não é possível avançar ou concluir)
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyDeliveryId === activeDelivery.id}
+                          onClick={() => void handleAdvanceActiveStep()}
+                          className="w-full min-h-[56px] px-6 py-4 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] disabled:opacity-60 text-base font-bold text-white shadow-md inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2.3} />
+                          <span>{STEP_BUTTON_LABELS[activeStep]}</span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     /* LISTA REAL DE ENTREGAS DISPONÍVEIS */
@@ -1260,23 +1372,29 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                                 </div>
                               </div>
 
-                              <div className="grid grid-cols-2 gap-3 pt-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRejectDelivery(delivery)}
-                                  className="min-h-[56px] px-4 py-3 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/40 active:scale-[0.98] text-sm font-bold text-[#1F1A17] transition cursor-pointer"
-                                >
-                                  Recusar
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busyDeliveryId === delivery.id}
-                                  onClick={() => void handleAcceptDelivery(delivery)}
-                                  className="min-h-[56px] px-4 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] disabled:opacity-60 text-sm font-bold text-white transition cursor-pointer"
-                                >
-                                  Aceitar
-                                </button>
-                              </div>
+                              {isReadOnlyMode ? (
+                                <p className="text-[11px] font-bold text-[#5A5048] text-center py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8]">
+                                  Modo Master: apenas visualização
+                                </p>
+                              ) : (
+                                <div className="grid grid-cols-2 gap-3 pt-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRejectDelivery(delivery)}
+                                    className="min-h-[56px] px-4 py-3 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#C62F2B]/40 active:scale-[0.98] text-sm font-bold text-[#1F1A17] transition cursor-pointer"
+                                  >
+                                    Recusar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyDeliveryId === delivery.id}
+                                    onClick={() => void handleAcceptDelivery(delivery)}
+                                    className="min-h-[56px] px-4 py-3 rounded-full bg-[#C62F2B] hover:bg-[#AE2724] active:scale-[0.98] disabled:opacity-60 text-sm font-bold text-white transition cursor-pointer"
+                                  >
+                                    Aceitar
+                                  </button>
+                                </div>
+                              )}
                             </article>
                           );
                         })
@@ -1322,7 +1440,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                         </p>
                       </div>
 
-                      {!isEditingPixKey && (
+                      {!isEditingPixKey && !isReadOnlyMode && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1446,7 +1564,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                                 </p>
                               </div>
 
-                              {isPending && (
+                              {isPending && !isReadOnlyMode && (
                                 <button
                                   type="button"
                                   disabled={busyDeliveryId === item.id}
@@ -1542,16 +1660,18 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                 <section aria-label="Perfil do entregador" className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h1 className="text-lg font-bold text-[#1F1A17]">
-                      Meu perfil
+                      {isReadOnlyMode ? 'Perfil do motoboy' : 'Meu perfil'}
                     </h1>
-                    <button
-                      type="button"
-                      onClick={() => setIsEditingProfile(true)}
-                      className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-white border border-[#E9DCC8] text-xs font-bold text-[#1F1A17] inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" strokeWidth={2} />
-                      <span>Editar</span>
-                    </button>
+                    {!isReadOnlyMode && (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingProfile(true)}
+                        className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-white border border-[#E9DCC8] text-xs font-bold text-[#1F1A17] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" strokeWidth={2} />
+                        <span>Editar</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="bg-white rounded-[24px] border border-[#E9DCC8] p-5 flex items-center gap-4">
@@ -1559,7 +1679,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                       {photoUrl ? (
                         <img
                           src={photoUrl}
-                          alt={profile.name}
+                          alt={formatMotoboyName(profile.name)}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
@@ -1569,7 +1689,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                     </div>
                     <div className="min-w-0 space-y-1">
                       <h2 className="text-lg font-bold text-[#1F1A17] truncate">
-                        {profile.name}
+                        {formatMotoboyName(profile.name)}
                       </h2>
                       <p className="text-xs text-[#5A5048] flex items-center gap-1.5">
                         <ShieldCheck
@@ -1596,7 +1716,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                         WhatsApp
                       </span>
                       <span className="text-sm font-semibold text-[#1F1A17] tabular-nums">
-                        {profile.phone || 'Não informado'}
+                        {profile.phone ? formatMotoboyPhone(profile.phone) : 'Não informado'}
                       </span>
                     </div>
 
@@ -1610,33 +1730,45 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                     </div>
                   </div>
 
-                  <WebPushControlCard
-                    role="motoboy"
-                    storeId={profile.storeId || ''}
-                    compact
-                    onToast={setFeedbackMessage}
-                  />
+                  {!isReadOnlyMode && (
+                    <WebPushControlCard
+                      role="motoboy"
+                      storeId={profile.storeId || ''}
+                      compact
+                      onToast={setFeedbackMessage}
+                    />
+                  )}
 
-                  <div className="space-y-3">
+                  {isReadOnlyMode ? (
                     <button
                       type="button"
-                      onClick={() => void handleLogout()}
-                      className="w-full min-h-[56px] px-6 py-3 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-sm font-bold text-[#C62F2B] inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                      onClick={onExitMasterMode}
+                      className="w-full min-h-[52px] px-6 py-3 rounded-full bg-[#1F1713] text-white text-sm font-bold transition cursor-pointer"
                     >
-                      <LogOut className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-                      <span>Sair</span>
+                      Voltar ao Master
                     </button>
-
-                    {onExitToApp && (
+                  ) : (
+                    <div className="space-y-3">
                       <button
                         type="button"
-                        onClick={onExitToApp}
-                        className="w-full min-h-[48px] px-6 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#1F1A17]/30 text-xs font-bold text-[#1F1A17] transition cursor-pointer"
+                        onClick={() => void handleLogout()}
+                        className="w-full min-h-[56px] px-6 py-3 rounded-full bg-white border border-[#E9DCC8] hover:border-[#C62F2B]/50 text-sm font-bold text-[#C62F2B] inline-flex items-center justify-center gap-2 transition cursor-pointer"
                       >
-                        Voltar ao Saborô inicial
+                        <LogOut className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                        <span>Sair</span>
                       </button>
-                    )}
-                  </div>
+
+                      {onExitToApp && (
+                        <button
+                          type="button"
+                          onClick={onExitToApp}
+                          className="w-full min-h-[48px] px-6 py-2.5 rounded-full bg-[#FDF6EC] border border-[#E9DCC8] hover:border-[#1F1A17]/30 text-xs font-bold text-[#1F1A17] transition cursor-pointer"
+                        >
+                          Voltar ao Saborô inicial
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </section>
               )}
             </main>

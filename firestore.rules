@@ -205,6 +205,45 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // 3b-iv. Motoboy Access Requests (Google user asks Admin Master to activate their exact UID; zero phone/plate/PIX)
+    match /motoboy_requests/{userId} {
+      function isValidMotoboyRequest(data) {
+        return isValidId(userId) &&
+          data.keys().hasAll(['uid', 'name', 'email', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['uid', 'name', 'email', 'photoUrl', 'status', 'createdAt', 'updatedAt']) &&
+          data.uid == userId &&
+          isNonEmptyString(data.name, 120) &&
+          data.email is string &&
+          data.email.size() <= 160 &&
+          (!('photoUrl' in data) || (
+            data.photoUrl is string &&
+            data.photoUrl.size() <= 600 &&
+            (data.photoUrl == '' || data.photoUrl.matches('^https?://.*') || data.photoUrl.matches('^/.*'))
+          )) &&
+          data.status == 'pendente' &&
+          isNonEmptyString(data.createdAt, 64) &&
+          isNonEmptyString(data.updatedAt, 64);
+      }
+
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        request.auth.uid == userId &&
+        isValidMotoboyRequest(request.resource.data);
+      allow update: if isSignedIn() &&
+        request.auth.uid == userId &&
+        isValidMotoboyRequest(request.resource.data) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        isAdmin()
+      );
+    }
+
     // 3c. Motoboy Deliveries Collection (Real dispatches & courier earnings; strict PII protection)
     match /motoboy_deliveries/{deliveryId} {
       function isValidMotoboyDelivery(data) {

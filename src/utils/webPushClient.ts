@@ -16,6 +16,7 @@ export type PushEventType =
   | 'order_ready'
   | 'mei_queue_new'
   | 'new_store'
+  | 'motoboy_request_new'
   | 'customer_order_status';
 
 const PUSH_ENDPOINT_STORAGE_KEY = 'saboro_push_endpoint_v1';

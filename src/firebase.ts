@@ -2863,6 +2863,145 @@ export async function deleteMotoboyAdminFirestore(uid: string): Promise<boolean>
   }
 }
 
+export interface MotoboyRequestDoc {
+  uid: string;
+  name: string;
+  email: string;
+  photoUrl?: string;
+  status: 'pendente';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function subscribeMyMotoboyRequest(
+  uid: string,
+  onData: (req: MotoboyRequestDoc | null) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid, '');
+  if (!safeUid) {
+    onData(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'motoboy_requests', safeUid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const d = snap.data() as Record<string, unknown>;
+      onData({
+        uid: typeof d.uid === 'string' ? d.uid : snap.id,
+        name: typeof d.name === 'string' ? d.name : 'Motoboy',
+        email: typeof d.email === 'string' ? d.email : '',
+        photoUrl: typeof d.photoUrl === 'string' ? d.photoUrl : '',
+        status: 'pendente',
+        createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
+        updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+      });
+    },
+    (error) => {
+      console.warn('Erro ao ouvir solicitação de motoboy:', error);
+    }
+  );
+}
+
+export async function submitMotoboyAccessRequestFirestore(): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Faça login com Google primeiro.' };
+  const safeUid = user.uid.replace(/[\u200B-\u200D\uFEFF\u00A0\s]+/g, '');
+  if (!/^[a-zA-Z0-9_\-]{2,140}$/.test(safeUid)) {
+    return { ok: false, error: 'Conta inválida.' };
+  }
+  const nowIso = new Date().toISOString();
+  const safePhoto = (() => {
+    const raw = (user.photoURL || '').trim();
+    if (!raw || (!raw.startsWith('http://') && !raw.startsWith('https://') && !raw.startsWith('/'))) {
+      return '';
+    }
+    return raw.slice(0, 600);
+  })();
+  try {
+    const ref = doc(db, 'motoboy_requests', safeUid);
+    const existing = await getDoc(ref).catch(() => null);
+    const createdAt =
+      existing && existing.exists() && typeof existing.data()?.createdAt === 'string'
+        ? (existing.data()!.createdAt as string)
+        : nowIso;
+    await setDoc(ref, {
+      uid: safeUid,
+      name: clampStr(user.displayName || user.email?.split('@')[0] || 'Motoboy', 'Motoboy', 1, 120),
+      email: clampStr((user.email || '').toLowerCase(), '', 0, 160),
+      photoUrl: safePhoto,
+      status: 'pendente',
+      createdAt,
+      updatedAt: nowIso,
+    });
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao enviar pedido de ativação de motoboy:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível enviar o pedido agora. Tente novamente.',
+    };
+  }
+}
+
+export function subscribeAllMotoboyRequests(
+  onData: (list: MotoboyRequestDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(collection(db, 'motoboy_requests'), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: MotoboyRequestDoc[] = snapshot.docs
+        .map((snap) => {
+          const d = snap.data() as Record<string, unknown>;
+          return {
+            uid: typeof d.uid === 'string' ? d.uid : snap.id,
+            name: typeof d.name === 'string' ? d.name : 'Motoboy',
+            email: typeof d.email === 'string' ? d.email : '',
+            photoUrl: typeof d.photoUrl === 'string' ? d.photoUrl : '',
+            status: 'pendente' as const,
+            createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
+            updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+          };
+        })
+        .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || '') - Date.parse(a.updatedAt || a.createdAt || ''));
+      onData(list);
+    },
+    (error) => {
+      console.warn('Erro ao listar pedidos de motoboy no Admin Master:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export async function deleteMotoboyRequestFirestore(uid: string): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const safeUid = sanitizeId(uid, '');
+  if (!safeUid) return false;
+  try {
+    await deleteDoc(doc(db, 'motoboy_requests', safeUid));
+    return true;
+  } catch (error) {
+    console.warn('Erro ao remover solicitação de motoboy:', error);
+    return false;
+  }
+}
+
 export async function enterMotoboyMasterViewWithAudit(
   targetUid: string,
   targetName: string

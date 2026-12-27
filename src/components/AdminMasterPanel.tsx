@@ -22,6 +22,7 @@ import {
   setStoreStatusFirestore,
   subscribeAllCidadesAtendidas,
   subscribeMonthlyAiScans,
+  subscribeAllMotoboyRequests,
   subscribeStoreMenuItems,
   syncAllStoresToPublicCloudFirestore,
   syncPublicStoreMirrorFirestore,
@@ -352,6 +353,7 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [togglingCity, setTogglingCity] = useState<string | null>(null);
   const [manualPixPendingFromApi, setManualPixPendingFromApi] = useState<number | null>(null);
   const [meiQueueNewCount, setMeiQueueNewCount] = useState<number>(0);
+  const [motoboyPendingCount, setMotoboyPendingCount] = useState<number>(0);
   const onDemoModeChangedRef = React.useRef(onPlatformDemoModeChanged);
   onDemoModeChangedRef.current = onPlatformDemoModeChanged;
 
@@ -380,6 +382,18 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     return () => {
       cancelled = true;
     };
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser || !isVerifiedAdminUser(authUser)) {
+      setMotoboyPendingCount(0);
+      return;
+    }
+    const unsub = subscribeAllMotoboyRequests(
+      (list) => setMotoboyPendingCount(list.length),
+      () => setMotoboyPendingCount(0)
+    );
+    return () => unsub();
   }, [authUser]);
 
   useEffect(() => {
@@ -1367,7 +1381,13 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                   : '📋 Fila MEI',
             },
             { id: 'meis' as const, label: '🏷️ MEIs & Cotas' },
-            { id: 'motoboys' as const, label: '🛵 Motoboys' },
+            {
+              id: 'motoboys' as const,
+              label:
+                motoboyPendingCount > 0
+                  ? `🛵 Motoboys (${motoboyPendingCount})`
+                  : '🛵 Motoboys',
+            },
             {
               id: 'launch' as const,
               label: customerVitrineEnabled ? '🟢 App: Ativado' : '🟡 App: Pré-lançamento',

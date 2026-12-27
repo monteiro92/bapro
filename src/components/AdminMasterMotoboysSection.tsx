@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Copy,
   Eye,
   Pencil,
@@ -18,12 +19,15 @@ import {
   createMotoboyDeliveryFirestore,
   deleteMotoboyAdminFirestore,
   deleteMotoboyDeliveryFirestore,
+  deleteMotoboyRequestFirestore,
   enterMotoboyMasterViewWithAudit,
   saveMotoboyAdminFirestore,
   subscribeAllMotoboyDeliveries,
+  subscribeAllMotoboyRequests,
   subscribeAllMotoboys,
   type MotoboyDeliveryDoc,
   type MotoboyProfileDoc,
+  type MotoboyRequestDoc,
 } from '../firebase';
 import type { Restaurant } from '../types/saboro';
 import {
@@ -72,6 +76,10 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
 }) => {
   const [motoboys, setMotoboys] = useState<MotoboyProfileDoc[]>([]);
   const [deliveries, setDeliveries] = useState<MotoboyDeliveryDoc[]>([]);
+  const [requests, setRequests] = useState<MotoboyRequestDoc[]>([]);
+  const [approvingUid, setApprovingUid] = useState<string | null>(null);
+  const [rejectingUid, setRejectingUid] = useState<string | null>(null);
+  const [listenerError, setListenerError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedDetailsUid, setExpandedDetailsUid] = useState<string | null>(null);
@@ -85,6 +93,7 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
   const [pixInput, setPixInput] = useState('');
   const [cityInput, setCityInput] = useState('Redenção - PA');
   const [savingMotoboy, setSavingMotoboy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Edit motoboy modal
   const [editingMotoboy, setEditingMotoboy] = useState<MotoboyProfileDoc | null>(null);
@@ -94,10 +103,12 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
   const [editCity, setEditCity] = useState('Redenção - PA');
   const [editPix, setEditPix] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   // Toggle Ativo confirmation modal
   const [toggleTarget, setToggleTarget] = useState<MotoboyProfileDoc | null>(null);
   const [togglingAtivo, setTogglingAtivo] = useState(false);
+  const [toggleError, setToggleError] = useState<string | null>(null);
 
   // Delete confirmation / blocked modal
   const [deleteTarget, setDeleteTarget] = useState<MotoboyProfileDoc | null>(null);
@@ -124,11 +135,31 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
   const [savingDelivery, setSavingDelivery] = useState(false);
 
   useEffect(() => {
-    const unsub1 = subscribeAllMotoboys(setMotoboys);
+    const unsub1 = subscribeAllMotoboys(
+      (list) => {
+        setMotoboys(list);
+      },
+      () => {
+        setListenerError(
+          'Não foi possível carregar a lista de motoboys na nuvem. Verifique sua conexão e recarregue a página.'
+        );
+      }
+    );
     const unsub2 = subscribeAllMotoboyDeliveries(setDeliveries);
+    const unsub3 = subscribeAllMotoboyRequests(
+      (list) => {
+        setRequests(list);
+      },
+      () => {
+        setListenerError(
+          'Não foi possível carregar os pedidos de ativação de motoboys.'
+        );
+      }
+    );
     return () => {
       unsub1();
       unsub2();
+      unsub3();
     };
   }, []);
 
@@ -200,6 +231,7 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
   };
 
   const openEditModal = (m: MotoboyProfileDoc) => {
+    setEditError(null);
     setEditingMotoboy(m);
     setEditName(formatMotoboyName(m.name));
     setEditPhone(formatMotoboyPhone(m.phone));
@@ -211,13 +243,16 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingMotoboy) return;
+    setEditError(null);
     const cleanName = formatMotoboyName(editName);
     const cleanPhone = formatMotoboyPhone(editPhone);
     const cleanPlate = formatMotoboyPlate(editPlate);
     const cleanCity = editCity.trim() || 'Redenção - PA';
     const cleanPix = editPix.trim();
     if (cleanName.length < 2) {
-      onToast('Informe o nome completo do motoboy.');
+      const msg = 'Informe o nome completo do motoboy.';
+      setEditError(msg);
+      onToast(msg);
       return;
     }
     setSavingEdit(true);
@@ -237,19 +272,82 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
     });
     setSavingEdit(false);
     if (!res.ok) {
-      onToast(res.error || 'Não foi possível salvar as alterações.');
+      const msg = res.error || 'Não foi possível salvar as alterações.';
+      setEditError(msg);
+      onToast(msg);
       return;
     }
     setEditingMotoboy(null);
+    setEditError(null);
     onToast(`Dados de ${cleanName} atualizados!`);
+  };
+
+  const handleApproveRequest = async (req: MotoboyRequestDoc) => {
+    if (approvingUid || rejectingUid) return;
+    setApprovingUid(req.uid);
+    setListenerError(null);
+    const existing = motoboys.find((m) => m.uid === req.uid);
+    const cleanName = formatMotoboyName(existing?.name || req.name || 'Motoboy');
+    const res = await saveMotoboyAdminFirestore({
+      uid: req.uid,
+      storeId: existing?.storeId,
+      name: cleanName,
+      email: req.email || existing?.email || '',
+      photoUrl: req.photoUrl || existing?.photoUrl || '',
+      phone: existing?.phone ? formatMotoboyPhone(existing.phone) : '',
+      plate: existing?.plate ? formatMotoboyPlate(existing.plate) : '',
+      pixKey: existing?.pixKey || '',
+      city: existing?.city || 'Redenção - PA',
+      ativo: true,
+      online: existing?.online,
+      existingCreatedAt: existing?.createdAt,
+    });
+    if (!res.ok) {
+      setApprovingUid(null);
+      const msg = res.error || 'Não foi possível ativar este motoboy.';
+      setListenerError(msg);
+      onToast(msg);
+      return;
+    }
+    const removed = await deleteMotoboyRequestFirestore(req.uid);
+    setApprovingUid(null);
+    if (!removed) {
+      setRequests((prev) => prev.filter((item) => item.uid !== req.uid));
+    }
+    onToast(`${cleanName} ativado com sucesso!`);
+  };
+
+  const handleRejectRequest = async (req: MotoboyRequestDoc) => {
+    if (approvingUid || rejectingUid) return;
+    setRejectingUid(req.uid);
+    setListenerError(null);
+    const ok = await deleteMotoboyRequestFirestore(req.uid);
+    setRejectingUid(null);
+    if (!ok) {
+      const msg = 'Não foi possível recusar o pedido agora. Tente novamente.';
+      setListenerError(msg);
+      onToast(msg);
+      return;
+    }
+    onToast(`Pedido de ${formatMotoboyName(req.name)} removido da fila.`);
   };
 
   const handleCreateMotoboy = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     const cleanName = formatMotoboyName(nameInput);
     const cleanUid = cleanMotoboyUid(uidInput);
     if (!cleanUid || !cleanName) {
-      onToast('Informe o UID Google e o nome do motoboy.');
+      const msg = 'Informe o UID Google e o nome completo do motoboy.';
+      setFormError(msg);
+      onToast(msg);
+      return;
+    }
+    const existing = motoboys.find((m) => m.uid === cleanUid);
+    if (existing) {
+      const msg = `Esse UID já está cadastrado como ${formatMotoboyName(existing.name)}. Use "Editar" ou a chave Ativo/Inativo no card dele.`;
+      setFormError(msg);
+      onToast(msg);
       return;
     }
     setSavingMotoboy(true);
@@ -264,7 +362,9 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
     });
     setSavingMotoboy(false);
     if (!res.ok) {
-      onToast(res.error || 'Não foi possível cadastrar o motoboy.');
+      const msg = res.error || 'Não foi possível cadastrar o motoboy.';
+      setFormError(msg);
+      onToast(msg);
       return;
     }
     setUidInput('');
@@ -272,6 +372,7 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
     setPhoneInput('');
     setPlateInput('');
     setPixInput('');
+    setFormError(null);
     setShowAddMotoboy(false);
     onToast('Motoboy real cadastrado e ativado!');
   };
@@ -281,6 +382,7 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
     const m = toggleTarget;
     const nextAtivo = !m.ativo;
     const cleanName = formatMotoboyName(m.name);
+    setToggleError(null);
     setTogglingAtivo(true);
     const res = await saveMotoboyAdminFirestore({
       uid: m.uid,
@@ -297,11 +399,14 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
       existingCreatedAt: m.createdAt,
     });
     setTogglingAtivo(false);
-    setToggleTarget(null);
     if (!res.ok) {
-      onToast(res.error || 'Não foi possível atualizar status.');
+      const msg = res.error || 'Não foi possível atualizar status.';
+      setToggleError(msg);
+      onToast(msg);
       return;
     }
+    setToggleTarget(null);
+    setToggleError(null);
     onToast(nextAtivo ? `${cleanName} ativado!` : `${cleanName} desativado.`);
   };
 
@@ -407,6 +512,102 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
         </div>
       </div>
 
+      {/* Erro global de conexão / ação */}
+      {listenerError && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-red-50 border border-[#D92027]/30 p-3.5 flex items-start gap-2.5 text-xs text-[#9E1419]"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#D92027]" />
+          <p className="flex-1 font-semibold leading-relaxed">{listenerError}</p>
+          <button
+            type="button"
+            aria-label="Fechar aviso"
+            onClick={() => setListenerError(null)}
+            className="p-1 text-[#9E1419] hover:text-[#1F1713] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Fila de motoboys aguardando ativação */}
+      {requests.length > 0 && (
+        <section className="rounded-3xl bg-amber-50 border border-amber-300 p-4 sm:p-5 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm sm:text-base font-extrabold text-[#1F1713] flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-700" />
+                <span>Aguardando ativação ({requests.length})</span>
+              </h2>
+              <p className="text-xs text-amber-900/80 mt-0.5">
+                Entregadores que abriram o app e pediram liberação. Ative com 1 toque sem precisar copiar o UID.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {requests.map((r) => {
+              const displayName = formatMotoboyName(r.name || 'Motoboy');
+              const isApproving = approvingUid === r.uid;
+              const isRejecting = rejectingUid === r.uid;
+              const alreadyExists = motoboys.some((m) => m.uid === r.uid);
+              return (
+                <article
+                  key={r.uid}
+                  className="rounded-2xl bg-white border border-amber-200 p-3.5 space-y-2.5"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-sm font-extrabold text-[#1F1713] truncate">
+                      {displayName}
+                    </p>
+                    {r.email && (
+                      <p className="text-xs text-[#7A6658] break-all">{r.email}</p>
+                    )}
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <code className="font-mono text-[11px] font-semibold text-[#1F1713] bg-[#FFF8EE] border border-[#EADFCF] rounded-lg px-2 py-1 break-all min-w-0">
+                        {r.uid}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyUid(r.uid)}
+                        className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#FFF8EE] border border-[#EADFCF] hover:border-[#D92027]/40 text-[#1F1713] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Copiar</span>
+                      </button>
+                    </div>
+                    {alreadyExists && (
+                      <p className="text-[11px] font-semibold text-emerald-700 pt-0.5">
+                        Este UID já possui cadastro — tocar em &ldquo;Ativar agora&rdquo; garante que ele fique ativo.
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={isApproving || isRejecting}
+                      onClick={() => void handleApproveRequest(r)}
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      {isApproving ? 'Ativando...' : 'Ativar agora'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isApproving || isRejecting}
+                      onClick={() => void handleRejectRequest(r)}
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-[#FFF8EE] border border-[#EADFCF] hover:border-[#D92027]/40 disabled:opacity-60 text-[#7A6658] hover:text-[#D92027] text-xs font-bold cursor-pointer"
+                    >
+                      {isRejecting ? 'Removendo...' : 'Recusar'}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Cadastro real de Motoboys */}
       <section className="bg-white rounded-3xl border border-[#EADFCF] p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -421,7 +622,10 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
           </div>
           <button
             type="button"
-            onClick={() => setShowAddMotoboy((v) => !v)}
+            onClick={() => {
+              setFormError(null);
+              setShowAddMotoboy((v) => !v);
+            }}
             className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#D92027] hover:bg-[#B8141A] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
           >
             {showAddMotoboy ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
@@ -442,14 +646,20 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                onChange={(e) => setUidInput(cleanMotoboyUid(e.target.value))}
-                className="h-10 px-3 rounded-xl bg-white border border-[#EADFCF] text-xs font-medium text-[#1F1713]"
+                onChange={(e) => {
+                  setFormError(null);
+                  setUidInput(cleanMotoboyUid(e.target.value));
+                }}
+                className="h-10 px-3 rounded-xl bg-white border border-[#EADFCF] text-xs font-mono font-medium text-[#1F1713]"
               />
               <input
                 type="text"
                 placeholder="Nome completo"
                 value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
+                onChange={(e) => {
+                  setFormError(null);
+                  setNameInput(e.target.value);
+                }}
                 className="h-10 px-3 rounded-xl bg-white border border-[#EADFCF] text-xs font-medium text-[#1F1713]"
               />
               <input
@@ -481,6 +691,17 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
                 className="h-10 px-3 rounded-xl bg-white border border-[#EADFCF] text-xs font-medium text-[#1F1713]"
               />
             </div>
+
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-red-50 border border-[#D92027]/30 px-3 py-2.5 flex items-start gap-2 text-xs text-[#9E1419]"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#D92027]" />
+                <span className="font-semibold leading-relaxed">{formError}</span>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={savingMotoboy}
@@ -554,7 +775,10 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
                       role="switch"
                       aria-checked={m.ativo}
                       aria-label={`${m.ativo ? 'Desativar' : 'Ativar'} ${displayName}`}
-                      onClick={() => setToggleTarget(m)}
+                      onClick={() => {
+                        setToggleError(null);
+                        setToggleTarget(m);
+                      }}
                       className="inline-flex items-center gap-2 shrink-0 cursor-pointer group"
                     >
                       <span
@@ -579,50 +803,56 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
                   </div>
 
                   {/* Ações do card */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isEntering}
-                      onClick={() => void handleEnterAsMotoboy(m)}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1F1713] hover:bg-[#352923] disabled:opacity-60 text-white text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>{isEntering ? 'Validando...' : 'Entrar como motoboy'}</span>
-                    </button>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isEntering}
+                        onClick={() => void handleEnterAsMotoboy(m)}
+                        className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1F1713] hover:bg-[#352923] disabled:opacity-60 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {isEntering ? 'Validando...' : 'Entrar como motoboy'}
+                        </span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(m)}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-[#EADFCF] hover:border-[#D92027]/40 text-[#1F1713] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>Editar</span>
-                    </button>
+                      <button
+                        type="button"
+                        aria-label={`Excluir ${displayName}`}
+                        onClick={() => handleOpenDeleteModal(m)}
+                        className="min-h-[38px] min-w-[38px] shrink-0 rounded-xl bg-red-50 hover:bg-red-100 text-[#D92027] flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
 
-                    <button
-                      type="button"
-                      aria-expanded={isExpanded}
-                      onClick={() =>
-                        setExpandedDetailsUid((prev) => (prev === m.uid ? null : m.uid))
-                      }
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#FFF8EE] border border-[#EADFCF] text-[#7A6658] hover:text-[#1F1713] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>Detalhes</span>
-                      {isExpanded ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(m)}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-[#EADFCF] hover:border-[#D92027]/40 text-[#1F1713] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5 shrink-0" />
+                        <span>Editar</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      aria-label={`Excluir ${displayName}`}
-                      onClick={() => handleOpenDeleteModal(m)}
-                      className="min-h-[36px] min-w-[36px] ml-auto rounded-xl bg-red-50 hover:bg-red-100 text-[#D92027] flex items-center justify-center cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() =>
+                          setExpandedDetailsUid((prev) => (prev === m.uid ? null : m.uid))
+                        }
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#FFF8EE] border border-[#EADFCF] text-[#7A6658] hover:text-[#1F1713] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <span>Detalhes</span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Detalhes recolhidos (UID + Copiar + PIX) */}
@@ -631,7 +861,7 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <span className="font-bold text-[#7A6658]">UID: </span>
-                          <code className="text-[#1F1713] font-semibold break-all">
+                          <code className="font-mono text-[#1F1713] font-semibold break-all">
                             {m.uid}
                           </code>
                         </div>
@@ -855,7 +1085,10 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
               <button
                 type="button"
                 aria-label="Fechar edição"
-                onClick={() => setEditingMotoboy(null)}
+                onClick={() => {
+                  setEditError(null);
+                  setEditingMotoboy(null);
+                }}
                 className="w-9 h-9 rounded-full bg-[#FFF8EE] text-[#7A6658] hover:text-[#1F1713] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -868,7 +1101,10 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
                 <input
                   type="text"
                   value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
+                  onChange={(e) => {
+                    setEditError(null);
+                    setEditName(e.target.value);
+                  }}
                   placeholder="Nome completo"
                   maxLength={120}
                   className="w-full h-11 px-3.5 rounded-xl bg-[#FFF8EE] border border-[#EADFCF] text-xs font-medium text-[#1F1713] focus:outline-none focus:border-[#D92027]"
@@ -926,10 +1162,23 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
               </label>
             </div>
 
+            {editError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-red-50 border border-[#D92027]/30 px-3 py-2.5 flex items-start gap-2 text-xs text-[#9E1419]"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#D92027]" />
+                <span className="font-semibold leading-relaxed">{editError}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setEditingMotoboy(null)}
+                onClick={() => {
+                  setEditError(null);
+                  setEditingMotoboy(null);
+                }}
                 className="min-h-[44px] rounded-xl bg-[#FFF8EE] border border-[#EADFCF] text-xs font-bold text-[#1F1713] cursor-pointer"
               >
                 Cancelar
@@ -965,11 +1214,23 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
                 ? 'Ao desativar, o motoboy fica offline e deixa de receber novas entregas até ser ativado novamente.'
                 : 'Ao ativar, o motoboy volta a ter acesso às corridas disponíveis no app.'}
             </p>
+            {toggleError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-red-50 border border-[#D92027]/30 px-3 py-2.5 flex items-start gap-2 text-xs text-[#9E1419]"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#D92027]" />
+                <span className="font-semibold leading-relaxed">{toggleError}</span>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 disabled={togglingAtivo}
-                onClick={() => setToggleTarget(null)}
+                onClick={() => {
+                  setToggleError(null);
+                  setToggleTarget(null);
+                }}
                 className="min-h-[44px] rounded-xl bg-[#FFF8EE] border border-[#EADFCF] text-xs font-bold text-[#1F1713] cursor-pointer"
               >
                 Cancelar

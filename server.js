@@ -1368,6 +1368,11 @@ app.post('/api/push/notify', requireUser, async (req, res) => {
       if (!isAdmin && targetStoreId !== req.user.uid) {
         return res.status(403).json({ error: 'Acesso negado.' });
       }
+    } else if (eventType === 'motoboy_request_new') {
+      const requestedUid = String(data.motoboyUid || '').trim();
+      if (!isAdmin && requestedUid !== req.user.uid) {
+        return res.status(403).json({ error: 'Acesso negado.' });
+      }
     } else if (eventType !== 'new_order' && eventType !== 'order_cancelled') {
       return res.status(400).json({ error: 'Evento de notificação inválido.' });
     }

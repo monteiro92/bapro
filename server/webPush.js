@@ -12,6 +12,7 @@ export const ALLOWED_PUSH_EVENTS = new Set([
   'order_ready',
   'mei_queue_new',
   'new_store',
+  'motoboy_request_new',
   'broadcast',
   'test',
 ]);
@@ -265,6 +266,22 @@ export function buildSafePushPayload({ eventType, data = {} }) {
         },
       };
 
+    case 'motoboy_request_new': {
+      const courierName = clampString(data.storeName, 'Novo motoboy', 80);
+      const motoboyUid = sanitizeId(data.motoboyUid || '', 128);
+      return {
+        title: 'Motoboy pediu ativação',
+        body: `${courierName} quer acessar o app. Toque para ativar.`,
+        url: '/?painel=admin&tab=motoboys',
+        tag: `saboro-motoboy-req-${motoboyUid || courierName}`,
+        data: {
+          eventType,
+          motoboyUid,
+          url: '/?painel=admin&tab=motoboys',
+        },
+      };
+    }
+
     case 'test': {
       const role =
         data.role === 'admin'
@@ -327,6 +344,7 @@ export function subscriptionMatchesEvent(sub, eventType, eventData = {}) {
 
     case 'mei_queue_new':
     case 'new_store':
+    case 'motoboy_request_new':
       return sub.role === 'admin';
 
     case 'broadcast': {

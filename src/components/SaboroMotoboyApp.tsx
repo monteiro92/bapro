@@ -31,18 +31,21 @@ import {
   registerOrUpdateMotoboySelfFirestore,
   signInWithGoogle,
   signOutFirebase,
+  submitMotoboyAccessRequestFirestore,
   subscribeAuthState,
   subscribeMotoboyDeliveriesForCourier,
   subscribeMotoboyProfile,
+  subscribeMyMotoboyRequest,
   updateMotoboyOnlineFirestore,
   updateMotoboyPixKeySelfFirestore,
   type MotoboyDeliveryDoc,
   type MotoboyDeliveryStatus,
   type MotoboyProfileDoc,
+  type MotoboyRequestDoc,
 } from '../firebase';
 import { formatarTelefoneDDI } from '../utils/whatsappOrder';
 import { WebPushControlCard } from './WebPushControlCard';
-import { unregisterPushOnSignOut } from '../utils/webPushClient';
+import { triggerServerPushNotification, unregisterPushOnSignOut } from '../utils/webPushClient';
 import { formatMotoboyName, formatMotoboyPhone } from '../utils/motoboyFormat';
 
 type MotoboyTabKey = 'entregas' | 'ganhos' | 'historico' | 'perfil';
@@ -171,6 +174,8 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [checkingProfile, setCheckingProfile] = useState<boolean>(false);
+  const [accessRequest, setAccessRequest] = useState<MotoboyRequestDoc | null>(null);
+  const [sendingRequest, setSendingRequest] = useState<boolean>(false);
   const [profile, setProfile] = useState<MotoboyProfileDoc | null>(
     isReadOnlyMode ? impersonateMotoboy : null
   );
@@ -287,6 +292,15 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
     );
     return () => unsub();
   }, [authUser, isReadOnlyMode, impersonateMotoboy]);
+
+  useEffect(() => {
+    if (isReadOnlyMode || !authUser?.uid || profile) {
+      setAccessRequest(null);
+      return;
+    }
+    const unsub = subscribeMyMotoboyRequest(authUser.uid, setAccessRequest);
+    return () => unsub();
+  }, [authUser?.uid, isReadOnlyMode, profile]);
 
   useEffect(() => {
     const targetUid = isReadOnlyMode ? impersonateMotoboy?.uid : authUser?.uid;
@@ -410,6 +424,29 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
     } else {
       setFeedbackMessage('Ainda não encontrado para este UID. Confira a conta Google.');
     }
+  };
+
+  const handleRequestActivation = async () => {
+    if (!authUser?.uid || sendingRequest) return;
+    setSendingRequest(true);
+    setProfileError(null);
+    const res = await submitMotoboyAccessRequestFirestore();
+    setSendingRequest(false);
+    if (!res.ok) {
+      setProfileError(res.error || 'Não foi possível enviar o pedido agora.');
+      return;
+    }
+    void triggerServerPushNotification(
+      'motoboy_request_new',
+      {
+        storeName: formatMotoboyName(
+          authUser.displayName || authUser.email?.split('@')[0] || 'Motoboy'
+        ),
+        motoboyUid: authUser.uid,
+      },
+      `motoboy-req-${authUser.uid}-${new Date().toISOString().slice(0, 13)}`
+    );
+    setFeedbackMessage('Pedido enviado! O Admin Master foi avisado.');
   };
 
   const handleSaveProfileForm = async (e: React.FormEvent) => {
@@ -788,7 +825,7 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
               <div className="rounded-2xl bg-[#FDF6EC] border border-[#E9DCC8] p-3.5 text-left space-y-1.5">
                 <p className="text-[11px] font-bold text-[#5A5048]">Seu identificador (UID):</p>
                 <div className="flex items-start justify-between gap-2">
-                  <code className="text-[11px] font-semibold text-[#1F1A17] break-all leading-snug">
+                  <code className="text-[11px] font-mono font-semibold text-[#1F1A17] break-all leading-snug select-all">
                     {authUser?.uid || ''}
                   </code>
                   <button
@@ -800,6 +837,27 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   </button>
                 </div>
               </div>
+
+              {accessRequest ? (
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs font-bold text-emerald-800 space-y-1">
+                  <p>Pedido enviado! Aguardando ativação do Admin Master.</p>
+                  <p className="text-[11px] font-medium text-emerald-700">
+                    Assim que ele tocar em Ativar, esta tela libera sozinha.
+                  </p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={sendingRequest}
+                  onClick={() => void handleRequestActivation()}
+                  className="w-full min-h-[48px] px-4 py-2.5 rounded-full bg-[#1E7A3E] hover:bg-[#176131] disabled:opacity-60 text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                  <span>
+                    {sendingRequest ? 'Enviando pedido...' : 'Solicitar ativação ao Admin Master'}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"

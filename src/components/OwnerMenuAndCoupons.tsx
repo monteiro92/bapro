@@ -87,6 +87,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
   const [name, setName] = useState('');
   const [priceText, setPriceText] = useState('');
   const [description, setDescription] = useState('');
+  const [size, setSize] = useState('');
   const [category, setCategory] = useState('');
   const [tag, setTag] = useState('');
   const [trackStock, setTrackStock] = useState(false);
@@ -200,6 +201,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     setName('');
     setPriceText('');
     setDescription('');
+    setSize('');
     setCategory('');
     setTag('');
     setTrackStock(false);
@@ -217,6 +219,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
     setName(item.name);
     setPriceText(item.price.toFixed(2).replace('.', ','));
     setDescription(item.description || '');
+    setSize(item.size || '');
     setCategory(item.category || '');
     setTag(item.tag || '');
     setTrackStock(item.trackStock === true);
@@ -391,8 +394,8 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
 
     if (hasError) return;
 
-    const cleanDesc =
-      description.trim() || `Preparado na hora em ${storeName}`;
+    const cleanDesc = description.trim();
+    const cleanSize = size.trim().slice(0, 60);
     const cleanCategory = category.trim() || undefined;
     const cleanTag = tag.trim() || undefined;
     const parsedStock = Math.max(0, Math.min(1000000, Math.floor(Number(stockText) || 0)));
@@ -406,6 +409,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
         name: cleanName,
         price: parsedPrice,
         description: cleanDesc,
+        size: cleanSize,
         ...(cleanCategory ? { category: cleanCategory } : { category: '' }),
         tag: cleanTag,
         trackStock,
@@ -434,6 +438,7 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
       ...(storeId ? { storeId } : {}),
       name: cleanName,
       description: cleanDesc,
+      ...(cleanSize ? { size: cleanSize } : {}),
       ...(cleanCategory ? { category: cleanCategory } : {}),
       price: parsedPrice,
       ...(cleanTag ? { tag: cleanTag } : {}),
@@ -772,8 +777,27 @@ export const OwnerMenuSection: React.FC<OwnerMenuSectionProps> = ({
                   rows={3}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Ingredientes, tamanho, acompanhamentos..."
+                  placeholder="Ingredientes e acompanhamentos..."
                   className="w-full px-4 py-2.5 rounded-2xl bg-[#FDF6EC]/45 border border-[#E9DCC8] text-base sm:text-sm text-[#1F1A17] resize-none focus:outline-none focus:border-[#C62F2B] focus:bg-white transition"
+                />
+              </div>
+
+              {/* 3a. Tamanho */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="menu-item-size"
+                  className="block text-xs font-bold text-[#1F1A17]"
+                >
+                  Tamanho (opcional)
+                </label>
+                <input
+                  id="menu-item-size"
+                  type="text"
+                  maxLength={60}
+                  value={size}
+                  onChange={(e) => setSize(e.target.value)}
+                  placeholder="Ex: 300ml, Médio, Grande, Serve 2"
+                  className="w-full min-h-[44px] px-4 py-2 rounded-2xl bg-[#FDF6EC]/45 border border-[#E9DCC8] text-sm font-semibold text-[#1F1A17] focus:outline-none focus:border-[#C62F2B] focus:bg-white transition"
                 />
               </div>
 

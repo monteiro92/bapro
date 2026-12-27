@@ -48,7 +48,6 @@ import { TrackOrderPage, TrackOrderViewData } from './components/TrackOrderPage'
 import { OwnerStoryInput } from './components/OwnerStoriesAndBoost';
 import { MasterOfficialStoryInput } from './components/AdminMasterBoostsAndStories';
 import {
-  COUPONS,
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
   DEFAULT_MASTER_WHATSAPP,
@@ -58,9 +57,6 @@ import {
   formatBRL,
   getEffectiveDeliveryFee,
   getStoreAvatarTheme,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_PROMO_CARDS,
-  INITIAL_STORIES,
   isPromoCardPubliclyVisible,
   isStoreBoostActive,
   isStoreTurboDelivery,
@@ -68,7 +64,6 @@ import {
   normalizeGeoText,
   resolveEffectivePromoCardStatus,
   resolveMenuItemImage,
-  RESTAURANTS,
   sortPromoCardsForHome,
   computePacoteCompletoPrices,
 } from './data/saboroData';
@@ -82,6 +77,7 @@ import {
   isVerifiedAdminUser,
   loadUserCloudProfile,
   PartnerStoreDoc,
+  PublicStoreDoc,
   saveAdminCouponFirestore,
   saveUserCloudProfilePatch,
   saveAppLaunchConfigFirestore,
@@ -96,6 +92,7 @@ import {
   signOutFirebase,
   subscribeAllCouponsForAdmin,
   subscribeAllPromoCardsForAdmin,
+  subscribeAllStoresForAdmin,
   subscribeAllTurbinarAdsForAdmin,
   subscribeAppLaunchConfig,
   subscribeDemoModeConfig,
@@ -109,6 +106,7 @@ import {
   subscribePublicStories,
   subscribePublicStoreBoosts,
   subscribePublicStoreFeatures,
+  subscribePublicStores,
   subscribeAllPublicReviews,
   subscribeStoreMenuItems,
   subscribeStoreStatus,
@@ -352,15 +350,13 @@ export default function App() {
 
   const [orders, setOrders] = useState<OrderRecord[]>([]);
 
-  const [stores, setStores] = useState<Restaurant[]>(RESTAURANTS);
+  const [stores, setStores] = useState<Restaurant[]>([]);
 
-  const [coupons, setCoupons] = useState<Coupon[]>(() =>
-    COUPONS.map((c) => ({ ...c, active: true, isPopup: true }))
-  );
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
 
   const [commissionPct, setCommissionPct] = useState<number>(10);
 
-  const [stories, setStories] = useState<PromoStory[]>(INITIAL_STORIES);
+  const [stories, setStories] = useState<PromoStory[]>([]);
 
   const [viewedStoryIds, setViewedStoryIds] = useState<string[]>([]);
   const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
@@ -369,7 +365,7 @@ export default function App() {
 
   const [boostRequests, setBoostRequests] = useState<BoostRequest[]>([]);
 
-  const [promoCards, setPromoCards] = useState<PromoCarouselCard[]>(INITIAL_PROMO_CARDS);
+  const [promoCards, setPromoCards] = useState<PromoCarouselCard[]>([]);
 
   const [promoBoostConfig, setPromoBoostConfig] = useState<PromoBoostConfig>(
     DEFAULT_PROMO_BOOST_CONFIG
@@ -446,7 +442,7 @@ export default function App() {
   const [isRoleResolved, setIsRoleResolved] = useState<boolean>(false);
   const [isMasterUnlocked, setIsMasterUnlocked] = useState<boolean>(false);
   const [activeRouteGate, setActiveRouteGate] = useState<'admin' | 'gestao' | null>(null);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [showSplash, setShowSplash] = useState(false);
   const [isCouponsPopupOpen, setIsCouponsPopupOpen] = useState(false);
   const [isNeighborhoodModalOpen, setIsNeighborhoodModalOpen] = useState(false);
@@ -899,31 +895,167 @@ export default function App() {
   const syncedCouponIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!isRoleResolved) return;
+    const mapPublicStoreToRestaurant = (
+      ps: PublicStoreDoc,
+      prev?: Restaurant
+    ): Restaurant => {
+      const parts = ps.name.trim().split(/\s+/);
+      const displayPart1 = ps.displayPart1 || parts[0] || ps.name;
+      const displayPart2 =
+        ps.displayPart2 || parts.slice(1).join(' ') || ps.city.split(' - ')[0] || 'Parceiro';
+      const fallbackIcon = getStoreAvatarTheme({ name: ps.name, category: ps.category }).icon;
+      return {
+        ...(prev || {}),
+        id: ps.id,
+        name: ps.name,
+        displayPart1,
+        displayPart2,
+        subtitle: ps.subtitle || ps.city.split(' - ')[0] || 'Parceiro Saborô',
+        city: ps.city,
+        category: ps.category,
+        icon: ps.icon || prev?.icon || fallbackIcon,
+        ...(ps.logoUrl !== undefined ? { logoUrl: ps.logoUrl || undefined } : prev?.logoUrl ? { logoUrl: prev.logoUrl } : {}),
+        ...(ps.coverUrl !== undefined ? { coverUrl: ps.coverUrl || undefined } : prev?.coverUrl ? { coverUrl: prev.coverUrl } : {}),
+        rating: typeof ps.rating === 'number' ? ps.rating : prev?.rating ?? 5,
+        deliveryFee: typeof ps.deliveryFee === 'number' ? ps.deliveryFee : prev?.deliveryFee ?? 0,
+        eta: ps.eta || prev?.eta || '25-35 min',
+        turboDelivery: ps.turboDelivery === true,
+        promoBadge: ps.promoBadge || prev?.promoBadge || 'Parceiro Saborô',
+        cardGradient:
+          ps.cardGradient ||
+          prev?.cardGradient ||
+          'from-[#D71920] via-[#B8141A] to-[#7A1014]',
+        isOpen: ps.bloqueada ? false : ps.isOpen !== false,
+        bloqueada: ps.bloqueada === true,
+        emDestaque: Boolean(ps.emDestaque ?? prev?.emDestaque),
+        seloVerificado: Boolean(ps.seloVerificado ?? prev?.seloVerificado),
+        ...(ps.seloAte || prev?.seloAte ? { seloAte: ps.seloAte || prev?.seloAte } : {}),
+        ...(ps.seloQualidade || prev?.seloQualidade
+          ? { seloQualidade: ps.seloQualidade || prev?.seloQualidade }
+          : {}),
+        neighborhoodFees: Array.isArray(ps.neighborhoodFees)
+          ? ps.neighborhoodFees
+          : prev?.neighborhoodFees || [],
+        ownerName: prev?.ownerName || '',
+        whatsappNumber: prev?.whatsappNumber || '',
+        whatsappDisplay: prev?.whatsappDisplay || '',
+        revenue: prev?.revenue ?? 0,
+        menu: prev?.menu || [],
+        liveOrders: prev?.liveOrders || [],
+        isDemo: ps.isDemo === true,
+      };
+    };
 
-    const syncRemoteCoupons = (remoteCoupons: Coupon[]) => {
-      const incomingIds = new Set(remoteCoupons.map((c) => c.id));
-      const previouslySynced = syncedCouponIdsRef.current;
-
-      setCoupons((prev) => {
-        const byId = new Map<string, Coupon>();
-        prev.forEach((c) => {
-          if (previouslySynced.has(c.id) && !incomingIds.has(c.id)) {
-            return;
+    const unsubPublicStores = subscribePublicStores((remotePublicStores) => {
+      setStores((prev) => {
+        const prevById = new Map<string, Restaurant>(prev.map((s) => [s.id, s]));
+        const incomingIds = new Set(remotePublicStores.map((s) => s.id));
+        const nextList: Restaurant[] = remotePublicStores.map((ps) =>
+          mapPublicStoreToRestaurant(ps, prevById.get(ps.id))
+        );
+        // Preserve any store owned by the current user or loaded privately for Admin Master
+        prev.forEach((existing) => {
+          if (incomingIds.has(existing.id)) return;
+          if (existing.ownerName || existing.whatsappNumber) {
+            nextList.push(existing);
           }
-          byId.set(c.id, c);
         });
-        remoteCoupons.forEach((rc) => {
-          byId.set(rc.id, {
-            ...rc,
-            active: rc.active !== false,
-            isPopup: rc.restaurantId === 'all' ? true : Boolean(rc.isPopup),
+        return nextList;
+      });
+    });
+
+    return () => {
+      unsubPublicStores();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isRoleResolved || !isAdminSessionActive) return;
+
+    const unsubAdminStores = subscribeAllStoresForAdmin((remoteAdminStores) => {
+      setStores((prev) => {
+        const byId = new Map<string, Restaurant>(prev.map((s) => [s.id, s]));
+        remoteAdminStores.forEach((docData) => {
+          const existing = byId.get(docData.id);
+          const cleanDigits = (docData.whatsapp || '').replace(/\D/g, '');
+          const waDigits = cleanDigits
+            ? cleanDigits.startsWith('55')
+              ? cleanDigits
+              : `55${cleanDigits}`
+            : '';
+          const name = docData.nome || existing?.name || 'Loja Parceira';
+          const parts = name.trim().split(/\s+/);
+          const city = docData.cidade?.trim() || existing?.city || 'Redenção - PA';
+          const category = docData.categoria || existing?.category || 'Restaurantes';
+          const icon =
+            docData.icone ||
+            existing?.icon ||
+            getStoreAvatarTheme({ name, category }).icon;
+          const isBlocked = docData.bloqueada === true;
+          byId.set(docData.id, {
+            ...(existing || {}),
+            id: docData.id,
+            name,
+            displayPart1: existing?.displayPart1 || parts[0] || name,
+            displayPart2:
+              existing?.displayPart2 || parts.slice(1).join(' ') || city.split(' - ')[0] || 'Parceiro',
+            subtitle: existing?.subtitle || city.split(' - ')[0] || 'Parceiro Saborô',
+            city,
+            category,
+            icon,
+            ...(docData.logoUrl !== undefined
+              ? { logoUrl: docData.logoUrl || undefined }
+              : existing?.logoUrl
+                ? { logoUrl: existing.logoUrl }
+                : {}),
+            rating: existing?.rating ?? 5,
+            deliveryFee: existing?.deliveryFee ?? 0,
+            eta: existing?.eta || '25-35 min',
+            promoBadge: existing?.promoBadge || 'Parceiro Saborô',
+            cardGradient:
+              existing?.cardGradient || 'from-[#D71920] via-[#B8141A] to-[#7A1014]',
+            ownerName:
+              (docData as PartnerStoreDoc & { ownerName?: string }).ownerName ||
+              existing?.ownerName ||
+              docData.email ||
+              'Parceiro',
+            whatsappNumber: waDigits || existing?.whatsappNumber || '',
+            whatsappDisplay: docData.whatsapp || existing?.whatsappDisplay || '',
+            isOpen: isBlocked ? false : docData.aberta !== false,
+            bloqueada: isBlocked,
+            ...(typeof docData.adsTabEnabled === 'boolean'
+              ? { adsTabEnabled: docData.adsTabEnabled }
+              : {}),
+            ...(typeof docData.turboDelivery === 'boolean'
+              ? { turboDelivery: docData.turboDelivery }
+              : {}),
+            neighborhoodFees: docData.neighborhoodFees || existing?.neighborhoodFees || [],
+            revenue: existing?.revenue ?? 0,
+            menu: existing?.menu || [],
+            liveOrders: existing?.liveOrders || [],
           });
         });
         return Array.from(byId.values());
       });
+    });
 
-      syncedCouponIdsRef.current = incomingIds;
+    return () => {
+      unsubAdminStores();
+    };
+  }, [isRoleResolved, isAdminSessionActive]);
+
+  useEffect(() => {
+    if (!isRoleResolved) return;
+
+    const syncRemoteCoupons = (remoteCoupons: Coupon[]) => {
+      setCoupons(
+        remoteCoupons.map((rc) => ({
+          ...rc,
+          active: rc.active !== false,
+          isPopup: rc.restaurantId === 'all' ? true : Boolean(rc.isPopup),
+        }))
+      );
+      syncedCouponIdsRef.current = new Set(remoteCoupons.map((c) => c.id));
     };
 
     const unsubCoupons = isAdminSessionActive
@@ -939,17 +1071,14 @@ export default function App() {
     if (!isRoleResolved) return;
 
     const syncRemotePromoCards = (remoteCards: PromoCarouselCard[]) => {
-      if (remoteCards.length === 0) return;
-      setPromoCards((prev) => {
-        const byId = new Map<string, PromoCarouselCard>(prev.map((c) => [c.id, c]));
-        remoteCards.forEach((rc) => {
-          byId.set(rc.id, {
+      setPromoCards(
+        sortPromoCardsForHome(
+          remoteCards.map((rc) => ({
             ...rc,
             status: resolveEffectivePromoCardStatus(rc),
-          });
-        });
-        return sortPromoCardsForHome(Array.from(byId.values()));
-      });
+          }))
+        )
+      );
     };
 
     const unsubCards = isAdminSessionActive
@@ -1000,26 +1129,12 @@ export default function App() {
       });
 
     const unsubStories = subscribePublicStories((remoteStories) => {
-      const incomingIds = new Set(remoteStories.map((s) => s.id));
-      const previouslySynced = syncedStoryIdsRef.current;
-
-      setStories((prev) => {
-        const byId = new Map<string, PromoStory>();
-        prev.forEach((st) => {
-          if (previouslySynced.has(st.id) && !incomingIds.has(st.id)) {
-            return;
-          }
-          byId.set(st.id, st);
-        });
-        remoteStories.forEach((rs) => {
-          byId.set(rs.id, rs);
-        });
-        return Array.from(byId.values()).sort(
+      setStories(
+        [...remoteStories].sort(
           (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
-        );
-      });
-
-      syncedStoryIdsRef.current = incomingIds;
+        )
+      );
+      syncedStoryIdsRef.current = new Set(remoteStories.map((s) => s.id));
     });
 
     const unsubPublicBoosts = subscribePublicStoreBoosts((boostMap) => {
@@ -2169,17 +2284,13 @@ export default function App() {
     });
 
     return ordenadas.flatMap((store) => {
-      const demoStore = RESTAURANTS.find((r) => r.id === store.id);
       const isDemoStore = isExampleDemoStoreId(store.id) || store.isDemo === true;
       const itemsPerStore = isStoreBoostActive(store, 'vitrine_gratis') ? 2 : 1;
       return store.menu
         .filter((item) => item.available !== false)
         .slice(0, itemsPerStore)
         .map((item) => {
-          const fallbackImage =
-            item.imageUrl ||
-            demoStore?.menu.find((m) => m.id === item.id)?.imageUrl ||
-            resolveMenuItemImage(item, store.category);
+          const fallbackImage = item.imageUrl || resolveMenuItemImage(item, store.category);
           return {
             id: `${store.id}-${item.id}`,
             lojaId: store.id,

@@ -2067,7 +2067,7 @@ export async function saveStoreMenuItemFirestore(
     id: cleanItemId,
     storeId: cleanStoreId,
     name: clampStr(item.name || 'Produto', 'Produto', 1, 140),
-    description: clampStr(item.description || '', 'Preparado na hora', 0, 500),
+    description: clampStr(item.description || '', '', 0, 500),
     price: Math.max(0, Math.min(100000, Number(item.price) || 0)),
     imageUrl: sanitizeRemotePhotoUrl(item.imageUrl),
     available: effectiveAvailable,
@@ -2076,6 +2076,7 @@ export async function saveStoreMenuItemFirestore(
     updatedAt: serverTimestamp(),
   };
   if (typeof safeStock === 'number') payload.stock = safeStock;
+  if (item.size !== undefined) payload.size = clampStr(item.size, '', 0, 60);
   if (item.category) payload.category = clampStr(item.category, '', 0, 60);
   if (item.tag) payload.tag = clampStr(item.tag, '', 0, 40);
   if (typeof item.isOfferActive === 'boolean') payload.isOfferActive = item.isOfferActive;
@@ -3054,4 +3055,201 @@ export async function deleteMotoboyDeliveryFirestore(deliveryId: string): Promis
     return false;
   }
 }
+
+// ---------- Cloud Public Store Directory (public_stores/{storeId} — zero PII) ----------
+
+export interface PublicStoreDoc {
+  id: string;
+  name: string;
+  displayPart1?: string;
+  displayPart2?: string;
+  subtitle?: string;
+  city: string;
+  category: Exclude<CategoryKey, 'Todos'>;
+  icon?: string;
+  logoUrl?: string;
+  coverUrl?: string;
+  rating?: number;
+  deliveryFee?: number;
+  eta?: string;
+  turboDelivery?: boolean;
+  promoBadge?: string;
+  cardGradient?: string;
+  isOpen: boolean;
+  bloqueada: boolean;
+  emDestaque?: boolean;
+  seloVerificado?: boolean;
+  seloAte?: string;
+  seloQualidade?: string;
+  neighborhoodFees?: StoreNeighborhoodFee[];
+  isDemo?: boolean;
+  updatedAt?: string;
+}
+
+export function subscribePublicStores(
+  onData: (stores: PublicStoreDoc[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'public_stores'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: PublicStoreDoc[] = snapshot.docs.map((d) => {
+        const raw = d.data() as Partial<PublicStoreDoc>;
+        return {
+          id: raw.id || d.id,
+          name: raw.name || 'Loja Parceira',
+          displayPart1: raw.displayPart1,
+          displayPart2: raw.displayPart2,
+          subtitle: raw.subtitle,
+          city: raw.city || 'Redenção - PA',
+          category:
+            raw.category === 'Lanches' ||
+            raw.category === 'Pizzas' ||
+            raw.category === 'Restaurantes' ||
+            raw.category === 'Bebidas'
+              ? raw.category
+              : 'Restaurantes',
+          icon: raw.icon,
+          logoUrl: raw.logoUrl,
+          coverUrl: raw.coverUrl,
+          rating: typeof raw.rating === 'number' ? raw.rating : 5,
+          deliveryFee: typeof raw.deliveryFee === 'number' ? raw.deliveryFee : 0,
+          eta: raw.eta || '25-35 min',
+          turboDelivery: Boolean(raw.turboDelivery),
+          promoBadge: raw.promoBadge,
+          cardGradient: raw.cardGradient,
+          isOpen: raw.isOpen !== false,
+          bloqueada: raw.bloqueada === true,
+          emDestaque: Boolean(raw.emDestaque),
+          seloVerificado: Boolean(raw.seloVerificado),
+          seloAte: raw.seloAte,
+          seloQualidade: raw.seloQualidade,
+          neighborhoodFees: Array.isArray(raw.neighborhoodFees) ? raw.neighborhoodFees : [],
+          isDemo: raw.isDemo === true,
+          updatedAt: raw.updatedAt,
+        };
+      });
+      onData(list);
+    },
+    (error) => {
+      if (isFirestoreQuotaError(error)) {
+        console.warn(getFirestoreQuotaMessage());
+        return;
+      }
+      console.warn('Diretório público de lojas indisponível no momento:', error);
+    }
+  );
+}
+
+export function subscribeAllStoresForAdmin(
+  onData: (stores: (PartnerStoreDoc & { id: string })[]) => void
+): Unsubscribe {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(collection(db, 'stores'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as PartnerStoreDoc),
+      }));
+      onData(list);
+    },
+    (error) => {
+      if (isFirestoreQuotaError(error)) {
+        console.warn(getFirestoreQuotaMessage());
+        return;
+      }
+      console.warn('Erro ao sincronizar lojas no Admin Master:', error);
+    }
+  );
+}
+
+export async function syncPublicStoreMirrorFirestore(
+  storeId: string,
+  input: {
+    name: string;
+    city?: string;
+    category?: Exclude<CategoryKey, 'Todos'>;
+    icon?: string;
+    logoUrl?: string;
+    coverUrl?: string;
+    isOpen?: boolean;
+    bloqueada?: boolean;
+    turboDelivery?: boolean;
+    neighborhoodFees?: StoreNeighborhoodFee[];
+    deliveryFee?: number;
+    eta?: string;
+    promoBadge?: string;
+    cardGradient?: string;
+  }
+): Promise<boolean> {
+  const user = auth.currentUser;
+  const cleanId = sanitizeId(storeId, '');
+  if (!user || !cleanId) return false;
+  const isAdmin = isVerifiedAdminUser(user);
+  if (!isAdmin && user.uid !== cleanId) return false;
+
+  const cleanName = clampStr(input.name || 'Loja Parceira', 'Loja Parceira', 1, 120);
+  const parts = cleanName.split(/\s+/);
+  const cleanCity = clampStr(input.city || 'Redenção - PA', 'Redenção - PA', 1, 100);
+  const cleanCategory: Exclude<CategoryKey, 'Todos'> =
+    input.category === 'Lanches' ||
+    input.category === 'Pizzas' ||
+    input.category === 'Restaurantes' ||
+    input.category === 'Bebidas'
+      ? input.category
+      : 'Restaurantes';
+  const safeLogo = sanitizeRemotePhotoUrl(input.logoUrl);
+  const safeCover = sanitizeRemotePhotoUrl(input.coverUrl);
+
+  const payload: Record<string, unknown> = {
+    id: cleanId,
+    name: cleanName,
+    displayPart1: (parts[0] || cleanName).slice(0, 60),
+    displayPart2: (parts.slice(1).join(' ') || cleanCity.split(' - ')[0] || 'Parceiro').slice(0, 60),
+    subtitle: (cleanCity.split(' - ')[0] || 'Parceiro').slice(0, 80),
+    city: cleanCity,
+    category: cleanCategory,
+    isOpen: input.bloqueada ? false : input.isOpen !== false,
+    bloqueada: isAdmin ? Boolean(input.bloqueada) : false,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (input.icon) payload.icon = clampStr(input.icon, '🍽️', 1, 16);
+  if (input.logoUrl !== undefined) payload.logoUrl = safeLogo;
+  if (input.coverUrl !== undefined) payload.coverUrl = safeCover;
+  if (typeof input.turboDelivery === 'boolean') payload.turboDelivery = input.turboDelivery;
+  if (Array.isArray(input.neighborhoodFees)) {
+    payload.neighborhoodFees = input.neighborhoodFees.slice(0, 50).map((f) => ({
+      neighborhood: clampStr(f.neighborhood || 'Centro', 'Centro', 1, 80),
+      fee: Math.max(0, Math.min(1000, Number(f.fee) || 0)),
+      isFree: Boolean(f.isFree),
+    }));
+  }
+  if (typeof input.deliveryFee === 'number') {
+    payload.deliveryFee = Math.max(0, Math.min(1000, input.deliveryFee));
+  }
+  if (input.eta) payload.eta = clampStr(input.eta, '25-35 min', 1, 32);
+  if (input.promoBadge) payload.promoBadge = clampStr(input.promoBadge, 'Nova Loja', 1, 32);
+  if (input.cardGradient) payload.cardGradient = clampStr(input.cardGradient, '', 0, 160);
+
+  try {
+    await setDoc(doc(db, 'public_stores', cleanId), payload, { merge: true });
+    return true;
+  } catch (error) {
+    console.warn(
+      isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível atualizar o diretório público da loja:',
+      error
+    );
+    return false;
+  }
+}
+
 

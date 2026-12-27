@@ -17,6 +17,7 @@ export interface MenuItem {
   name: string;
   description: string;
   price: number;
+  size?: string;
   category?: string;
   tag?: string;
   available?: boolean;
@@ -373,6 +374,7 @@ export interface Restaurant {
   icon: string;
   rating: number;
   logoUrl?: string;
+  coverUrl?: string;
   cpfCnpj?: string;
   asaasCustomerId?: string;
   seloVerificado?: boolean;

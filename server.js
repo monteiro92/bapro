@@ -87,6 +87,21 @@ import {
   sanitizeProductStoreId,
   validateCartAgainstCatalog,
 } from './server/productCatalog.js';
+import {
+  MEI_CNPJ_LOCKS_COLLECTION,
+  MEI_NOTICES_COLLECTION,
+  MEI_PROFILES_COLLECTION,
+  MEI_QUEUE_COLLECTION,
+  MeiProgramError,
+  createMeiProgramService,
+} from './server/meiProgram.js';
+import {
+  CloudStoreError,
+  PUBLIC_STORES_COLLECTION,
+  buildPublicStoreMirror,
+  buildStoreDedupKey,
+  validateAdminImportStoreInput,
+} from './server/cloudStores.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2814,6 +2829,436 @@ app.post('/api/stores/:storeId/products/validate-cart', requireUser, async (req,
     }
     console.error('[cloud-catalog] validate_cart_error', error?.message || error);
     return res.status(500).json({ error: 'Não foi possível validar o carrinho com o servidor.' });
+  }
+});
+
+const serverMeiProgramService = createMeiProgramService({
+  runTransaction: async (fn) =>
+    adminDb.runTransaction(async (rawTx) => {
+      const tx = {
+        getProfile: async (storeId) => {
+          const snap = await rawTx.get(adminDb.collection(MEI_PROFILES_COLLECTION).doc(storeId));
+          return snap.exists ? snap.data() : null;
+        },
+        setProfile: (storeId, data) => {
+          rawTx.set(adminDb.collection(MEI_PROFILES_COLLECTION).doc(storeId), data);
+        },
+        getQueueEntry: async (storeId) => {
+          const snap = await rawTx.get(adminDb.collection(MEI_QUEUE_COLLECTION).doc(storeId));
+          return snap.exists ? snap.data() : null;
+        },
+        setQueueEntry: (storeId, data) => {
+          rawTx.set(adminDb.collection(MEI_QUEUE_COLLECTION).doc(storeId), data);
+        },
+        updateQueueEntry: (storeId, patch) => {
+          rawTx.set(adminDb.collection(MEI_QUEUE_COLLECTION).doc(storeId), patch, { merge: true });
+        },
+        getCnpjLock: async (cnpjDigits) => {
+          const snap = await rawTx.get(adminDb.collection(MEI_CNPJ_LOCKS_COLLECTION).doc(cnpjDigits));
+          return snap.exists ? snap.data() : null;
+        },
+        setCnpjLock: (cnpjDigits, data) => {
+          rawTx.set(adminDb.collection(MEI_CNPJ_LOCKS_COLLECTION).doc(cnpjDigits), data);
+        },
+        deleteCnpjLock: (cnpjDigits) => {
+          rawTx.delete(adminDb.collection(MEI_CNPJ_LOCKS_COLLECTION).doc(cnpjDigits));
+        },
+        setNotification: (notifId, data) => {
+          rawTx.set(adminDb.collection('admin_notifications').doc(notifId), data);
+        },
+        markNotificationRead: (notifId, resolvedAt) => {
+          rawTx.set(
+            adminDb.collection('admin_notifications').doc(notifId),
+            { read: true, resolvedAt },
+            { merge: true }
+          );
+        },
+      };
+      return fn(tx);
+    }),
+  listProfiles: async () => {
+    const snap = await adminDb.collection(MEI_PROFILES_COLLECTION).get();
+    return snap.docs.map((d) => ({ storeId: d.id, ...d.data() }));
+  },
+  listQueueEntries: async () => {
+    const snap = await adminDb.collection(MEI_QUEUE_COLLECTION).get();
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  },
+  listNotices: async () => {
+    const snap = await adminDb.collection(MEI_NOTICES_COLLECTION).get();
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  },
+  saveNotice: async (id, notice) => {
+    await adminDb.collection(MEI_NOTICES_COLLECTION).doc(id).set(notice);
+  },
+});
+
+app.get('/api/mei/me', requireUser, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (req.user.firebase?.sign_in_provider === 'anonymous') {
+    return res.json({ profile: null, queueEntry: null, notices: [] });
+  }
+  try {
+    const storeId = sanitizeSafeId(req.user.uid, '');
+    if (!storeId) return res.status(401).json({ error: 'Sessão inválida.' });
+
+    const [profileSnap, queueSnap] = await Promise.all([
+      adminDb.collection(MEI_PROFILES_COLLECTION).doc(storeId).get(),
+      adminDb.collection(MEI_QUEUE_COLLECTION).doc(storeId).get(),
+    ]);
+
+    const profile = profileSnap.exists ? profileSnap.data() : null;
+    const queueEntry = queueSnap.exists ? queueSnap.data() : null;
+
+    let notices = [];
+    if (profile?.isMei === true && profile?.noticesAuthorized === true) {
+      const noticesSnap = await adminDb.collection(MEI_NOTICES_COLLECTION).get();
+      notices = noticesSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter(
+          (n) =>
+            n.audience === 'only_mei' &&
+            Array.isArray(n.recipientStoreIds) &&
+            n.recipientStoreIds.includes(storeId)
+        )
+        .map((n) => ({
+          id: n.id,
+          title: n.title,
+          message: n.message,
+          audience: n.audience,
+          createdAt: n.createdAt,
+        }))
+        .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
+    }
+
+    return res.json({ profile, queueEntry, notices });
+  } catch (error) {
+    console.error('[mei] get_me_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível carregar os dados MEI da loja.' });
+  }
+});
+
+app.post('/api/mei/profile', requireUser, async (req, res) => {
+  if (req.user.firebase?.sign_in_provider === 'anonymous') {
+    return res.status(403).json({ error: 'Entre com sua conta Google para cadastrar dados MEI.' });
+  }
+  try {
+    const profile = await serverMeiProgramService.saveProfile({
+      storeId: req.user.uid,
+      email: req.user.email || '',
+      displayName: req.user.name || '',
+      input: req.body || {},
+    });
+    return res.json({ profile });
+  } catch (error) {
+    if (error instanceof MeiProgramError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[mei] save_profile_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível salvar os dados MEI.' });
+  }
+});
+
+app.post('/api/mei/queue', requireUser, async (req, res) => {
+  if (req.user.firebase?.sign_in_provider === 'anonymous') {
+    return res.status(403).json({ error: 'Entre com sua conta Google para entrar na Fila MEI.' });
+  }
+  try {
+    const result = await serverMeiProgramService.enterQueue({
+      storeId: req.user.uid,
+      email: req.user.email || '',
+      displayName: req.user.name || '',
+      input: req.body?.profile || null,
+    });
+    return res.status(201).json(result);
+  } catch (error) {
+    if (error instanceof MeiProgramError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[mei] enter_queue_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível entrar na Fila MEI agora.' });
+  }
+});
+
+app.post('/api/mei/dismiss-notice', requireUser, async (req, res) => {
+  if (req.user.firebase?.sign_in_provider === 'anonymous') {
+    return res.status(403).json({ error: 'Sessão inválida.' });
+  }
+  try {
+    const storeId = sanitizeSafeId(req.user.uid, '');
+    if (!storeId) return res.status(401).json({ error: 'Sessão inválida.' });
+    const nowIso = new Date().toISOString();
+    await adminDb
+      .collection(MEI_PROFILES_COLLECTION)
+      .doc(storeId)
+      .set({ noticeDismissedAt: nowIso, updatedAt: nowIso }, { merge: true });
+    return res.json({ ok: true, noticeDismissedAt: nowIso });
+  } catch (error) {
+    console.error('[mei] dismiss_notice_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível salvar a preferência na nuvem.' });
+  }
+});
+
+app.post('/api/admin/cloud-sync/sync-all', requireUser, requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const nowIso = new Date().toISOString();
+    const [storesSnap, statusSnap, publicSnap] = await Promise.all([
+      adminDb.collection('stores').get(),
+      adminDb.collection('store_status').get(),
+      adminDb.collection(PUBLIC_STORES_COLLECTION).get(),
+    ]);
+
+    const statusById = new Map();
+    for (const d of statusSnap.docs) {
+      statusById.set(d.id, d.data() || {});
+    }
+    const existingPublicById = new Map();
+    for (const d of publicSnap.docs) {
+      existingPublicById.set(d.id, d.data() || {});
+    }
+
+    const synced = [];
+    const batchWrites = [];
+    for (const storeDoc of storesSnap.docs) {
+      const storeId = storeDoc.id;
+      const storeData = storeDoc.data() || {};
+      const mirror = buildPublicStoreMirror({
+        storeId,
+        storeData,
+        statusData: statusById.get(storeId) || null,
+        existingPublic: existingPublicById.get(storeId) || null,
+        nowIso,
+      });
+      batchWrites.push({ storeId, mirror });
+      synced.push(mirror);
+    }
+
+    // Firestore batch limit = 500
+    for (let i = 0; i < batchWrites.length; i += 400) {
+      const batch = adminDb.batch();
+      const slice = batchWrites.slice(i, i + 400);
+      for (const item of slice) {
+        batch.set(adminDb.collection(PUBLIC_STORES_COLLECTION).doc(item.storeId), item.mirror, {
+          merge: true,
+        });
+      }
+      await batch.commit();
+    }
+
+    return res.json({
+      ok: true,
+      syncedCount: synced.length,
+      stores: synced,
+      syncedAt: nowIso,
+    });
+  } catch (error) {
+    console.error('[cloud-sync] sync_all_error', error?.message || error);
+    return res.status(500).json({ error: 'Erro ao sincronizar lojas na nuvem.' });
+  }
+});
+
+app.post('/api/admin/cloud-sync/import-store', requireUser, requireAdmin, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const validated = validateAdminImportStoreInput(req.body || {});
+    const nowIso = new Date().toISOString();
+    const incomingKey = buildStoreDedupKey(validated.name, validated.city);
+
+    // Check existing stores to avoid creating duplicates (e.g. "Teste Up")
+    const storesSnap = await adminDb.collection('stores').get();
+    let targetId = validated.id;
+    let existingStoreData = null;
+    let deduplicated = false;
+
+    for (const d of storesSnap.docs) {
+      const data = d.data() || {};
+      const key = buildStoreDedupKey(data.nome || data.name || '', data.cidade || data.city || '');
+      if (d.id === validated.id || (incomingKey && key === incomingKey)) {
+        targetId = d.id;
+        existingStoreData = data;
+        deduplicated = d.id !== validated.id || Boolean(existingStoreData);
+        break;
+      }
+    }
+
+    const storeDocPayload = {
+      ownerId: targetId,
+      nome: validated.name,
+      whatsapp: existingStoreData?.whatsapp || validated.whatsapp,
+      email: existingStoreData?.email || validated.email,
+      aberta: validated.isOpen,
+      bloqueada: validated.bloqueada,
+      cidade: validated.city,
+      categoria: validated.category,
+      icone: validated.icon,
+      ...(validated.logoUrl ? { logoUrl: validated.logoUrl } : {}),
+      ...(validated.coverUrl ? { coverUrl: validated.coverUrl } : {}),
+      ...(existingStoreData?.ownerName ? {} : { ownerName: validated.ownerName }),
+      neighborhoodFees: validated.neighborhoodFees,
+      updatedAt: FieldValue.serverTimestamp(),
+      ...(existingStoreData ? {} : { createdAt: FieldValue.serverTimestamp() }),
+    };
+
+    const existingPublicSnap = await adminDb
+      .collection(PUBLIC_STORES_COLLECTION)
+      .doc(targetId)
+      .get();
+    const existingPublic = existingPublicSnap.exists ? existingPublicSnap.data() : null;
+
+    const publicMirror = buildPublicStoreMirror({
+      storeId: targetId,
+      storeData: {
+        ...existingStoreData,
+        ...storeDocPayload,
+        deliveryFee: validated.deliveryFee,
+        eta: validated.eta,
+        promoBadge: validated.promoBadge,
+        cardGradient: validated.cardGradient,
+      },
+      existingPublic,
+      nowIso,
+    });
+
+    const batch = adminDb.batch();
+    batch.set(adminDb.collection('stores').doc(targetId), storeDocPayload, { merge: true });
+    batch.set(adminDb.collection(PUBLIC_STORES_COLLECTION).doc(targetId), publicMirror, {
+      merge: true,
+    });
+    batch.set(
+      adminDb.collection('store_status').doc(targetId),
+      {
+        lojaId: targetId,
+        aberta: publicMirror.isOpen,
+        bloqueada: publicMirror.bloqueada,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    if (validated.menu.length > 0) {
+      const existingMenuSnap = await adminDb
+        .collection('stores')
+        .doc(targetId)
+        .collection('menu_items')
+        .get();
+      const existingMenuNames = new Set(
+        existingMenuSnap.docs.map((d) => String(d.data()?.name || '').trim().toLowerCase())
+      );
+
+      for (const item of validated.menu) {
+        const nameKey = item.name.trim().toLowerCase();
+        if (existingMenuNames.has(nameKey)) continue;
+        batch.set(
+          adminDb.collection('stores').doc(targetId).collection('menu_items').doc(item.id),
+          {
+            ...item,
+            storeId: targetId,
+            createdAt: nowIso,
+            updatedByUid: req.user.uid,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+    }
+
+    await batch.commit();
+
+    return res.status(deduplicated ? 200 : 201).json({
+      ok: true,
+      storeId: targetId,
+      deduplicated,
+      publicStore: publicMirror,
+    });
+  } catch (error) {
+    if (error instanceof CloudStoreError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[cloud-sync] import_store_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível salvar a loja na nuvem.' });
+  }
+});
+
+app.get('/api/admin/mei-queue', requireUser, requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const overview = await serverMeiProgramService.getAdminOverview();
+    return res.json(overview);
+  } catch (error) {
+    console.error('[mei] admin_queue_list_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível carregar a Fila MEI.' });
+  }
+});
+
+app.post('/api/admin/mei-queue/:entryId/approve', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const entryId = sanitizeSafeId(req.params.entryId, '');
+    if (!entryId) return res.status(400).json({ error: 'Cadastro MEI inválido.' });
+    const entry = await serverMeiProgramService.reviewQueueEntry({
+      entryId,
+      decision: 'aprovado',
+      actor: { uid: req.user.uid, email: req.user.email || '' },
+      meiVerified: req.body?.meiVerified === true,
+      note: req.body?.note || '',
+    });
+    return res.json({ entry });
+  } catch (error) {
+    if (error instanceof MeiProgramError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[mei] approve_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível aprovar o cadastro MEI.' });
+  }
+});
+
+app.post('/api/admin/mei-queue/:entryId/reject', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const entryId = sanitizeSafeId(req.params.entryId, '');
+    if (!entryId) return res.status(400).json({ error: 'Cadastro MEI inválido.' });
+    const entry = await serverMeiProgramService.reviewQueueEntry({
+      entryId,
+      decision: 'recusado',
+      actor: { uid: req.user.uid, email: req.user.email || '' },
+      note: req.body?.note || '',
+    });
+    return res.json({ entry });
+  } catch (error) {
+    if (error instanceof MeiProgramError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[mei] reject_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível recusar o cadastro MEI.' });
+  }
+});
+
+app.get('/api/admin/mei-notices', requireUser, requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const overview = await serverMeiProgramService.getAdminOverview();
+    return res.json({
+      recipientsCount: overview.recipientsCount,
+      notices: overview.notices,
+    });
+  } catch (error) {
+    console.error('[mei] admin_notices_list_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível carregar os avisos MEI.' });
+  }
+});
+
+app.post('/api/admin/mei-notices', requireUser, requireAdmin, async (req, res) => {
+  try {
+    const notice = await serverMeiProgramService.sendMeiNotice({
+      actor: { uid: req.user.uid, email: req.user.email || '' },
+      input: req.body || {},
+    });
+    return res.status(201).json({ notice });
+  } catch (error) {
+    if (error instanceof MeiProgramError) {
+      return res.status(error.statusCode).json({ errorCode: error.errorCode, error: error.message });
+    }
+    console.error('[mei] send_notice_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível enviar o aviso MEI.' });
   }
 });
 

@@ -418,7 +418,7 @@ service cloud.firestore {
             isValidId(itemId) &&
             data.keys().hasAll(['id', 'name', 'price', 'available', 'updatedAt']) &&
             data.keys().hasOnly([
-              'id', 'storeId', 'name', 'description', 'price', 'category',
+              'id', 'storeId', 'name', 'description', 'size', 'price', 'category',
               'imageUrl', 'available', 'trackStock', 'stock',
               'tag', 'isOfferActive', 'offerPrice', 'offerLabel',
               'createdAt', 'updatedAt', 'updatedByUid'
@@ -427,6 +427,7 @@ service cloud.firestore {
             (!('storeId' in data) || (data.storeId is string && data.storeId == storeId)) &&
             isNonEmptyString(data.name, 140) &&
             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+            (!('size' in data) || (data.size is string && data.size.size() <= 60)) &&
             (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
             (data.price is int || data.price is float) &&
             data.price >= 0 &&
@@ -462,6 +463,65 @@ service cloud.firestore {
           isValidMenuItem(request.resource.data);
         allow delete: if isSignedIn() && (isAdmin() || isOwnStore(storeId));
       }
+    }
+
+    // Public non-PII store directory (clients can list/read; only owner or Admin Master can write; ZERO PII allowed)
+    match /public_stores/{storeId} {
+      function isValidPublicStore(data) {
+        return isValidId(storeId) &&
+          data.keys().hasAll(['id', 'name', 'city', 'category', 'isOpen', 'bloqueada', 'updatedAt']) &&
+          data.keys().hasOnly([
+            'id', 'name', 'displayPart1', 'displayPart2', 'subtitle', 'city',
+            'category', 'icon', 'logoUrl', 'coverUrl', 'rating', 'deliveryFee',
+            'eta', 'turboDelivery', 'promoBadge', 'cardGradient', 'isOpen',
+            'bloqueada', 'emDestaque', 'seloVerificado', 'seloAte',
+            'seloQualidade', 'neighborhoodFees', 'isDemo', 'updatedAt'
+          ]) &&
+          data.id == storeId &&
+          isNonEmptyString(data.name, 120) &&
+          (!('displayPart1' in data) || (data.displayPart1 is string && data.displayPart1.size() <= 60)) &&
+          (!('displayPart2' in data) || (data.displayPart2 is string && data.displayPart2.size() <= 60)) &&
+          (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 80)) &&
+          isNonEmptyString(data.city, 100) &&
+          data.category in ['Lanches', 'Pizzas', 'Restaurantes', 'Bebidas'] &&
+          (!('icon' in data) || (data.icon is string && data.icon.size() <= 16)) &&
+          (!('logoUrl' in data) || (
+            data.logoUrl is string &&
+            data.logoUrl.size() <= 600 &&
+            (data.logoUrl == '' || data.logoUrl.matches('^https?://.*') || data.logoUrl.matches('^/.*'))
+          )) &&
+          (!('coverUrl' in data) || (
+            data.coverUrl is string &&
+            data.coverUrl.size() <= 600 &&
+            (data.coverUrl == '' || data.coverUrl.matches('^https?://.*') || data.coverUrl.matches('^/.*'))
+          )) &&
+          (!('rating' in data) || ((data.rating is int || data.rating is float) && data.rating >= 0 && data.rating <= 5)) &&
+          (!('deliveryFee' in data) || ((data.deliveryFee is int || data.deliveryFee is float) && data.deliveryFee >= 0 && data.deliveryFee <= 1000)) &&
+          (!('eta' in data) || (data.eta is string && data.eta.size() <= 32)) &&
+          (!('turboDelivery' in data) || data.turboDelivery is bool) &&
+          (!('promoBadge' in data) || (data.promoBadge is string && data.promoBadge.size() <= 32)) &&
+          (!('cardGradient' in data) || (data.cardGradient is string && data.cardGradient.size() <= 160)) &&
+          data.isOpen is bool &&
+          data.bloqueada is bool &&
+          (!('emDestaque' in data) || data.emDestaque is bool) &&
+          (!('seloVerificado' in data) || data.seloVerificado is bool) &&
+          (!('seloAte' in data) || (data.seloAte is string && data.seloAte.size() <= 64)) &&
+          (!('seloQualidade' in data) || (data.seloQualidade is string && data.seloQualidade.size() <= 64)) &&
+          (!('neighborhoodFees' in data) || (data.neighborhoodFees is list && data.neighborhoodFees.size() <= 50)) &&
+          (!('isDemo' in data) || data.isDemo is bool) &&
+          (data.updatedAt is string && data.updatedAt.size() <= 64);
+      }
+
+      allow get, list: if true;
+      allow create, update: if isSignedIn() &&
+        isValidPublicStore(request.resource.data) && (
+          isAdmin() ||
+          (
+            isOwnStore(storeId) &&
+            request.resource.data.bloqueada == false
+          )
+        );
+      allow delete: if isAdmin() && isValidId(storeId);
     }
 
     // Public non-PII store status mirror (aberta, bloqueada, adsTabEnabled)
@@ -1181,12 +1241,37 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // Admin Notifications for Manual Pix Receipts (Admin Master read & mark-read only)
+    // Admin Notifications for Manual Pix Receipts & MEI Queue (Admin Master read & mark-read only)
     match /admin_notifications/{notifId} {
       allow get, list: if isAdmin();
       allow create, delete: if false;
       allow update: if isAdmin() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'resolvedAt']);
+    }
+
+    // MEI Program Profiles (Server Admin SDK writes only; owner can read own profile, admin can read all)
+    match /mei_profiles/{storeId} {
+      allow get: if isSignedIn() && isValidId(storeId) && (request.auth.uid == storeId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // MEI Launch Queue (Server Admin SDK writes only; owner can read own entry, admin can read all)
+    match /mei_queue/{storeId} {
+      allow get: if isSignedIn() && isValidId(storeId) && (request.auth.uid == storeId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // MEI CNPJ Uniqueness Locks (Server Admin SDK only)
+    match /mei_cnpj_locks/{cnpjDigits} {
+      allow read, write: if false;
+    }
+
+    // MEI-only Notices (Server Admin SDK writes only; Admin Master reads directly; MEI stores read via /api/mei/me)
+    match /mei_notices/{noticeId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     // Stories (Public read for Home bar; only Admin Master or backend Admin SDK can write)

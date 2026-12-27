@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowLeft, Ban, CheckCircle2, LogOut, Trash2 } from 'lucide-react';
+import { ArrowLeft, Ban, CheckCircle2, LogOut, RefreshCw, Trash2 } from 'lucide-react';
 import {
   DEFAULT_BOOST_PACKAGES,
   DEFAULT_MASTER_PIX_KEY,
@@ -22,6 +22,7 @@ import {
   subscribeAllCidadesAtendidas,
   subscribeMonthlyAiScans,
   subscribeStoreMenuItems,
+  syncPublicStoreMirrorFirestore,
   syncStoreTurboDelivery,
 } from '../firebase';
 import {
@@ -57,6 +58,7 @@ import { AdminMasterDestaques } from './AdminMasterDestaques';
 import { AdminMasterFreeAdsSection } from './AdminMasterFreeAdsSection';
 import { AdminMasterManualPixReviewSection } from './AdminMasterManualPixReviewSection';
 import { AdminMasterMeiSection } from './AdminMasterMeiSection';
+import { AdminMasterMeiQueueSection } from './AdminMasterMeiQueueSection';
 import { AdminMasterMotoboysSection } from './AdminMasterMotoboysSection';
 import { AdminMasterPaymentMethodsSection } from './AdminMasterPaymentMethodsSection';
 import { OwnerIsolatedPanel } from './OwnerIsolatedPanel';
@@ -64,6 +66,7 @@ import { OwnerCouponInput } from './OwnerMenuAndCoupons';
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
+import { CloudSaveState, CloudSaveStatus } from './CloudSaveStatus';
 import { MasterAdminRouletteControl } from './roulette/MasterAdminRouletteControl';
 import type { StoreReview } from '../types/reputation';
 import { isDemoStoreId } from '../utils/demoMode';
@@ -160,7 +163,7 @@ interface AdminMasterPanelProps {
   onToast: (msg: string) => void;
 }
 
-type MasterSubTab = 'stores' | 'catalog' | 'meis' | 'motoboys' | 'launch' | 'boosts' | 'free_ads' | 'stories' | 'popup' | 'divulgacao' | 'payments' | 'settings';
+type MasterSubTab = 'stores' | 'catalog' | 'mei_queue' | 'meis' | 'motoboys' | 'launch' | 'boosts' | 'free_ads' | 'stories' | 'popup' | 'divulgacao' | 'payments' | 'settings';
 
 const CATEGORY_GRADIENTS: Record<Exclude<CategoryKey, 'Todos'>, string> = {
   Lanches: 'linear-gradient(160deg, #16110D 0%, #2C1A12 100%)',
@@ -283,6 +286,12 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [confirmDemoModeTarget, setConfirmDemoModeTarget] = useState<boolean | null>(null);
   const [savingDemoModeToggle, setSavingDemoModeToggle] = useState(false);
   const [demoModeError, setDemoModeError] = useState<string | null>(null);
+  const [cloudSaveState, setCloudSaveState] = useState<CloudSaveState>('idle');
+  const [cloudSaveError, setCloudSaveError] = useState<string | null>(null);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [savingNewStore, setSavingNewStore] = useState(false);
+  const lastCloudRetryRef = useRef<(() => Promise<void>) | null>(null);
+  const autoCloudSyncedUidRef = useRef<string | null>(null);
   const [demoModeMeta, setDemoModeMeta] = useState<{
     updatedAt: string | null;
     updatedByEmail: string | null;
@@ -297,8 +306,36 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
   const [firestoreCities, setFirestoreCities] = useState<CidadeAtendidaAdminDoc[]>([]);
   const [togglingCity, setTogglingCity] = useState<string | null>(null);
   const [manualPixPendingFromApi, setManualPixPendingFromApi] = useState<number | null>(null);
+  const [meiQueueNewCount, setMeiQueueNewCount] = useState<number>(0);
   const onDemoModeChangedRef = React.useRef(onPlatformDemoModeChanged);
   onDemoModeChangedRef.current = onPlatformDemoModeChanged;
+
+  useEffect(() => {
+    if (!authUser || !isVerifiedAdminUser(authUser)) {
+      setMeiQueueNewCount(0);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await authUser.getIdToken();
+        const res = await fetch('/api/admin/mei-queue', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) {
+          setMeiQueueNewCount(Number(data?.newCount) || 0);
+        }
+      } catch {
+        // Silencioso
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser]);
 
   useEffect(() => {
     if (masterSubTab !== 'settings' || !isVerifiedAdminUser(authUser)) {
@@ -535,6 +572,80 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     };
   }, []);
 
+  const trackCloudSave = async (
+    task: () => Promise<boolean | void>,
+    retryFn?: () => Promise<void>
+  ): Promise<boolean> => {
+    setCloudSaveState('saving');
+    setCloudSaveError(null);
+    try {
+      const result = await task();
+      if (result === false) {
+        setCloudSaveState('error');
+        setCloudSaveError('Erro ao salvar, tentar novamente');
+        lastCloudRetryRef.current =
+          retryFn ||
+          (async () => {
+            await trackCloudSave(task, retryFn);
+          });
+        return false;
+      }
+      setCloudSaveState('saved');
+      lastCloudRetryRef.current = null;
+      return true;
+    } catch {
+      setCloudSaveState('error');
+      setCloudSaveError('Erro ao salvar, tentar novamente');
+      lastCloudRetryRef.current =
+        retryFn ||
+        (async () => {
+          await trackCloudSave(task, retryFn);
+        });
+      return false;
+    }
+  };
+
+  const syncAllStoresToCloud = async (silent = false) => {
+    if (!authUser || !isVerifiedAdminUser(authUser)) return;
+    setCloudSyncing(true);
+    try {
+      const ok = await trackCloudSave(async () => {
+        const token = await authUser.getIdToken();
+        const response = await fetch('/api/admin/cloud-sync/sync-all', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Firebase-Auth': token,
+          },
+        });
+        if (!response.ok) return false;
+        const data = (await response.json().catch(() => ({}))) as { syncedCount?: number };
+        if (!silent) {
+          const count = Number(data.syncedCount || 0);
+          onToast(
+            count > 0
+              ? `${count} loja${count === 1 ? '' : 's'} sincronizada${count === 1 ? '' : 's'} com a nuvem!`
+              : 'Nuvem atualizada sem alterações pendentes.'
+          );
+        }
+        return true;
+      });
+      if (!ok && !silent) {
+        onToast('Não foi possível sincronizar as lojas com a nuvem agora.');
+      }
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!authUser || !isVerifiedAdminUser(authUser)) return;
+    if (autoCloudSyncedUidRef.current === authUser.uid) return;
+    autoCloudSyncedUidRef.current = authUser.uid;
+    void syncAllStoresToCloud(true);
+  }, [authUser]);
+
   const toggleStoreOpenById = (storeId: string) => {
     const target = stores.find((s) => s.id === storeId);
     if (!target) return;
@@ -546,12 +657,28 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     setStores((prev) =>
       prev.map((s) => (s.id === storeId ? { ...s, isOpen: nextOpen } : s))
     );
-    void setStoreStatusFirestore(
-      storeId,
-      { aberta: nextOpen },
-      target.isOpen,
-      Boolean(target.bloqueada)
-    ).catch(() => false);
+    void trackCloudSave(async () => {
+      const ok = await setStoreStatusFirestore(
+        storeId,
+        { aberta: nextOpen },
+        target.isOpen,
+        Boolean(target.bloqueada)
+      ).catch(() => false);
+      const mirrorOk = await syncPublicStoreMirrorFirestore(storeId, {
+        name: target.name,
+        city: target.city,
+        category: target.category,
+        icon: target.icon,
+        logoUrl: target.logoUrl,
+        isOpen: nextOpen,
+        bloqueada: Boolean(target.bloqueada),
+        turboDelivery: Boolean(target.turboDelivery),
+        neighborhoodFees: target.neighborhoodFees,
+        deliveryFee: target.deliveryFee,
+        eta: target.eta,
+      });
+      return Boolean(ok && mirrorOk);
+    });
     onToast(
       nextOpen
         ? `${target.name} aberta no App Cliente!`
@@ -574,12 +701,28 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           : s
       )
     );
-    void setStoreStatusFirestore(
-      storeId,
-      { bloqueada: nextBlocked, ...(nextBlocked ? { aberta: false } : {}) },
-      target.isOpen,
-      Boolean(target.bloqueada)
-    ).catch(() => false);
+    void trackCloudSave(async () => {
+      const ok = await setStoreStatusFirestore(
+        storeId,
+        { bloqueada: nextBlocked, ...(nextBlocked ? { aberta: false } : {}) },
+        target.isOpen,
+        Boolean(target.bloqueada)
+      ).catch(() => false);
+      const mirrorOk = await syncPublicStoreMirrorFirestore(storeId, {
+        name: target.name,
+        city: target.city,
+        category: target.category,
+        icon: target.icon,
+        logoUrl: target.logoUrl,
+        isOpen: nextBlocked ? false : target.isOpen,
+        bloqueada: nextBlocked,
+        turboDelivery: Boolean(target.turboDelivery),
+        neighborhoodFees: target.neighborhoodFees,
+        deliveryFee: target.deliveryFee,
+        eta: target.eta,
+      });
+      return Boolean(ok && mirrorOk);
+    });
     onToast(
       nextBlocked
         ? `${target.name} bloqueada pelo Admin Master.`
@@ -598,7 +741,23 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     setStores((prev) =>
       prev.map((s) => (s.id === storeId ? { ...s, turboDelivery: nextTurbo } : s))
     );
-    void syncStoreTurboDelivery(storeId, nextTurbo);
+    void trackCloudSave(async () => {
+      const ok = await syncStoreTurboDelivery(storeId, nextTurbo);
+      const mirrorOk = await syncPublicStoreMirrorFirestore(storeId, {
+        name: target.name,
+        city: target.city,
+        category: target.category,
+        icon: target.icon,
+        logoUrl: target.logoUrl,
+        isOpen: target.isOpen,
+        bloqueada: Boolean(target.bloqueada),
+        turboDelivery: nextTurbo,
+        neighborhoodFees: target.neighborhoodFees,
+        deliveryFee: target.deliveryFee,
+        eta: target.eta,
+      });
+      return Boolean(ok && mirrorOk);
+    });
     onToast(
       nextTurbo
         ? `⚡ Entrega Turbo (20 min) ativada em ${target.name}!`
@@ -626,9 +785,13 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     );
   };
 
-  const handleRegisterStoreAndOwner = (e: React.FormEvent) => {
+  const handleRegisterStoreAndOwner = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newStoreName.trim() || !newOwnerName.trim()) return;
+    if (!newStoreName.trim() || !newOwnerName.trim() || savingNewStore) return;
+    if (!authUser || !isVerifiedAdminUser(authUser)) {
+      onToast('Conecte sua conta Admin Master para salvar lojas na nuvem.');
+      return;
+    }
     const cleanName = newStoreName.trim();
     const parts = cleanName.split(' ');
     const displayPart1 = parts[0] || cleanName;
@@ -639,9 +802,9 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
         ? cleanDigits.startsWith('55')
           ? cleanDigits
           : `55${cleanDigits}`
-        : '5599999990099';
+        : '';
 
-    const cleanLogoUrl = newStoreLogoUrl.trim() || undefined;
+    const cleanLogoUrl = newStoreLogoUrl.trim() || '';
     const starterItem: MenuItem = {
       id: `item-${Date.now()}`,
       name: `Especial ${displayPart1}`,
@@ -651,38 +814,93 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
     };
     starterItem.imageUrl = resolveMenuItemImage(starterItem, newStoreCategory);
 
-    const created: Restaurant = {
-      id: `loja-${Date.now()}`,
-      name: cleanName,
-      displayPart1,
-      displayPart2,
-      subtitle: newStoreCity.split(' - ')[0] || newStoreCity,
-      city: newStoreCity,
-      category: newStoreCategory,
-      icon: newStoreIcon || CATEGORY_ICONS[newStoreCategory],
-      ...(cleanLogoUrl ? { logoUrl: cleanLogoUrl } : {}),
-      rating: 5.0,
-      deliveryFee: 0,
-      eta: '25-35 min',
-      promoBadge: 'Nova Loja',
-      cardGradient: CATEGORY_GRADIENTS[newStoreCategory],
-      ownerName: newOwnerName.trim(),
-      whatsappNumber: waDigits,
-      whatsappDisplay: newOwnerPhone.trim() || '(99) 99999-0000',
-      isOpen: true,
-      revenue: 0,
-      liveOrders: [],
-      menu: [starterItem],
-    };
+    setSavingNewStore(true);
+    try {
+      let persistedStoreId = '';
+      let duplicated = false;
+      const ok = await trackCloudSave(async () => {
+        const token = await authUser.getIdToken();
+        const response = await fetch('/api/admin/cloud-sync/import-store', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Firebase-Auth': token,
+          },
+          body: JSON.stringify({
+            name: cleanName,
+            ownerName: newOwnerName.trim(),
+            whatsapp: waDigits,
+            city: newStoreCity,
+            category: newStoreCategory,
+            icon: newStoreIcon || CATEGORY_ICONS[newStoreCategory],
+            logoUrl: cleanLogoUrl,
+            isOpen: true,
+            bloqueada: false,
+            cardGradient: CATEGORY_GRADIENTS[newStoreCategory],
+            promoBadge: 'Nova Loja',
+            eta: '25-35 min',
+            menu: [starterItem],
+          }),
+        });
+        if (!response.ok) return false;
+        const data = (await response.json().catch(() => ({}))) as {
+          storeId?: string;
+          deduplicated?: boolean;
+        };
+        if (!data.storeId) return false;
+        persistedStoreId = data.storeId;
+        duplicated = Boolean(data.deduplicated);
+        return true;
+      });
 
-    setStores((prev) => [...prev, created]);
-    setNewStoreName('');
-    setNewOwnerName('');
-    setNewStoreLogoUrl('');
-    setNewStoreCategory('Lanches');
-    setNewStoreIcon('🍔');
-    setShowNewStoreModal(false);
-    onToast(`Loja ${created.name} cadastrada! O parceiro deve acessar com seu e-mail cadastrado.`);
+      if (!ok || !persistedStoreId) {
+        onToast('Erro ao salvar loja na nuvem. Tente novamente.');
+        return;
+      }
+
+      const created: Restaurant = {
+        id: persistedStoreId,
+        name: cleanName,
+        displayPart1,
+        displayPart2,
+        subtitle: newStoreCity.split(' - ')[0] || newStoreCity,
+        city: newStoreCity,
+        category: newStoreCategory,
+        icon: newStoreIcon || CATEGORY_ICONS[newStoreCategory],
+        ...(cleanLogoUrl ? { logoUrl: cleanLogoUrl } : {}),
+        rating: 5.0,
+        deliveryFee: 0,
+        eta: '25-35 min',
+        promoBadge: 'Nova Loja',
+        cardGradient: CATEGORY_GRADIENTS[newStoreCategory],
+        ownerName: newOwnerName.trim(),
+        whatsappNumber: waDigits,
+        whatsappDisplay: newOwnerPhone.trim() || '',
+        isOpen: true,
+        revenue: 0,
+        liveOrders: [],
+        menu: [starterItem],
+      };
+
+      setStores((prev) => {
+        const exists = prev.some((s) => s.id === created.id);
+        return exists ? prev.map((s) => (s.id === created.id ? { ...s, ...created } : s)) : [...prev, created];
+      });
+      setNewStoreName('');
+      setNewOwnerName('');
+      setNewStoreLogoUrl('');
+      setNewStoreCategory('Lanches');
+      setNewStoreIcon('🍔');
+      setShowNewStoreModal(false);
+      onToast(
+        duplicated
+          ? `Loja ${created.name} atualizada na nuvem sem duplicar!`
+          : `Loja ${created.name} salva na nuvem e publicada em tempo real!`
+      );
+    } finally {
+      setSavingNewStore(false);
+    }
   };
 
   const handleCreateMasterCouponSubmit = (e: React.FormEvent) => {
@@ -951,11 +1169,39 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 : s
             )
           );
+          void trackCloudSave(() =>
+            syncPublicStoreMirrorFirestore(inspectedStore.id, {
+              name: inspectedStore.name,
+              city: inspectedStore.city,
+              category: patch.category,
+              icon: patch.icon,
+              logoUrl: patch.logoUrl || '',
+              isOpen: inspectedStore.isOpen,
+              bloqueada: Boolean(inspectedStore.bloqueada),
+              cardGradient: CATEGORY_GRADIENTS[patch.category],
+            })
+          );
           onToast(`Aparência de ${inspectedStore.name} atualizada no App Cliente!`);
         }}
         onUpdateStore={(patch) => {
           setStores((prev) =>
             prev.map((s) => (s.id === inspectedStore.id ? { ...s, ...patch } : s))
+          );
+          const merged = { ...inspectedStore, ...patch };
+          void trackCloudSave(() =>
+            syncPublicStoreMirrorFirestore(inspectedStore.id, {
+              name: merged.name,
+              city: merged.city,
+              category: merged.category,
+              icon: merged.icon,
+              logoUrl: merged.logoUrl || '',
+              isOpen: merged.isOpen,
+              bloqueada: Boolean(merged.bloqueada),
+              turboDelivery: Boolean(merged.turboDelivery),
+              neighborhoodFees: merged.neighborhoodFees,
+              deliveryFee: merged.deliveryFee,
+              eta: merged.eta,
+            })
           );
         }}
         onExitToClient={() => {
@@ -990,6 +1236,17 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <CloudSaveStatus
+              status={cloudSaveState}
+              errorMessage={cloudSaveError || undefined}
+              onRetry={() => {
+                if (lastCloudRetryRef.current) {
+                  void lastCloudRetryRef.current();
+                } else {
+                  void syncAllStoresToCloud(false);
+                }
+              }}
+            />
             <button
               type="button"
               onClick={onSignOutMaster}
@@ -1045,6 +1302,13 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
           {[
             { id: 'stores' as const, label: '🏪 Rede de Lojas' },
             { id: 'catalog' as const, label: '📦 Catálogo na Nuvem' },
+            {
+              id: 'mei_queue' as const,
+              label:
+                meiQueueNewCount > 0
+                  ? `📋 Fila MEI (${meiQueueNewCount})`
+                  : '📋 Fila MEI',
+            },
             { id: 'meis' as const, label: '🏷️ MEIs & Cotas' },
             { id: 'motoboys' as const, label: '🛵 Motoboys' },
             {
@@ -1370,6 +1634,15 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
                 )}
                 <button
                   type="button"
+                  disabled={cloudSyncing || !isVerifiedAdminUser(authUser)}
+                  onClick={() => void syncAllStoresToCloud(false)}
+                  className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-white border border-[#EADFCF] text-[#5C493F] hover:bg-[#FFFDF9] disabled:opacity-60 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                  <span>{cloudSyncing ? 'Sincronizando...' : 'Sincronizar com a nuvem'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowNewStoreModal(true)}
                   className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#D71920] text-white text-xs font-extrabold shadow-xs hover:bg-[#B8141A] transition"
                 >
@@ -1554,6 +1827,15 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
             stores={stores}
             onToast={onToast}
             onInspectStore={(storeId) => setInspectedStoreId(storeId)}
+          />
+        )}
+
+        {/* ABA FILA MEI & AVISOS */}
+        {masterSubTab === 'mei_queue' && (
+          <AdminMasterMeiQueueSection
+            authUser={authUser}
+            onToast={onToast}
+            onCountChanged={setMeiQueueNewCount}
           />
         )}
 
@@ -2373,9 +2655,10 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
               </button>
               <button
                 type="submit"
-                className="flex-1 min-h-[42px] py-2.5 rounded-xl bg-[#D92027] text-white text-xs font-extrabold"
+                disabled={savingNewStore}
+                className="flex-1 min-h-[42px] py-2.5 rounded-xl bg-[#D92027] text-white text-xs font-extrabold disabled:opacity-60"
               >
-                Cadastrar
+                {savingNewStore ? 'Salvando...' : 'Cadastrar'}
               </button>
             </div>
           </form>

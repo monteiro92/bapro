@@ -574,6 +574,7 @@
           "storeId": { "type": "string", "minLength": 1, "maxLength": 128 },
           "name": { "type": "string", "minLength": 1, "maxLength": 140 },
           "description": { "type": "string", "maxLength": 500 },
+          "size": { "type": "string", "maxLength": 60 },
           "category": { "type": "string", "maxLength": 60 },
           "price": { "type": "number", "minimum": 0, "maximum": 100000 },
           "imageUrl": { "type": "string", "maxLength": 600 },
@@ -591,6 +592,40 @@
         "required": ["id", "name", "price", "available", "updatedAt"]
       },
       "description": "Catálogo oficial de produtos vinculados ao estabelecimento (leitura pública; escrita exclusiva do dono ou Admin Master; imagens no Firebase Storage)."
+    },
+    "/public_stores/{storeId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "minLength": 2, "maxLength": 140 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "displayPart1": { "type": "string", "maxLength": 60 },
+          "displayPart2": { "type": "string", "maxLength": 60 },
+          "subtitle": { "type": "string", "maxLength": 80 },
+          "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "category": { "type": "string", "enum": ["Lanches", "Pizzas", "Restaurantes", "Bebidas"] },
+          "icon": { "type": "string", "maxLength": 16 },
+          "logoUrl": { "type": "string", "maxLength": 600 },
+          "coverUrl": { "type": "string", "maxLength": 600 },
+          "rating": { "type": "number", "minimum": 0, "maximum": 5 },
+          "deliveryFee": { "type": "number", "minimum": 0, "maximum": 1000 },
+          "eta": { "type": "string", "maxLength": 32 },
+          "turboDelivery": { "type": "boolean" },
+          "promoBadge": { "type": "string", "maxLength": 32 },
+          "cardGradient": { "type": "string", "maxLength": 160 },
+          "isOpen": { "type": "boolean" },
+          "bloqueada": { "type": "boolean" },
+          "emDestaque": { "type": "boolean" },
+          "seloVerificado": { "type": "boolean" },
+          "seloAte": { "type": "string", "maxLength": 64 },
+          "seloQualidade": { "type": "string", "maxLength": 64 },
+          "neighborhoodFees": { "type": "array" },
+          "isDemo": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+        },
+        "required": ["id", "name", "city", "category", "isOpen", "bloqueada", "updatedAt"]
+      },
+      "description": "Diretório público sem PII das lojas para exibição em tempo real aos clientes em qualquer dispositivo."
     },
     "/store_status/{storeId}": {
       "schema": { "$ref": "#/entities/StoreStatus" },
@@ -895,6 +930,83 @@
         "required": ["id", "storeId", "storeName", "message", "createdAt", "updatedByUid", "updatedByEmail"]
       },
       "description": "Histórico imutável de auditoria de alterações de MEIs, ativação/desativação de lojas e cotas de destaque."
+    },
+    "/mei_profiles/{storeId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "storeId": { "type": "string", "minLength": 2, "maxLength": 140 },
+          "ownerUid": { "type": "string", "minLength": 2, "maxLength": 140 },
+          "userEmail": { "type": "string", "maxLength": 160 },
+          "userName": { "type": "string", "maxLength": 120 },
+          "isMei": { "type": "boolean" },
+          "cnpjDigits": { "type": "string", "maxLength": 14 },
+          "cnpjFormatted": { "type": "string", "maxLength": 18 },
+          "storeName": { "type": "string", "maxLength": 120 },
+          "city": { "type": "string", "maxLength": 100 },
+          "whatsappDigits": { "type": "string", "maxLength": 13 },
+          "whatsappFormatted": { "type": "string", "maxLength": 20 },
+          "noticesAuthorized": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["storeId", "ownerUid", "isMei", "noticesAuthorized", "createdAt", "updatedAt"]
+      },
+      "description": "Declaração MEI e autorização de avisos por loja (gravação exclusiva via servidor)."
+    },
+    "/mei_queue/{storeId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "minLength": 2, "maxLength": 140 },
+          "storeId": { "type": "string", "minLength": 2, "maxLength": 140 },
+          "ownerUid": { "type": "string", "minLength": 2, "maxLength": 140 },
+          "cnpjDigits": { "type": "string", "maxLength": 14 },
+          "cnpjFormatted": { "type": "string", "maxLength": 18 },
+          "storeName": { "type": "string", "maxLength": 120 },
+          "city": { "type": "string", "maxLength": 100 },
+          "whatsappDigits": { "type": "string", "maxLength": 13 },
+          "whatsappFormatted": { "type": "string", "maxLength": 20 },
+          "noticesAuthorized": { "type": "boolean" },
+          "status": { "type": "string", "enum": ["novo", "aprovado", "recusado"] },
+          "meiVerified": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "storeId", "cnpjDigits", "storeName", "city", "whatsappDigits", "status", "meiVerified", "createdAt"]
+      },
+      "description": "Fila MEI para o lançamento em Redenção-PA 2027 (gravação exclusiva via servidor)."
+    },
+    "/mei_cnpj_locks/{cnpjDigits}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "cnpjDigits": { "type": "string", "maxLength": 14 },
+          "storeId": { "type": "string", "maxLength": 140 },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["cnpjDigits", "storeId", "createdAt"]
+      },
+      "description": "Trava transacional exclusiva do servidor para impedir CNPJ duplicado no programa MEI."
+    },
+    "/mei_notices/{noticeId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "maxLength": 140 },
+          "title": { "type": "string", "maxLength": 100 },
+          "message": { "type": "string", "maxLength": 1000 },
+          "audience": { "type": "string", "enum": ["only_mei"] },
+          "recipientCount": { "type": "integer" },
+          "recipientStoreIds": { "type": "array" },
+          "sentByUid": { "type": "string", "maxLength": 128 },
+          "sentByEmail": { "type": "string", "maxLength": 160 },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "title", "message", "audience", "recipientCount", "recipientStoreIds", "sentByUid", "createdAt"]
+      },
+      "description": "Avisos enviados pelo Admin Master exclusivamente para lojas MEI autorizadas."
     }
   }
 }

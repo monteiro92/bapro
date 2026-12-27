@@ -115,19 +115,23 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
   const effectiveCoupon = activeCoupon ?? localCouponOverride;
 
   const restaurant = useMemo(
-    () => stores.find((r) => r.id === cart.restaurantId) || stores[0],
+    () => stores.find((r) => r.id === cart.restaurantId) || stores[0] || undefined,
     [stores, cart.restaurantId]
   );
-  const isDemoRestaurant = isAnyDemoStore(restaurant);
+  const restaurantId = restaurant?.id || '';
+  const restaurantName = restaurant?.name || '';
+  const restaurantEta = restaurant?.eta || '25-35 min';
+  const restaurantWhatsapp = restaurant?.whatsappNumber || '';
+  const isDemoRestaurant = restaurant ? isAnyDemoStore(restaurant) : false;
 
   const savedWonCoupon: WonCoupon | null = useMemo(
-    () => (isOpen ? getSavedWonCoupon(restaurant.id) : null),
-    [isOpen, restaurant.id]
+    () => (isOpen && restaurantId ? getSavedWonCoupon(restaurantId) : null),
+    [isOpen, restaurantId]
   );
 
   useEffect(() => {
     setUseRouletteCoupon(true);
-  }, [restaurant.id, savedWonCoupon?.id]);
+  }, [restaurantId, savedWonCoupon?.id]);
 
   const subtotal = useMemo(
     () => cart.items.reduce((sum, item) => sum + item.price * item.qty, 0),
@@ -135,20 +139,24 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
   );
 
   const deliveryFee =
-    deliveryMode === 'retirada' ? 0 : getEffectiveDeliveryFee(restaurant, neighborhood);
+    deliveryMode === 'retirada' || !restaurant
+      ? 0
+      : getEffectiveDeliveryFee(restaurant, neighborhood);
 
   const estimatedTimeLabel =
-    deliveryMode === 'retirada' ? 'Retirada 15-20 min' : restaurant.eta || '25-35 min';
+    deliveryMode === 'retirada' ? 'Retirada 15-20 min' : restaurantEta;
 
   const restaurantStoreCoupon = useMemo(
     () =>
-      coupons.find(
-        (c) =>
-          c.active !== false &&
-          c.isPopup !== true &&
-          c.restaurantId === restaurant.id
-      ) || null,
-    [coupons, restaurant.id]
+      restaurantId
+        ? coupons.find(
+            (c) =>
+              c.active !== false &&
+              c.isPopup !== true &&
+              c.restaurantId === restaurantId
+          ) || null
+        : null,
+    [coupons, restaurantId]
   );
 
   const couponEligibility = useMemo(() => {
@@ -164,7 +172,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
     }
     if (
       effectiveCoupon.restaurantId !== 'all' &&
-      effectiveCoupon.restaurantId !== restaurant.id
+      effectiveCoupon.restaurantId !== restaurantId
     ) {
       return {
         applied: false,
@@ -185,7 +193,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
         : Math.min(effectiveCoupon.value, subtotal);
     const discount = Math.min(subtotal, Math.round(rawDiscount * 100) / 100);
     return { applied: true, discount, reason: '' };
-  }, [effectiveCoupon, cart.items.length, restaurant.id, subtotal]);
+  }, [effectiveCoupon, cart.items.length, restaurantId, subtotal]);
 
   const rouletteCalc = useMemo(
     () =>
@@ -214,12 +222,12 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
 
   const fullFormattedAddress = useMemo(() => {
     if (deliveryMode === 'retirada') {
-      return `Retirar na loja (${restaurant.name})`;
+      return `Retirar na loja (${restaurantName})`;
     }
     return [streetAddress.trim(), referencePoint.trim()]
       .filter(Boolean)
       .join(' · ');
-  }, [deliveryMode, restaurant.name, streetAddress, referencePoint]);
+  }, [deliveryMode, restaurantName, streetAddress, referencePoint]);
 
   const paymentSummaryText = useMemo(() => {
     if (paymentMethod === 'PIX') return 'PIX (Chave: pagamento@saboro.app)';
@@ -258,7 +266,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
 
     const lines = [
       `🍔 *NOVO PEDIDO - SABORÔ.*`,
-      `🏪 *Loja:* ${restaurant.name}`,
+      `🏪 *Loja:* ${restaurantName}`,
       ``,
       `📋 *Itens do Pedido:*`,
       itemLines || '• Sacola vazia',
@@ -287,7 +295,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
       `👤 *Cliente:* ${customerName.trim() || 'Não informado'}`,
       `📱 *WhatsApp:* ${customerPhone.trim() || 'Não informado'}`,
       deliveryMode === 'retirada'
-        ? `📍 *Local:* Retirada no balcão de ${restaurant.name}`
+        ? `📍 *Local:* Retirada no balcão de ${restaurantName}`
         : `📍 *Endereço:* ${fullFormattedAddress || 'Não informado'} (${neighborhood.cityState})`,
       `💳 *Pagamento:* ${paymentSummaryText}`
     );
@@ -299,7 +307,7 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
     return lines.join('\n');
   }, [
     cart.items,
-    restaurant.name,
+    restaurantName,
     subtotal,
     couponEligibility,
     effectiveCoupon,
@@ -316,12 +324,12 @@ export const CheckoutOverlay: React.FC<CheckoutOverlayProps> = ({
   ]);
 
   const whatsappUrl = useMemo(() => {
-    return `https://wa.me/${restaurant.whatsappNumber}?text=${encodeURIComponent(
+    return `https://wa.me/${restaurantWhatsapp}?text=${encodeURIComponent(
       whatsappMessage
     )}`;
-  }, [restaurant.whatsappNumber, whatsappMessage]);
+  }, [restaurantWhatsapp, whatsappMessage]);
 
-  if (!isOpen && !confirmedOrder) return null;
+  if (!confirmedOrder && (!isOpen || !restaurant)) return null;
 
   const handleApplyInlineCoupon = (e: React.FormEvent) => {
     e.preventDefault();

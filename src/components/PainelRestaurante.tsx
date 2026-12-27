@@ -32,8 +32,16 @@ import {
 import { OwnerStoryInput } from './OwnerStoriesAndBoost';
 import { DemoAdArtifactsPayload, OwnerTurbinarSection } from './OwnerTurbinarSection';
 import { OwnerDivulgacaoTab } from './OwnerDivulgacaoTab';
+import {
+  StoreMeiNotice,
+  StoreMeiOnlyNoticeModal,
+  StoreMeiProfile,
+  StoreMeiQueueEntry,
+  StoreMeiSection,
+} from './StoreMeiSection';
 import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
+import { CloudSaveState, CloudSaveStatus } from './CloudSaveStatus';
 import { isDemoStoreId } from '../utils/demoMode';
 import {
   deleteStorageImageByUrl,
@@ -71,6 +79,7 @@ import {
   subscribeStoreMenuItems,
   subscribeStoreReviews,
   subscribeStoreTurbinarAds,
+  syncPublicStoreMirrorFirestore,
 } from '../firebase';
 import {
   AdminOrderLifecycleStatus,
@@ -166,7 +175,8 @@ type StoreSubTab =
   | 'coupons'
   | 'kitchen'
   | 'divulgacao'
-  | 'turbinar';
+  | 'turbinar'
+  | 'mei';
 
 function formatWhatsappDisplay(raw: string): string {
   const nums = raw.replace(/\D/g, '');
@@ -250,6 +260,183 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   const [localCoupons, setLocalCoupons] = useState<Coupon[]>([]);
   const [turbinarAds, setTurbinarAds] = useState<TurbinarAdDoc[]>([]);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
+  const [meiProfile, setMeiProfile] = useState<StoreMeiProfile | null>(null);
+  const [meiQueueEntry, setMeiQueueEntry] = useState<StoreMeiQueueEntry | null>(null);
+  const [meiNotices, setMeiNotices] = useState<StoreMeiNotice[]>([]);
+  const [meiLoading, setMeiLoading] = useState(false);
+  const [meiModalSubmitting, setMeiModalSubmitting] = useState(false);
+  const [meiModalError, setMeiModalError] = useState('');
+  const [meiNoticeDismissed, setMeiNoticeDismissed] = useState<boolean>(false);
+  const [cloudSaveState, setCloudSaveState] = useState<CloudSaveState>('idle');
+  const [cloudSaveError, setCloudSaveError] = useState<string>('');
+  const lastRetryActionRef = useRef<(() => Promise<void>) | null>(null);
+  const savedResetTimerRef = useRef<number | null>(null);
+
+  const trackCloudSave = async (
+    task: () => Promise<boolean | void>,
+    retryFn?: () => Promise<void>
+  ): Promise<boolean> => {
+    if (savedResetTimerRef.current) {
+      window.clearTimeout(savedResetTimerRef.current);
+      savedResetTimerRef.current = null;
+    }
+    setCloudSaveState('saving');
+    setCloudSaveError('');
+    try {
+      const result = await task();
+      if (result === false) {
+        lastRetryActionRef.current = retryFn || (async () => { await trackCloudSave(task, retryFn); });
+        setCloudSaveState('error');
+        setCloudSaveError('Erro ao salvar na nuvem.');
+        return false;
+      }
+      lastRetryActionRef.current = null;
+      setCloudSaveState('saved');
+      savedResetTimerRef.current = window.setTimeout(() => {
+        setCloudSaveState('idle');
+      }, 2800);
+      return true;
+    } catch (err) {
+      lastRetryActionRef.current = retryFn || (async () => { await trackCloudSave(task, retryFn); });
+      setCloudSaveState('error');
+      setCloudSaveError(err instanceof Error ? err.message : 'Erro ao salvar na nuvem.');
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (savedResetTimerRef.current) {
+        window.clearTimeout(savedResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isDemoMode || !user || user.isAnonymous) {
+      setMeiProfile(null);
+      setMeiQueueEntry(null);
+      setMeiNotices([]);
+      setMeiNoticeDismissed(false);
+      return;
+    }
+    let cancelled = false;
+    setMeiLoading(true);
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch('/api/mei/me', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled) return;
+        const loadedProfile: StoreMeiProfile | null = data?.profile || null;
+        setMeiProfile(loadedProfile);
+        setMeiQueueEntry(data?.queueEntry || null);
+        setMeiNotices(Array.isArray(data?.notices) ? data.notices : []);
+        setMeiNoticeDismissed(Boolean(loadedProfile?.noticeDismissedAt));
+      } catch {
+        // Silencioso: loja continua operando normalmente
+      } finally {
+        if (!cancelled) setMeiLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemoMode, user]);
+
+  const handleSaveMeiProfile = async (payload: {
+    isMei: boolean;
+    cnpj: string;
+    storeName: string;
+    city: string;
+    whatsapp: string;
+    noticesAuthorized: boolean;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    if (!user || user.isAnonymous) {
+      return { ok: false, error: 'Entre com sua conta Google para salvar os dados MEI.' };
+    }
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/mei/profile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Não foi possível salvar os dados MEI.' };
+      }
+      setMeiProfile(data?.profile || null);
+      if (data?.profile?.isMei && !meiQueueEntry && !data?.profile?.noticeDismissedAt) {
+        setMeiNoticeDismissed(false);
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Erro de conexão ao salvar os dados MEI.' };
+    }
+  };
+
+  const handleEnterMeiQueue = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!user || user.isAnonymous) {
+      return { ok: false, error: 'Entre com sua conta Google para entrar na Fila MEI.' };
+    }
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/mei/queue', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Não foi possível entrar na Fila MEI.' };
+      }
+      if (data?.profile) setMeiProfile(data.profile);
+      if (data?.entry) setMeiQueueEntry(data.entry);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Erro de conexão ao entrar na Fila MEI.' };
+    }
+  };
+
+  const handleDismissMeiNoticeForNow = () => {
+    setMeiNoticeDismissed(true);
+    setMeiModalError('');
+    if (!user || user.isAnonymous || isDemoMode) return;
+    void trackCloudSave(async () => {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/mei/dismiss-notice', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return res.ok;
+    });
+  };
+
+  const handleModalEnterMeiQueue = async () => {
+    setMeiModalError('');
+    setMeiModalSubmitting(true);
+    try {
+      const result = await handleEnterMeiQueue();
+      if (!result.ok) {
+        setMeiModalError(result.error || 'Não foi possível entrar na Fila MEI.');
+        return;
+      }
+      notify('Sua loja entrou na Fila MEI para o lançamento em Redenção-PA 2027!');
+    } finally {
+      setMeiModalSubmitting(false);
+    }
+  };
 
   // Setup rápido se usuário autenticou sem documento de loja ainda
   const [setupNome, setSetupNome] = useState(() => ownStore?.name || '');
@@ -752,20 +939,36 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     }
 
     try {
-      if (remoteStore) {
-        await updateDoc(doc(db, 'stores', user.uid), {
-          aberta: nextOpen,
-          updatedAt: serverTimestamp(),
+      const saved = await trackCloudSave(async () => {
+        if (remoteStore) {
+          await updateDoc(doc(db, 'stores', user.uid), {
+            aberta: nextOpen,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await setStoreStatusFirestore(user.uid, { aberta: nextOpen }, storeIsOpen, false).catch(
+          () => false
+        );
+        await syncPublicStoreMirrorFirestore(user.uid, {
+          name: storeName,
+          city: storeCity,
+          category: currentRestaurantObj.category,
+          icon: currentRestaurantObj.icon,
+          logoUrl: currentRestaurantObj.logoUrl,
+          isOpen: nextOpen,
+          bloqueada: false,
+          turboDelivery: Boolean(currentRestaurantObj.turboDelivery),
+          neighborhoodFees: currentRestaurantObj.neighborhoodFees,
         });
+        return true;
+      });
+      if (saved) {
+        notify(
+          nextOpen
+            ? `${storeName} aberta no App Cliente!`
+            : `${storeName} pausada no App Cliente.`
+        );
       }
-      await setStoreStatusFirestore(user.uid, { aberta: nextOpen }, storeIsOpen, false).catch(
-        () => false
-      );
-      notify(
-        nextOpen
-          ? `${storeName} aberta no App Cliente!`
-          : `${storeName} pausada no App Cliente.`
-      );
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `stores/${user.uid}`);
     } finally {
@@ -794,11 +997,21 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     };
 
     try {
-      await setDoc(doc(db, 'stores', user.uid), {
-        ...payload,
-        createdAt: serverTimestamp(),
+      await trackCloudSave(async () => {
+        await setDoc(doc(db, 'stores', user.uid), {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+        await setStoreStatusFirestore(user.uid, { aberta: true }, true, false).catch(() => false);
+        await syncPublicStoreMirrorFirestore(user.uid, {
+          name: cleanNome,
+          city: 'Redenção - PA',
+          category: 'Restaurantes',
+          isOpen: true,
+          bloqueada: false,
+        });
+        return true;
       });
-      await setStoreStatusFirestore(user.uid, { aberta: true }, true, false).catch(() => false);
       notify(`Loja ${cleanNome} configurada com sucesso!`);
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `stores/${user.uid}`);
@@ -845,7 +1058,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
   const handleAddMenuItem = async (newItem: MenuItem) => {
     if (!ensureNotBlocked()) return;
     if (!isDemoMode && user.uid) {
-      const ok = await saveStoreMenuItemFirestore(user.uid, newItem);
+      const ok = await trackCloudSave(() => saveStoreMenuItemFirestore(user.uid, newItem));
       if (!ok) {
         notify('Não foi possível salvar o produto na nuvem. Verifique sua conexão e tente novamente.');
         return;
@@ -919,7 +1132,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     const existing = menuItems.find((it) => it.id === itemId);
     const updatedItem = existing ? { ...existing, ...patch } : null;
     if (!isDemoMode && user.uid && updatedItem) {
-      const ok = await saveStoreMenuItemFirestore(user.uid, updatedItem);
+      const ok = await trackCloudSave(() => saveStoreMenuItemFirestore(user.uid, updatedItem));
       if (!ok) {
         notify('Não foi possível atualizar o produto na nuvem. Tente novamente.');
         return;
@@ -956,7 +1169,7 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     if (!ensureNotBlocked()) return;
     const existing = menuItems.find((it) => it.id === itemId);
     if (!isDemoMode && user.uid) {
-      const ok = await deleteStoreMenuItemFirestore(user.uid, itemId);
+      const ok = await trackCloudSave(() => deleteStoreMenuItemFirestore(user.uid, itemId));
       if (!ok) {
         notify('Não foi possível excluir o produto na nuvem. Tente novamente.');
         return;
@@ -981,10 +1194,12 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
     const existing = menuItems.find((it) => it.id === itemId);
     const nextAvailable = existing ? existing.available === false : true;
     if (!isDemoMode && user.uid && existing) {
-      const ok = await saveStoreMenuItemFirestore(user.uid, {
-        ...existing,
-        available: nextAvailable,
-      });
+      const ok = await trackCloudSave(() =>
+        saveStoreMenuItemFirestore(user.uid, {
+          ...existing,
+          available: nextAvailable,
+        })
+      );
       if (!ok) {
         notify('Não foi possível atualizar disponibilidade na nuvem. Tente novamente.');
         return;
@@ -1113,11 +1328,25 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
 
     if (!isDemoMode && remoteStore) {
       try {
-        await updateDoc(doc(db, 'stores', user.uid), {
-          categoria: patch.category,
-          icone: patch.icon,
-          ...(isFirestoreSafeLogoUrl ? { logoUrl: cleanLogo } : {}),
-          updatedAt: serverTimestamp(),
+        await trackCloudSave(async () => {
+          await updateDoc(doc(db, 'stores', user.uid), {
+            categoria: patch.category,
+            icone: patch.icon,
+            ...(isFirestoreSafeLogoUrl ? { logoUrl: cleanLogo } : {}),
+            updatedAt: serverTimestamp(),
+          });
+          await syncPublicStoreMirrorFirestore(user.uid, {
+            name: storeName,
+            city: storeCity,
+            category: patch.category,
+            icon: patch.icon,
+            logoUrl: isFirestoreSafeLogoUrl ? cleanLogo : currentRestaurantObj.logoUrl,
+            isOpen: storeIsOpen,
+            bloqueada: false,
+            turboDelivery: Boolean(currentRestaurantObj.turboDelivery),
+            neighborhoodFees: currentRestaurantObj.neighborhoodFees,
+          });
+          return true;
         });
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `stores/${user.uid}`);
@@ -1431,7 +1660,16 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             )}
           </div>
 
-          <div className="shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <CloudSaveStatus
+              status={cloudSaveState}
+              errorMessage={cloudSaveError}
+              onRetry={() => {
+                if (lastRetryActionRef.current) {
+                  void lastRetryActionRef.current();
+                }
+              }}
+            />
             <button
               type="button"
               onClick={() => void onLogout()}
@@ -1674,6 +1912,20 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
               { id: 'kitchen' as const, label: 'Cozinha' },
               { id: 'divulgacao' as const, label: 'Divulgação' },
               { id: 'turbinar' as const, label: 'Turbinar' },
+              ...(!isDemoMode
+                ? [
+                    {
+                      id: 'mei' as const,
+                      label: 'MEI',
+                      badge:
+                        meiNotices.length > 0
+                          ? String(meiNotices.length)
+                          : meiProfile?.isMei && !meiQueueEntry
+                            ? '!'
+                            : undefined,
+                    },
+                  ]
+                : []),
             ] as Array<{ id: StoreSubTab; label: string; badge?: string }>
           ).map((tab) => {
             const active = storeSubTab === tab.id;
@@ -1912,6 +2164,21 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
             onToast={notify}
           />
         )}
+
+        {/* ABA: MEI (Cadastro, Fila de Lançamento e Avisos exclusivos MEI) */}
+        {storeSubTab === 'mei' && !isDemoMode && (
+          <StoreMeiSection
+            profile={meiProfile}
+            queueEntry={meiQueueEntry}
+            notices={meiNotices}
+            defaultStoreName={storeName}
+            defaultCity={storeCity}
+            defaultWhatsapp={storeWhatsapp}
+            loading={meiLoading}
+            onSaveProfile={handleSaveMeiProfile}
+            onEnterQueue={handleEnterMeiQueue}
+          />
+        )}
         </div>
       </main>
 
@@ -1922,6 +2189,20 @@ export const PainelRestaurante: React.FC<PainelRestauranteProps> = ({
         autoPrinted={Boolean(printOrderTarget?.autoPrinted)}
         onClose={() => setPrintOrderTarget(null)}
         onConfirmPrinted={handleConfirmOrderPrinted}
+      />
+
+      <StoreMeiOnlyNoticeModal
+        open={
+          !isDemoMode &&
+          !meiLoading &&
+          meiProfile?.isMei === true &&
+          !meiQueueEntry &&
+          !meiNoticeDismissed
+        }
+        submitting={meiModalSubmitting}
+        error={meiModalError}
+        onEnterQueue={() => void handleModalEnterMeiQueue()}
+        onDismissForNow={handleDismissMeiNoticeForNow}
       />
 
       {isLogoModalOpen && (

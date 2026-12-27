@@ -86,7 +86,8 @@ export function normalizeCloudProduct(raw, storeId, itemId, actorUid) {
     throw new ProductCatalogError('Nome do produto é obrigatório.', 400, 'missing_name');
   }
 
-  const description = clampText(raw.description, 500, 'Preparado na hora');
+  const description = clampText(raw.description, 500, '');
+  const size = clampText(raw.size, 60, '');
   const category = clampText(raw.category, 60, '');
   const tag = clampText(raw.tag, 40, '');
   const offerLabel = clampText(raw.offerLabel, 60, '');
@@ -140,6 +141,7 @@ export function normalizeCloudProduct(raw, storeId, itemId, actorUid) {
   };
 
   if (typeof stock === 'number') doc.stock = stock;
+  if (size) doc.size = size;
   if (category) doc.category = category;
   if (tag) doc.tag = tag;
   if (typeof raw.isOfferActive === 'boolean') doc.isOfferActive = raw.isOfferActive;

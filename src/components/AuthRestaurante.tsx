@@ -12,8 +12,10 @@ import {
   signInWithGoogle,
   signOutFirebase,
   subscribeAuthState,
+  syncPublicStoreMirrorFirestore,
 } from '../firebase';
 import { SaboroBrandLogo } from './SaboroBrandLogo';
+import { formatCnpjInput, isValidCnpjClient } from './StoreMeiSection';
 
 interface AuthRestauranteProps {
   defaultCadastro?: boolean;
@@ -35,6 +37,15 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
   const [modoCadastro, setModoCadastro] = useState(defaultCadastro);
   const [nomeLoja, setNomeLoja] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
+  const [isMei, setIsMei] = useState(false);
+  const [meiCnpj, setMeiCnpj] = useState('');
+  const [meiCity, setMeiCity] = useState(
+    cityContext && cityContext.toLowerCase().includes('redenção')
+      ? 'Redenção - PA'
+      : cityContext?.trim() || 'Redenção - PA'
+  );
+  const [meiNoticesAuthorized, setMeiNoticesAuthorized] = useState(false);
+  const [createdStoreCache, setCreatedStoreCache] = useState<PartnerStoreDoc | null>(null);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
@@ -102,10 +113,63 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
         ...storePayload,
         createdAt: serverTimestamp(),
       });
+      await syncPublicStoreMirrorFirestore(targetUser.uid, {
+        name: cleanNome,
+        city: resolvedCidade,
+        category: 'Restaurantes',
+        isOpen: true,
+        bloqueada: false,
+      });
     } catch (fsErr) {
       handleFirestoreError(fsErr, OperationType.WRITE, storePath);
     }
     return storePayload;
+  };
+
+  const validateMeiFields = (): string | null => {
+    if (!isMei) return null;
+    if (!isValidCnpjClient(meiCnpj)) {
+      return 'Informe um CNPJ válido com 14 dígitos.';
+    }
+    if (meiCity.trim().length < 2) {
+      return 'Informe a cidade da sua loja.';
+    }
+    if (!meiNoticesAuthorized) {
+      return 'Autorize o recebimento de avisos para cadastrar sua loja como MEI.';
+    }
+    return null;
+  };
+
+  const saveMeiProfileForUser = async (
+    targetUser: User,
+    cleanNome: string,
+    cleanWhatsapp: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!isMei) return { ok: true };
+    const token = await targetUser.getIdToken();
+    const response = await fetch('/api/mei/profile', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        isMei: true,
+        cnpj: meiCnpj,
+        storeName: cleanNome,
+        city: meiCity.trim() || 'Redenção - PA',
+        whatsapp: cleanWhatsapp,
+        noticesAuthorized: meiNoticesAuthorized,
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: data?.error || 'Não foi possível registrar os dados MEI agora.',
+      };
+    }
+    return { ok: true };
   };
 
   const handleGoogleContinue = async () => {
@@ -124,14 +188,26 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
         setErro('Informe um WhatsApp válido com DDD.');
         return;
       }
+      const meiValidationError = validateMeiFields();
+      if (meiValidationError) {
+        setErro(meiValidationError);
+        return;
+      }
       setLoading(true);
       try {
-        const createdStore = await createStoreDocForUser(
-          googlePendingUser,
-          cleanNome,
-          cleanWhatsapp
-        );
-        onLoginSuccess?.(googlePendingUser, createdStore);
+        const storeToUse =
+          createdStoreCache && createdStoreCache.ownerId === googlePendingUser.uid
+            ? createdStoreCache
+            : await createStoreDocForUser(googlePendingUser, cleanNome, cleanWhatsapp);
+        if (!createdStoreCache || createdStoreCache.ownerId !== googlePendingUser.uid) {
+          setCreatedStoreCache(storeToUse);
+        }
+        const meiRes = await saveMeiProfileForUser(googlePendingUser, cleanNome, cleanWhatsapp);
+        if (!meiRes.ok) {
+          setErro(meiRes.error || 'Erro ao salvar dados MEI.');
+          return;
+        }
+        onLoginSuccess?.(googlePendingUser, storeToUse);
       } catch {
         setErro('Não foi possível concluir o cadastro agora.');
       } finally {
@@ -140,13 +216,18 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
       return;
     }
 
-    if (modoCadastro && (cleanNome || cleanWhatsapp)) {
+    if (modoCadastro && (cleanNome || cleanWhatsapp || isMei)) {
       if (!cleanNome) {
         setErro('Informe o nome do restaurante ou loja.');
         return;
       }
       if (cleanWhatsapp.length < 8) {
         setErro('Informe um WhatsApp válido com DDD.');
+        return;
+      }
+      const meiValidationError = validateMeiFields();
+      if (meiValidationError) {
+        setErro(meiValidationError);
         return;
       }
     }
@@ -183,6 +264,14 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
 
       if (cleanNome && cleanWhatsapp.length >= 8) {
         const createdStore = await createStoreDocForUser(user, cleanNome, cleanWhatsapp);
+        setCreatedStoreCache(createdStore);
+        const meiRes = await saveMeiProfileForUser(user, cleanNome, cleanWhatsapp);
+        if (!meiRes.ok) {
+          setModoCadastro(true);
+          setGooglePendingUser(user);
+          setErro(meiRes.error || 'Erro ao salvar dados MEI.');
+          return;
+        }
         onLoginSuccess?.(user, createdStore);
         return;
       }
@@ -190,7 +279,7 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
       setModoCadastro(true);
       setGooglePendingUser(user);
       setAviso(
-        `Conta Google conectada (${user.email || 'Google'}). Informe o nome e o WhatsApp da sua loja para concluir.`
+        `Conta Google conectada (${user.email || 'Google'}). Informe os dados da sua loja para concluir.`
       );
     } catch {
       setErro('Não foi possível conectar com o Google agora.');
@@ -357,6 +446,95 @@ export const AuthRestaurante: React.FC<AuthRestauranteProps> = ({
                       className="w-full pl-10 pr-4 py-3 bg-[#FFFDF9] border border-[#EADFCF] rounded-xl text-base text-[#1F1713] focus:outline-none focus:border-[#D71920] transition"
                     />
                   </div>
+                </div>
+
+                <div className="pt-2 border-t border-[#F0E6D8] space-y-3">
+                  <p className="text-xs font-extrabold text-[#4A3B33]">
+                    Sua loja é MEI?
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMei(false);
+                        setErro('');
+                      }}
+                      className={`min-h-[40px] rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                        !isMei
+                          ? 'bg-[#1F1713] text-white border-[#1F1713]'
+                          : 'bg-[#FFFDF9] text-[#5C493F] border-[#EADFCF] hover:bg-[#FFF7EC]'
+                      }`}
+                    >
+                      Não
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMei(true);
+                        setErro('');
+                      }}
+                      className={`min-h-[40px] rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                        isMei
+                          ? 'bg-[#D71920] text-white border-[#D71920]'
+                          : 'bg-[#FFFDF9] text-[#5C493F] border-[#EADFCF] hover:bg-[#FFF7EC]'
+                      }`}
+                    >
+                      Sim, é MEI
+                    </button>
+                  </div>
+
+                  {isMei && (
+                    <div className="space-y-3 bg-[#FFF7EC] border border-[#EADFCF] rounded-2xl p-3.5">
+                      <div>
+                        <label
+                          htmlFor="signup-mei-cnpj"
+                          className="block text-xs font-bold text-[#4A3B33] mb-1"
+                        >
+                          CNPJ
+                        </label>
+                        <input
+                          id="signup-mei-cnpj"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={18}
+                          placeholder="00.000.000/0000-00"
+                          value={meiCnpj}
+                          onChange={(e) => setMeiCnpj(formatCnpjInput(e.target.value))}
+                          className="w-full px-3.5 py-2.5 bg-white border border-[#EADFCF] rounded-xl text-sm text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="signup-mei-city"
+                          className="block text-xs font-bold text-[#4A3B33] mb-1"
+                        >
+                          Cidade
+                        </label>
+                        <input
+                          id="signup-mei-city"
+                          type="text"
+                          maxLength={100}
+                          placeholder="Redenção - PA"
+                          value={meiCity}
+                          onChange={(e) => setMeiCity(e.target.value)}
+                          className="w-full px-3.5 py-2.5 bg-white border border-[#EADFCF] rounded-xl text-sm text-[#1F1713] focus:outline-none focus:border-[#D71920]"
+                        />
+                      </div>
+
+                      <label className="flex items-start gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={meiNoticesAuthorized}
+                          onChange={(e) => setMeiNoticesAuthorized(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-[#D71920] shrink-0"
+                        />
+                        <span className="text-[11px] font-semibold text-[#4A3B33] leading-snug">
+                          Autorizo receber avisos do Saborô sobre o lançamento MEI.
+                        </span>
+                      </label>
+                    </div>
+                  )}
                 </div>
               </>
             )}

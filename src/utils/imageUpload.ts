@@ -32,7 +32,7 @@ export interface StorageUploadResult {
 
 export interface UploadImageToStorageOptions {
   blob: Blob;
-  prefix: 'prod' | 'logo' | 'avatar' | 'story';
+  prefix: 'prod' | 'logo' | 'avatar' | 'story' | 'cover' | 'banner';
   storeId?: string;
   onProgress?: (percent: number) => void;
   onTaskCreated?: (task: UploadTask) => void;

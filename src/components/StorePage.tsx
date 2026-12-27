@@ -28,8 +28,25 @@ import {
 } from '../types/saboro-modules';
 import { getSavedWonCoupon } from '../utils/rouletteCheckout';
 import { isExampleDemoStoreId } from '../utils/demoMode';
-import { StoreAvatarBadge } from './StoreAvatarBadge';
 import { CustomerRouletteModal } from './roulette/CustomerRouletteModal';
+
+function getStoreInitials(name: string): string {
+  const cleaned = name
+    .replace(/[^a-zA-ZÀ-ÿ0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (cleaned.length === 0) return 'SB';
+  if (cleaned.length === 1) return cleaned[0].slice(0, 2).toUpperCase();
+  return `${cleaned[0][0] || ''}${cleaned[1][0] || ''}`.toUpperCase();
+}
+
+function getCleanProductDescription(description?: string): string {
+  const trimmed = (description || '').trim();
+  if (!trimmed) return '';
+  if (/^preparado\s+na\s+hora(\s+em\s+.*)?$/i.test(trimmed)) return '';
+  return trimmed;
+}
 
 function getEffectiveMenuPrice(item: MenuItem): number {
   if (
@@ -275,7 +292,6 @@ export const StorePage: React.FC<StorePageProps> = ({
   restaurant,
   cart,
   effectiveDeliveryFee,
-  hasChosenNeighborhood = true,
   storeCoupons = [],
   activeCouponId = null,
   onActivateCoupon,
@@ -290,6 +306,7 @@ export const StorePage: React.FC<StorePageProps> = ({
   const [activeCategoryId, setActiveCategoryId] = useState<string>('');
   const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
   const [bannerFailed, setBannerFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [pendingReplace, setPendingReplace] = useState<PendingReplacePayload | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<MenuItem | null>(null);
@@ -306,12 +323,17 @@ export const StorePage: React.FC<StorePageProps> = ({
     window.scrollTo({ top: 0, behavior: 'auto' });
     setSearchQuery('');
     setBannerFailed(false);
+    setLogoFailed(false);
     setFailedImages({});
     setSelectedProduct(null);
     setPendingReplace(null);
     setIsRouletteOpen(false);
     setWonCoupon(getSavedWonCoupon(restaurant.id));
   }, [restaurant.id]);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [restaurant.logoUrl]);
 
   useEffect(() => {
     const onScroll = () => {
@@ -449,15 +471,17 @@ export const StorePage: React.FC<StorePageProps> = ({
   );
 
   const coverUrl =
-    restaurant.boosts?.banner_topo?.bannerUrl?.trim() || restaurant.logoUrl?.trim() || '';
+    restaurant.coverUrl?.trim() || restaurant.boosts?.banner_topo?.bannerUrl?.trim() || '';
+  const logoUrl = restaurant.logoUrl?.trim() || '';
+  const storeInitials = getStoreInitials(restaurant.name);
+  const totalReviews = restaurant.reputationSummary?.totalReviews || 0;
   const deliveryFeeValue = effectiveDeliveryFee ?? restaurant.deliveryFee;
   const isTurbo = isStoreTurboDelivery(restaurant);
   const etaLabel = isTurbo ? '15-20 min · Entrega Turbo' : restaurant.eta;
-  const deliveryLabel = !hasChosenNeighborhood
-    ? `Entrega a partir de ${deliveryFeeValue === 0 ? 'Grátis' : formatBRL(deliveryFeeValue)}`
-    : deliveryFeeValue === 0
-      ? 'Entrega Grátis'
-      : `Entrega ${formatBRL(deliveryFeeValue)}`;
+  const deliveryLabel =
+    deliveryFeeValue === 0
+      ? 'Entrega grátis'
+      : `Entrega a partir de ${formatBRL(deliveryFeeValue)}`;
 
   useEffect(() => {
     const prevHtmlBg = document.documentElement.style.backgroundColor;
@@ -530,30 +554,44 @@ export const StorePage: React.FC<StorePageProps> = ({
 
       {/* Banner / Capa da Loja */}
       <header className="w-full">
-        <div
-          className="relative w-full h-44 sm:h-60 overflow-hidden"
-          style={{ background: restaurant.cardGradient }}
-        >
+        <div className="relative w-full h-24 sm:h-36 overflow-hidden bg-gradient-to-br from-[#D71920] via-[#C62F2B] to-[#9E1418]">
           {coverUrl && !bannerFailed && (
-            <img
-              src={coverUrl}
-              alt={`Capa da loja ${restaurant.name}`}
-              referrerPolicy="no-referrer"
-              onError={() => setBannerFailed(true)}
-              className="w-full h-full object-cover"
-            />
+            <>
+              <img
+                src={coverUrl}
+                alt={`Capa da loja ${restaurant.name}`}
+                referrerPolicy="no-referrer"
+                onError={() => setBannerFailed(true)}
+                className="w-full h-full object-cover"
+              />
+              <div
+                className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-transparent"
+                aria-hidden="true"
+              />
+            </>
           )}
-          <div
-            className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/35"
-            aria-hidden="true"
-          />
         </div>
 
         {/* Informações Principais da Loja */}
         <div className="max-w-5xl mx-auto px-4 sm:px-6 pb-5">
-          <div className="-mt-8 relative z-10 flex items-end justify-between gap-4">
-            <div className="rounded-2xl ring-4 ring-[var(--saboro-bg)] bg-[var(--saboro-bg)] shadow-sm">
-              <StoreAvatarBadge store={restaurant} size="lg" animated />
+          <div className="-mt-7 relative z-10 flex items-end justify-between gap-4">
+            <div className="w-16 h-16 rounded-2xl ring-4 ring-[var(--saboro-bg)] bg-[var(--saboro-surface)] shadow-sm overflow-hidden flex items-center justify-center shrink-0">
+              {logoUrl && !logoFailed ? (
+                <img
+                  src={logoUrl}
+                  alt={`Logo de ${restaurant.name}`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div
+                  className="w-full h-full bg-[#FFF0F0] text-[#D71920] flex items-center justify-center text-lg font-black tracking-tight select-none"
+                  aria-label={`Iniciais de ${restaurant.name}`}
+                >
+                  {storeInitials}
+                </div>
+              )}
             </div>
           </div>
 
@@ -573,44 +611,50 @@ export const StorePage: React.FC<StorePageProps> = ({
               {restaurant.category} · {restaurant.subtitle} · {restaurant.city}
             </p>
 
-            {/* Metadados limpos com separadores tipográficos */}
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pt-1 text-xs sm:text-[13px] font-bold text-[var(--saboro-text)] tabular-nums">
-              <span className="inline-flex items-center gap-1">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
-                <span>{restaurant.rating.toFixed(1)}</span>
-                {(restaurant.reputationSummary?.totalReviews || 0) > 0 && (
-                  <span className="text-[var(--saboro-muted)] font-semibold">
-                    ({restaurant.reputationSummary?.totalReviews})
-                  </span>
+            {/* Metadados limpos sem ponto solto antes do status */}
+            <div className="pt-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-[13px] font-bold text-[var(--saboro-text)] tabular-nums">
+                <span className="inline-flex items-center gap-1">
+                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
+                  {totalReviews > 0 ? (
+                    <>
+                      <span>{restaurant.rating.toFixed(1)}</span>
+                      <span className="text-[var(--saboro-muted)] font-semibold">
+                        ({totalReviews})
+                      </span>
+                    </>
+                  ) : (
+                    <span>Novo</span>
+                  )}
+                </span>
+                {restaurant.reputationSummary?.qualitySeal && (
+                  <>
+                    <span className="text-[var(--saboro-muted)]" aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-extrabold">
+                      <Award className="w-3.5 h-3.5 shrink-0" />
+                      <span>Selo Qualidade Saborô</span>
+                    </span>
+                  </>
                 )}
-              </span>
-              {restaurant.reputationSummary?.qualitySeal && (
-                <>
-                  <span className="text-[var(--saboro-muted)]" aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-extrabold">
-                    <Award className="w-3.5 h-3.5 shrink-0" />
-                    <span>Selo Qualidade Saborô</span>
-                  </span>
-                </>
-              )}
-              <span className="text-[var(--saboro-muted)]" aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 text-[var(--saboro-muted)] font-semibold">
-                <Clock className="w-3.5 h-3.5 shrink-0" />
-                <span>{etaLabel}</span>
-              </span>
-              <span className="text-[var(--saboro-muted)]" aria-hidden="true">·</span>
-              <span
-                className={
-                  deliveryFeeValue === 0
-                    ? 'text-emerald-700 dark:text-emerald-400 font-extrabold'
-                    : 'text-[var(--saboro-text)]'
-                }
-              >
-                {deliveryLabel}
-              </span>
-              <span className="text-[var(--saboro-muted)]" aria-hidden="true">·</span>
-              <span
-                className={`inline-flex items-center gap-1 font-extrabold ${
+                <span className="text-[var(--saboro-muted)]" aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 text-[var(--saboro-muted)] font-semibold">
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>{etaLabel}</span>
+                </span>
+                <span className="text-[var(--saboro-muted)]" aria-hidden="true">·</span>
+                <span
+                  className={
+                    deliveryFeeValue === 0
+                      ? 'text-emerald-700 dark:text-emerald-400 font-extrabold'
+                      : 'text-[var(--saboro-text)]'
+                  }
+                >
+                  {deliveryLabel}
+                </span>
+              </div>
+
+              <div
+                className={`inline-flex items-center gap-1 text-xs sm:text-[13px] font-extrabold ${
                   isStoreAvailableForOrders
                     ? 'text-emerald-700 dark:text-emerald-400'
                     : 'text-[var(--saboro-red)]'
@@ -628,7 +672,7 @@ export const StorePage: React.FC<StorePageProps> = ({
                 ) : (
                   <span>Fechado no momento</span>
                 )}
-              </span>
+              </div>
             </div>
           </div>
 
@@ -881,6 +925,8 @@ export const StorePage: React.FC<StorePageProps> = ({
                     const hasPhoto = Boolean(
                       item.imageUrl && item.imageUrl.trim().length > 0 && !failedImages[item.id]
                     );
+                    const cleanDesc = getCleanProductDescription(item.description);
+                    const cleanSize = (item.size || '').trim();
 
                     return (
                       <div
@@ -895,7 +941,7 @@ export const StorePage: React.FC<StorePageProps> = ({
                           }
                         }}
                         aria-label={`Ver detalhes de ${item.name}`}
-                        className={`p-4 rounded-2xl bg-[var(--saboro-surface)] border border-[var(--saboro-border)] flex items-stretch justify-between gap-3.5 cursor-pointer hover:border-[#D92027]/45 active:scale-[0.99] transition ${
+                        className={`p-3.5 sm:p-4 rounded-2xl bg-[var(--saboro-surface)] border border-[var(--saboro-border)] flex items-stretch justify-between gap-3 cursor-pointer hover:border-[#D92027]/45 active:scale-[0.99] transition ${
                           !isAvailable ? 'opacity-65' : ''
                         }`}
                       >
@@ -909,9 +955,16 @@ export const StorePage: React.FC<StorePageProps> = ({
                             <h3 className="text-[15px] font-extrabold text-[var(--saboro-text)] leading-snug">
                               {item.name}
                             </h3>
-                            <p className="text-xs text-[var(--saboro-muted)] leading-relaxed line-clamp-2">
-                              {item.description}
-                            </p>
+                            {cleanDesc && (
+                              <p className="text-xs text-[var(--saboro-muted)] leading-relaxed line-clamp-2">
+                                {cleanDesc}
+                              </p>
+                            )}
+                            {cleanSize && (
+                              <p className="text-[11px] font-bold text-[var(--saboro-text)]/80">
+                                Tamanho: {cleanSize}
+                              </p>
+                            )}
                           </div>
 
                           <div className="flex items-center justify-between gap-2 pt-1">
@@ -1041,9 +1094,9 @@ export const StorePage: React.FC<StorePageProps> = ({
                   {totalQty}
                 </span>
                 <span className="flex items-center gap-1.5 truncate">
-                  <ShoppingBag className="w-4 h-4 shrink-0 hidden sm:inline" />
+                  <ShoppingBag className="w-4 h-4 shrink-0" />
                   <span className="truncate">
-                    Ver Sacola / Finalizar Pedido
+                    Ver sacola
                     {isDifferentRestaurant ? ' (outra loja)' : ''}
                   </span>
                 </span>
@@ -1133,9 +1186,16 @@ export const StorePage: React.FC<StorePageProps> = ({
                     </div>
                   );
                 })()}
-                <p className="text-sm text-[var(--saboro-muted)] leading-relaxed">
-                  {selectedProduct.description}
-                </p>
+                {getCleanProductDescription(selectedProduct.description) && (
+                  <p className="text-sm text-[var(--saboro-muted)] leading-relaxed">
+                    {getCleanProductDescription(selectedProduct.description)}
+                  </p>
+                )}
+                {selectedProduct.size && selectedProduct.size.trim() && (
+                  <p className="text-xs font-bold text-[var(--saboro-text)]/80">
+                    Tamanho: {selectedProduct.size.trim()}
+                  </p>
+                )}
               </div>
 
               <div>

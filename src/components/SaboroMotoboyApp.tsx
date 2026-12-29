@@ -19,6 +19,7 @@ import {
   RefreshCw,
   ShieldCheck,
   User,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -28,18 +29,31 @@ import {
   checkMotoboyProfileOnceFromServer,
   confirmMotoboyPixReceivedFirestore,
   fetchAvailableMotoboyDeliveriesOnce,
+  formatMotoboyChatError,
+  markMotoboyDmReadFirestore,
+  markMotoboyGroupReadFirestore,
   registerOrUpdateMotoboySelfFirestore,
+  sendMotoboyDmMessageFirestore,
+  sendMotoboyGroupMessageFirestore,
   signInWithGoogle,
   signOutFirebase,
   submitMotoboyAccessRequestFirestore,
   subscribeAuthState,
   subscribeMotoboyDeliveriesForCourier,
+  subscribeMotoboyDmMessages,
+  subscribeMotoboyDmThread,
+  subscribeMotoboyGroupMessages,
+  subscribeMotoboyGroupReadCursor,
   subscribeMotoboyProfile,
   subscribeMyMotoboyRequest,
   updateMotoboyOnlineFirestore,
   updateMotoboyPixKeySelfFirestore,
   type MotoboyDeliveryDoc,
   type MotoboyDeliveryStatus,
+  type MotoboyDmMessageDoc,
+  type MotoboyDmThreadDoc,
+  type MotoboyGroupMessageDoc,
+  type MotoboyGroupReadDoc,
   type MotoboyProfileDoc,
   type MotoboyRequestDoc,
 } from '../firebase';
@@ -47,8 +61,10 @@ import { formatarTelefoneDDI } from '../utils/whatsappOrder';
 import { WebPushControlCard } from './WebPushControlCard';
 import { triggerServerPushNotification, unregisterPushOnSignOut } from '../utils/webPushClient';
 import { formatMotoboyName, formatMotoboyPhone } from '../utils/motoboyFormat';
+import { countUnreadGroupMessages, formatUnreadBadge } from '../utils/motoboyChat';
+import { MotoboyChatPanel } from './MotoboyChatPanel';
 
-type MotoboyTabKey = 'entregas' | 'ganhos' | 'historico' | 'perfil';
+type MotoboyTabKey = 'entregas' | 'ganhos' | 'mensagens' | 'historico' | 'perfil';
 type ActiveStepIndex = 0 | 1 | 2 | 3;
 
 const STEP_LABELS = [
@@ -198,6 +214,15 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
   const [busyDeliveryId, setBusyDeliveryId] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<MotoboyTabKey>('entregas');
+  const [messageChannel, setMessageChannel] = useState<'master' | 'group'>('master');
+  const [dmThread, setDmThread] = useState<MotoboyDmThreadDoc | null>(null);
+  const [dmMessages, setDmMessages] = useState<MotoboyDmMessageDoc[]>([]);
+  const [dmError, setDmError] = useState<string | null>(null);
+  const [dmRetryNonce, setDmRetryNonce] = useState<number>(0);
+  const [groupMessages, setGroupMessages] = useState<MotoboyGroupMessageDoc[]>([]);
+  const [groupReadCursor, setGroupReadCursor] = useState<MotoboyGroupReadDoc | null>(null);
+  const [groupError, setGroupError] = useState<string | null>(null);
+  const [groupRetryNonce, setGroupRetryNonce] = useState<number>(0);
 
   // PIX key edit inline
   const [isEditingPixKey, setIsEditingPixKey] = useState<boolean>(false);
@@ -319,6 +344,127 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
     );
     return () => unsub();
   }, [authUser?.uid, profile?.ativo, isReadOnlyMode, impersonateMotoboy?.uid]);
+
+  const targetChatUid = isReadOnlyMode
+    ? impersonateMotoboy?.uid || ''
+    : authUser?.uid || '';
+
+  // Real-time individual DM chat (Master <-> Motoboy)
+  useEffect(() => {
+    if (!targetChatUid || (!isReadOnlyMode && !profile)) {
+      setDmThread(null);
+      setDmMessages([]);
+      setDmError(null);
+      return;
+    }
+    const unsubThread = subscribeMotoboyDmThread(targetChatUid, setDmThread);
+    const unsubMsgs = subscribeMotoboyDmMessages(
+      targetChatUid,
+      (list) => {
+        setDmMessages(list);
+        setDmError(null);
+      },
+      (err) => {
+        setDmError(formatMotoboyChatError(err, 'dm'));
+      }
+    );
+    return () => {
+      unsubThread();
+      unsubMsgs();
+    };
+  }, [targetChatUid, isReadOnlyMode, Boolean(profile), dmRetryNonce]);
+
+  // Real-time single group chat (Master + active motoboys only)
+  useEffect(() => {
+    const canReadGroup = Boolean(targetChatUid && (isReadOnlyMode || profile?.ativo));
+    if (!canReadGroup) {
+      setGroupMessages([]);
+      setGroupReadCursor(null);
+      setGroupError(
+        profile && !profile.ativo
+          ? 'Seu acesso ao grupo está suspenso enquanto sua conta estiver inativa.'
+          : null
+      );
+      return;
+    }
+    const unsubGroup = subscribeMotoboyGroupMessages(
+      (list) => {
+        setGroupMessages(list);
+        setGroupError(null);
+      },
+      (err) => {
+        setGroupError(formatMotoboyChatError(err, 'group'));
+      }
+    );
+    const unsubCursor = subscribeMotoboyGroupReadCursor(
+      targetChatUid,
+      setGroupReadCursor
+    );
+    return () => {
+      unsubGroup();
+      unsubCursor();
+    };
+  }, [targetChatUid, isReadOnlyMode, profile?.ativo, groupRetryNonce]);
+
+  const dmUnreadCount = dmThread?.motoboyUnreadCount || 0;
+  const groupUnreadCount = useMemo(() => {
+    if (!targetChatUid || (!isReadOnlyMode && !profile?.ativo)) return 0;
+    return countUnreadGroupMessages(
+      groupMessages,
+      targetChatUid,
+      groupReadCursor?.lastReadAt || ''
+    );
+  }, [targetChatUid, isReadOnlyMode, profile?.ativo, groupMessages, groupReadCursor?.lastReadAt]);
+  const totalUnreadMessages = dmUnreadCount + groupUnreadCount;
+
+  // Mark DM read when viewing Master chat (NEVER in read-only Master Mode)
+  useEffect(() => {
+    if (isReadOnlyMode || activeTab !== 'mensagens' || messageChannel !== 'master') return;
+    if (!targetChatUid) return;
+    const latestMsgAt = dmMessages[dmMessages.length - 1]?.createdAt || dmThread?.lastMessageAt || '';
+    const hasUnread = Boolean(dmThread && dmThread.motoboyUnreadCount > 0);
+    const hasNewerFromAdmin = Boolean(
+      latestMsgAt &&
+        (!dmThread?.motoboyLastReadAt || latestMsgAt > dmThread.motoboyLastReadAt) &&
+        dmMessages.some((m) => m.senderRole === 'admin' && m.createdAt === latestMsgAt)
+    );
+    if (hasUnread || hasNewerFromAdmin) {
+      void markMotoboyDmReadFirestore({
+        motoboyUid: targetChatUid,
+        viewerRole: 'motoboy',
+        latestMessageAt: latestMsgAt,
+      });
+    }
+  }, [
+    isReadOnlyMode,
+    activeTab,
+    messageChannel,
+    targetChatUid,
+    dmMessages.length,
+    dmThread?.motoboyUnreadCount,
+  ]);
+
+  // Mark group read when viewing group chat (NEVER in read-only Master Mode)
+  useEffect(() => {
+    if (
+      isReadOnlyMode ||
+      activeTab !== 'mensagens' ||
+      messageChannel !== 'group' ||
+      !profile?.ativo ||
+      groupUnreadCount <= 0
+    ) {
+      return;
+    }
+    const latestMsgAt = groupMessages[groupMessages.length - 1]?.createdAt || '';
+    void markMotoboyGroupReadFirestore({ latestMessageAt: latestMsgAt });
+  }, [
+    isReadOnlyMode,
+    activeTab,
+    messageChannel,
+    profile?.ativo,
+    groupUnreadCount,
+    groupMessages,
+  ]);
 
   const activeDelivery = useMemo(() => {
     return (
@@ -1896,20 +2042,142 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                   )}
                 </section>
               )}
+
+              {/* ABA: MENSAGENS (Master + Grupo único) */}
+              {activeTab === 'mensagens' && (
+                <section aria-label="Mensagens" className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white border border-[#E9DCC8]">
+                    <button
+                      type="button"
+                      onClick={() => setMessageChannel('master')}
+                      className={`min-h-[42px] px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                        messageChannel === 'master'
+                          ? 'bg-[#C62F2B] text-white'
+                          : 'text-[#5A5048] hover:text-[#1F1A17]'
+                      }`}
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>Master</span>
+                      {dmUnreadCount > 0 && (
+                        <span
+                          className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black inline-flex items-center justify-center tabular-nums ${
+                            messageChannel === 'master'
+                              ? 'bg-white text-[#C62F2B]'
+                              : 'bg-[#D92027] text-white'
+                          }`}
+                        >
+                          {formatUnreadBadge(dmUnreadCount)}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setMessageChannel('group')}
+                      className={`min-h-[42px] px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                        messageChannel === 'group'
+                          ? 'bg-[#C62F2B] text-white'
+                          : 'text-[#5A5048] hover:text-[#1F1A17]'
+                      }`}
+                    >
+                      <Users className="w-4 h-4 shrink-0" />
+                      <span>Grupo</span>
+                      {groupUnreadCount > 0 && (
+                        <span
+                          className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black inline-flex items-center justify-center tabular-nums ${
+                            messageChannel === 'group'
+                              ? 'bg-white text-[#C62F2B]'
+                              : 'bg-[#D92027] text-white'
+                          }`}
+                        >
+                          {formatUnreadBadge(groupUnreadCount)}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {messageChannel === 'master' ? (
+                    <MotoboyChatPanel
+                      mode="dm"
+                      variant="embedded"
+                      title="Admin Master"
+                      subtitle="Conversa individual com a equipe Saborô"
+                      messages={dmMessages}
+                      viewerUid={targetChatUid}
+                      otherLastReadAt={dmThread?.masterLastReadAt || ''}
+                      readOnly={isReadOnlyMode}
+                      errorMessage={dmError}
+                      onRetry={() => {
+                        setDmError(null);
+                        setDmRetryNonce((n) => n + 1);
+                      }}
+                      emptyMessage="Envie uma mensagem para falar diretamente com o Admin Master."
+                      onSend={
+                        isReadOnlyMode
+                          ? undefined
+                          : (text) =>
+                              sendMotoboyDmMessageFirestore({
+                                motoboyUid: targetChatUid,
+                                motoboyName: formatMotoboyName(profile.name),
+                                senderRole: 'motoboy',
+                                senderName: formatMotoboyName(profile.name),
+                                text,
+                              })
+                      }
+                    />
+                  ) : (
+                    <MotoboyChatPanel
+                      mode="group"
+                      variant="embedded"
+                      title="Grupo dos motoboys"
+                      subtitle="Master e todos os motoboys ativos"
+                      messages={groupMessages}
+                      viewerUid={targetChatUid}
+                      readOnly={isReadOnlyMode || !profile.ativo}
+                      errorMessage={groupError}
+                      onRetry={
+                        profile.ativo || isReadOnlyMode
+                          ? () => {
+                              setGroupError(null);
+                              setGroupRetryNonce((n) => n + 1);
+                            }
+                          : undefined
+                      }
+                      emptyMessage="Nenhuma mensagem no grupo ainda. Fale com a equipe de entregas!"
+                      onSend={
+                        isReadOnlyMode || !profile.ativo
+                          ? undefined
+                          : (text) =>
+                              sendMotoboyGroupMessageFirestore({
+                                senderRole: 'motoboy',
+                                senderName: formatMotoboyName(profile.name),
+                                text,
+                              })
+                      }
+                    />
+                  )}
+                </section>
+              )}
             </main>
 
-            {/* Barra Inferior Fixa (4 Abas) */}
+            {/* Barra Inferior Fixa (5 Abas) */}
             <nav
               aria-label="Navegação do entregador"
               className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 bg-white/95 backdrop-blur-md border-t border-[#E9DCC8] pb-[env(safe-area-inset-bottom,0px)]"
             >
-              <div className="grid grid-cols-4 h-[68px] px-2">
+              <div className="grid grid-cols-5 h-[68px] px-1">
                 {[
-                  { id: 'entregas' as const, label: 'Entregas', Icon: Bike },
-                  { id: 'ganhos' as const, label: 'Ganhos', Icon: Wallet },
-                  { id: 'historico' as const, label: 'Histórico', Icon: History },
-                  { id: 'perfil' as const, label: 'Perfil', Icon: User },
-                ].map(({ id, label, Icon }) => {
+                  { id: 'entregas' as const, label: 'Entregas', Icon: Bike, badge: 0 },
+                  { id: 'ganhos' as const, label: 'Ganhos', Icon: Wallet, badge: 0 },
+                  {
+                    id: 'mensagens' as const,
+                    label: 'Mensagens',
+                    Icon: MessageCircle,
+                    badge: totalUnreadMessages,
+                  },
+                  { id: 'historico' as const, label: 'Histórico', Icon: History, badge: 0 },
+                  { id: 'perfil' as const, label: 'Perfil', Icon: User, badge: 0 },
+                ].map(({ id, label, Icon, badge }) => {
                   const isActive = activeTab === id;
                   return (
                     <button
@@ -1922,9 +2190,16 @@ export const SaboroMotoboyApp: React.FC<SaboroMotoboyAppProps> = ({
                           : 'text-[#5A5048] hover:text-[#1F1A17]'
                       }`}
                     >
-                      <Icon className="w-5 h-5 shrink-0" strokeWidth={isActive ? 2.4 : 1.9} />
+                      <span className="relative inline-flex">
+                        <Icon className="w-5 h-5 shrink-0" strokeWidth={isActive ? 2.4 : 1.9} />
+                        {badge > 0 && (
+                          <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#D92027] text-white text-[9px] font-black inline-flex items-center justify-center tabular-nums leading-none">
+                            {formatUnreadBadge(badge)}
+                          </span>
+                        )}
+                      </span>
                       <span
-                        className={`text-[11px] leading-none whitespace-nowrap ${
+                        className={`text-[10px] leading-none whitespace-nowrap ${
                           isActive ? 'font-bold' : 'font-medium'
                         }`}
                       >

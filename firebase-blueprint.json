@@ -1024,6 +1024,88 @@
         "required": ["id", "uid", "role", "endpointHash", "active", "updatedAt"]
       },
       "description": "Metadados de assinaturas Web Push gerenciados exclusivamente pelo servidor."
+    },
+    "/motoboy_dm_threads/{motoboyUid}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "motoboyUid": { "type": "string", "maxLength": 140 },
+          "motoboyName": { "type": "string", "maxLength": 120 },
+          "lastMessageText": { "type": "string", "maxLength": 240 },
+          "lastMessageAt": { "type": "string", "format": "date-time" },
+          "lastSenderUid": { "type": "string", "maxLength": 128 },
+          "lastSenderRole": { "type": "string", "enum": ["admin", "motoboy", ""] },
+          "lastSenderName": { "type": "string", "maxLength": 120 },
+          "masterUnreadCount": { "type": "integer" },
+          "motoboyUnreadCount": { "type": "integer" },
+          "masterLastReadAt": { "type": "string", "format": "date-time" },
+          "motoboyLastReadAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["motoboyUid", "motoboyName", "lastMessageText", "lastMessageAt", "lastSenderUid", "lastSenderRole", "lastSenderName", "masterUnreadCount", "motoboyUnreadCount", "masterLastReadAt", "motoboyLastReadAt", "updatedAt"]
+      },
+      "description": "Metadados de conversa individual entre Admin Master e um motoboy específico."
+    },
+    "/motoboy_dm_threads/{motoboyUid}/messages/{msgId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "maxLength": 140 },
+          "motoboyUid": { "type": "string", "maxLength": 140 },
+          "senderUid": { "type": "string", "maxLength": 128 },
+          "senderRole": { "type": "string", "enum": ["admin", "motoboy"] },
+          "senderName": { "type": "string", "maxLength": 120 },
+          "text": { "type": "string", "maxLength": 1000 },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "motoboyUid", "senderUid", "senderRole", "senderName", "text", "createdAt"]
+      },
+      "description": "Mensagens imutáveis da conversa individual entre Admin Master e o motoboy."
+    },
+    "/motoboy_group_chat/{groupId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "enum": ["main"] },
+          "title": { "type": "string", "maxLength": 80 },
+          "lastMessageText": { "type": "string", "maxLength": 240 },
+          "lastMessageAt": { "type": "string", "format": "date-time" },
+          "lastSenderUid": { "type": "string", "maxLength": 128 },
+          "lastSenderName": { "type": "string", "maxLength": 120 },
+          "lastSenderRole": { "type": "string", "enum": ["admin", "motoboy"] },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "title", "lastMessageText", "lastMessageAt", "lastSenderUid", "lastSenderName", "lastSenderRole", "updatedAt"]
+      },
+      "description": "Grupo único de comunicação entre Admin Master e motoboys ativos."
+    },
+    "/motoboy_group_chat/{groupId}/messages/{msgId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "maxLength": 140 },
+          "groupId": { "type": "string", "enum": ["main"] },
+          "senderUid": { "type": "string", "maxLength": 128 },
+          "senderRole": { "type": "string", "enum": ["admin", "motoboy"] },
+          "senderName": { "type": "string", "maxLength": 120 },
+          "text": { "type": "string", "maxLength": 1000 },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "groupId", "senderUid", "senderRole", "senderName", "text", "createdAt"]
+      },
+      "description": "Mensagens imutáveis do grupo único dos motoboys ativos."
+    },
+    "/motoboy_group_reads/{userId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "userId": { "type": "string", "maxLength": 140 },
+          "lastReadAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["userId", "lastReadAt", "updatedAt"]
+      },
+      "description": "Cursor de leitura individual por usuário para o contador de não lidas do grupo."
     }
   }
 }

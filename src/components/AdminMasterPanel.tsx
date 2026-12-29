@@ -1952,7 +1952,11 @@ export const AdminMasterPanel: React.FC<AdminMasterPanelProps> = ({
 
         {/* ABA MOTOBOYS REAIS */}
         {masterSubTab === 'motoboys' && (
-          <AdminMasterMotoboysSection stores={stores} onToast={onToast} />
+          <AdminMasterMotoboysSection
+            stores={stores}
+            authUser={authUser}
+            onToast={onToast}
+          />
         )}
 
         {/* ABA 2: IMPULSIONAMENTOS & ADS */}

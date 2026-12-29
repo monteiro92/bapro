@@ -2777,6 +2777,89 @@ export function subscribeAllMotoboys(
   );
 }
 
+export interface MotoboyPhoneListItem {
+  uid: string;
+  name: string;
+  phone: string;
+  ativo: boolean;
+}
+
+/**
+ * Busca TODOS os motoboys cadastrados (sem limite de paginação nem filtro de tela),
+ * validando permissão exclusiva de Admin Master tanto no servidor quanto no Firestore.
+ */
+export async function fetchAllMotoboyPhoneListForMaster(): Promise<{
+  ok: boolean;
+  items?: MotoboyPhoneListItem[];
+  error?: string;
+}> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    return { ok: false, error: 'Acesso exclusivo do Admin Master.' };
+  }
+
+  try {
+    const token = await user.getIdToken();
+    const resp = await fetch('/api/admin/motoboys/phone-list', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Firebase-Auth': token,
+      },
+      cache: 'no-store',
+    });
+    const payload = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      authorized?: boolean;
+      source?: string;
+      items?: MotoboyPhoneListItem[] | null;
+      error?: string;
+    };
+    if (!resp.ok || !payload.ok || !payload.authorized) {
+      return {
+        ok: false,
+        error: payload.error || 'Acesso negado pelo servidor. Somente o Master pode ver esta lista.',
+      };
+    }
+
+    if (payload.source === 'server' && Array.isArray(payload.items)) {
+      const sorted = [...payload.items].sort((a, b) =>
+        (a.name || '').localeCompare(b.name || '', 'pt-BR', { sensitivity: 'base' })
+      );
+      return { ok: true, items: sorted };
+    }
+
+    // Fallback autorizado pelo servidor: lê TODOS os docs da coleção motoboys
+    // (as regras do Firestore também restringem listagem exclusivamente ao isAdmin()).
+    const snap = await getDocs(collection(db, 'motoboys'));
+    const items: MotoboyPhoneListItem[] = snap.docs
+      .map((docSnap) => {
+        const mapped = mapMotoboyProfile(
+          docSnap.id,
+          docSnap.data() as Record<string, unknown>
+        );
+        return {
+          uid: mapped.uid,
+          name: mapped.name || 'Motoboy',
+          phone: mapped.phone || '',
+          ativo: Boolean(mapped.ativo),
+        };
+      })
+      .sort((a, b) =>
+        a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' })
+      );
+    return { ok: true, items };
+  } catch (error) {
+    console.warn('Erro ao buscar lista completa de números dos motoboys:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível carregar a lista de números agora. Tente novamente.',
+    };
+  }
+}
+
 export async function saveMotoboyAdminFirestore(input: {
   uid: string;
   storeId?: string;
@@ -3905,4 +3988,535 @@ export async function createOrUpdateStoreCloudForAdmin(input: {
   }
 }
 
+// ========================= MOTOBOY MESSAGING (DM & SINGLE GROUP) =========================
 
+export interface MotoboyDmThreadDoc {
+  motoboyUid: string;
+  motoboyName: string;
+  lastMessageText: string;
+  lastMessageAt: string;
+  lastSenderUid: string;
+  lastSenderRole: 'admin' | 'motoboy' | '';
+  lastSenderName: string;
+  masterUnreadCount: number;
+  motoboyUnreadCount: number;
+  masterLastReadAt: string;
+  motoboyLastReadAt: string;
+  updatedAt: string;
+}
+
+export interface MotoboyDmMessageDoc {
+  id: string;
+  motoboyUid: string;
+  senderUid: string;
+  senderRole: 'admin' | 'motoboy';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface MotoboyGroupMetaDoc {
+  id: 'main';
+  title: string;
+  lastMessageText: string;
+  lastMessageAt: string;
+  lastSenderUid: string;
+  lastSenderName: string;
+  lastSenderRole: 'admin' | 'motoboy';
+  updatedAt: string;
+}
+
+export interface MotoboyGroupMessageDoc {
+  id: string;
+  groupId: 'main';
+  senderUid: string;
+  senderRole: 'admin' | 'motoboy';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface MotoboyGroupReadDoc {
+  userId: string;
+  lastReadAt: string;
+  updatedAt: string;
+}
+
+export const MOTOBOY_GROUP_CHAT_ID = 'main' as const;
+
+function makeChatMsgId(): string {
+  const ts = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `m_${ts}_${rand}`;
+}
+
+function mapDmThreadDoc(
+  id: string,
+  d: Record<string, unknown>
+): MotoboyDmThreadDoc {
+  const rawRole = d.lastSenderRole;
+  const lastSenderRole: 'admin' | 'motoboy' | '' =
+    rawRole === 'admin' || rawRole === 'motoboy' ? rawRole : '';
+  return {
+    motoboyUid: typeof d.motoboyUid === 'string' && d.motoboyUid ? d.motoboyUid : id,
+    motoboyName: typeof d.motoboyName === 'string' ? d.motoboyName : 'Motoboy',
+    lastMessageText: typeof d.lastMessageText === 'string' ? d.lastMessageText : '',
+    lastMessageAt: typeof d.lastMessageAt === 'string' ? d.lastMessageAt : '',
+    lastSenderUid: typeof d.lastSenderUid === 'string' ? d.lastSenderUid : '',
+    lastSenderRole,
+    lastSenderName: typeof d.lastSenderName === 'string' ? d.lastSenderName : '',
+    masterUnreadCount:
+      typeof d.masterUnreadCount === 'number' && Number.isFinite(d.masterUnreadCount)
+        ? Math.max(0, Math.floor(d.masterUnreadCount))
+        : 0,
+    motoboyUnreadCount:
+      typeof d.motoboyUnreadCount === 'number' && Number.isFinite(d.motoboyUnreadCount)
+        ? Math.max(0, Math.floor(d.motoboyUnreadCount))
+        : 0,
+    masterLastReadAt: typeof d.masterLastReadAt === 'string' ? d.masterLastReadAt : '',
+    motoboyLastReadAt: typeof d.motoboyLastReadAt === 'string' ? d.motoboyLastReadAt : '',
+    updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+  };
+}
+
+export function subscribeAllMotoboyDmThreads(
+  onData: (threads: Record<string, MotoboyDmThreadDoc>) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedAdminUser(user)) {
+    onData({});
+    return () => {};
+  }
+  const q = query(collection(db, 'motoboy_dm_threads'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Record<string, MotoboyDmThreadDoc> = {};
+      for (const snap of snapshot.docs) {
+        map[snap.id] = mapDmThreadDoc(snap.id, snap.data() as Record<string, unknown>);
+      }
+      onData(map);
+    },
+    (error) => {
+      console.warn('Erro ao ouvir conversas de motoboys:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export function subscribeMotoboyDmThread(
+  motoboyUid: string,
+  onData: (thread: MotoboyDmThreadDoc | null) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(motoboyUid, '');
+  if (!safeUid || !auth.currentUser) {
+    onData(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'motoboy_dm_threads', safeUid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(mapDmThreadDoc(snap.id, snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      console.warn('Erro ao ouvir conversa individual:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export function formatMotoboyChatError(
+  error: unknown,
+  scope: 'group' | 'dm'
+): string {
+  if (isFirestoreQuotaError(error)) {
+    return getFirestoreQuotaMessage();
+  }
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  if (code === 'permission-denied') {
+    return scope === 'group'
+      ? 'Sem permissão para acessar o grupo. Confira se você está conectado com sua conta Google verificada (Admin Master ou motoboy ativo).'
+      : 'Sem permissão para acessar esta conversa. Confira sua conta Google conectada.';
+  }
+  if (code === 'failed-precondition') {
+    return scope === 'group'
+      ? 'Não foi possível preparar a listagem do grupo agora. Toque em "Tentar novamente".'
+      : 'Não foi possível preparar as mensagens agora. Toque em "Tentar novamente".';
+  }
+  if (code === 'unavailable') {
+    return 'Sem conexão com a nuvem no momento. Verifique sua internet e tente novamente.';
+  }
+  return scope === 'group'
+    ? 'Não foi possível carregar as mensagens do grupo agora.'
+    : 'Não foi possível carregar as mensagens desta conversa.';
+}
+
+function sortChatMessagesChronologically<
+  T extends { id: string; createdAt: string }
+>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const tA = Date.parse(a.createdAt || '') || 0;
+    const tB = Date.parse(b.createdAt || '') || 0;
+    if (tA !== tB) return tA - tB;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export function subscribeMotoboyDmMessages(
+  motoboyUid: string,
+  onData: (messages: MotoboyDmMessageDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(motoboyUid, '');
+  if (!safeUid || !auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'motoboy_dm_threads', safeUid, 'messages'),
+    limit(200)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: MotoboyDmMessageDoc[] = snapshot.docs.map((snap) => {
+        const d = snap.data() as Record<string, unknown>;
+        return {
+          id: typeof d.id === 'string' ? d.id : snap.id,
+          motoboyUid: typeof d.motoboyUid === 'string' ? d.motoboyUid : safeUid,
+          senderUid: typeof d.senderUid === 'string' ? d.senderUid : '',
+          senderRole: d.senderRole === 'admin' ? ('admin' as const) : ('motoboy' as const),
+          senderName: typeof d.senderName === 'string' ? d.senderName : 'Usuário',
+          text: typeof d.text === 'string' ? d.text : '',
+          createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
+        };
+      });
+      onData(sortChatMessagesChronologically(list));
+    },
+    (error) => {
+      console.warn('Erro ao ouvir mensagens da conversa individual:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export async function sendMotoboyDmMessageFirestore(input: {
+  motoboyUid: string;
+  motoboyName: string;
+  senderRole: 'admin' | 'motoboy';
+  senderName: string;
+  text: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) {
+    return { ok: false, error: 'Faça login para enviar mensagens.' };
+  }
+  const safeMotoboyUid = sanitizeId(input.motoboyUid, '');
+  if (!safeMotoboyUid) {
+    return { ok: false, error: 'Motoboy inválido.' };
+  }
+  if (input.senderRole === 'admin' && !isVerifiedAdminUser(user)) {
+    return { ok: false, error: 'Apenas o Admin Master pode enviar como Master.' };
+  }
+  if (input.senderRole === 'motoboy' && user.uid !== safeMotoboyUid) {
+    return { ok: false, error: 'Você só pode enviar na sua própria conversa.' };
+  }
+  const cleanText = clampStr(input.text.trim(), '', 0, 1000);
+  if (!cleanText) {
+    return { ok: false, error: 'Digite uma mensagem antes de enviar.' };
+  }
+  const cleanSenderName = clampStr(
+    input.senderName.trim(),
+    input.senderRole === 'admin' ? 'Admin Master' : 'Motoboy',
+    1,
+    120
+  );
+  const cleanMotoboyName = clampStr(input.motoboyName.trim(), 'Motoboy', 1, 120);
+  const nowIso = new Date().toISOString();
+  const preview = cleanText.length > 220 ? `${cleanText.slice(0, 217)}...` : cleanText;
+  const msgId = makeChatMsgId();
+  const threadRef = doc(db, 'motoboy_dm_threads', safeMotoboyUid);
+  const msgRef = doc(db, 'motoboy_dm_threads', safeMotoboyUid, 'messages', msgId);
+
+  try {
+    const existingSnap = await getDoc(threadRef);
+    const batch = writeBatch(db);
+    batch.set(msgRef, {
+      id: msgId,
+      motoboyUid: safeMotoboyUid,
+      senderUid: user.uid,
+      senderRole: input.senderRole,
+      senderName: cleanSenderName,
+      text: cleanText,
+      createdAt: nowIso,
+    });
+    if (!existingSnap.exists()) {
+      batch.set(threadRef, {
+        motoboyUid: safeMotoboyUid,
+        motoboyName: cleanMotoboyName,
+        lastMessageText: preview,
+        lastMessageAt: nowIso,
+        lastSenderUid: user.uid,
+        lastSenderRole: input.senderRole,
+        lastSenderName: cleanSenderName,
+        masterUnreadCount: input.senderRole === 'motoboy' ? 1 : 0,
+        motoboyUnreadCount: input.senderRole === 'admin' ? 1 : 0,
+        masterLastReadAt: input.senderRole === 'admin' ? nowIso : '',
+        motoboyLastReadAt: input.senderRole === 'motoboy' ? nowIso : '',
+        updatedAt: nowIso,
+      });
+    } else {
+      const existingData = existingSnap.data() as Record<string, unknown>;
+      const currentMasterUnread =
+        typeof existingData.masterUnreadCount === 'number'
+          ? Math.max(0, Math.floor(existingData.masterUnreadCount))
+          : 0;
+      const currentMotoboyUnread =
+        typeof existingData.motoboyUnreadCount === 'number'
+          ? Math.max(0, Math.floor(existingData.motoboyUnreadCount))
+          : 0;
+      batch.update(threadRef, {
+        motoboyName: cleanMotoboyName,
+        lastMessageText: preview,
+        lastMessageAt: nowIso,
+        lastSenderUid: user.uid,
+        lastSenderRole: input.senderRole,
+        lastSenderName: cleanSenderName,
+        masterUnreadCount:
+          input.senderRole === 'motoboy' ? currentMasterUnread + 1 : 0,
+        motoboyUnreadCount:
+          input.senderRole === 'admin' ? currentMotoboyUnread + 1 : currentMotoboyUnread,
+        masterLastReadAt:
+          input.senderRole === 'admin'
+            ? nowIso
+            : typeof existingData.masterLastReadAt === 'string'
+              ? existingData.masterLastReadAt
+              : '',
+        motoboyLastReadAt:
+          input.senderRole === 'motoboy'
+            ? nowIso
+            : typeof existingData.motoboyLastReadAt === 'string'
+              ? existingData.motoboyLastReadAt
+              : '',
+        updatedAt: nowIso,
+      });
+    }
+    await batch.commit();
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao enviar mensagem individual:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível enviar a mensagem. Tente novamente.',
+    };
+  }
+}
+
+export async function markMotoboyDmReadFirestore(input: {
+  motoboyUid: string;
+  viewerRole: 'admin' | 'motoboy';
+  latestMessageAt?: string;
+}): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const safeMotoboyUid = sanitizeId(input.motoboyUid, '');
+  if (!safeMotoboyUid) return false;
+  if (input.viewerRole === 'admin' && !isVerifiedAdminUser(user)) return false;
+  if (input.viewerRole === 'motoboy' && user.uid !== safeMotoboyUid) return false;
+
+  const nowIso = new Date().toISOString();
+  const readAt =
+    input.latestMessageAt && input.latestMessageAt > nowIso
+      ? input.latestMessageAt
+      : nowIso;
+  try {
+    const threadRef = doc(db, 'motoboy_dm_threads', safeMotoboyUid);
+    if (input.viewerRole === 'admin') {
+      await updateDoc(threadRef, {
+        masterUnreadCount: 0,
+        masterLastReadAt: readAt,
+        updatedAt: nowIso,
+      });
+    } else {
+      await updateDoc(threadRef, {
+        motoboyUnreadCount: 0,
+        motoboyLastReadAt: readAt,
+        updatedAt: nowIso,
+      });
+    }
+    return true;
+  } catch (error) {
+    console.warn('Erro ao marcar conversa como lida:', error);
+    return false;
+  }
+}
+
+export function subscribeMotoboyGroupMessages(
+  onData: (messages: MotoboyGroupMessageDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  if (!auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'motoboy_group_chat', MOTOBOY_GROUP_CHAT_ID, 'messages'),
+    limit(200)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: MotoboyGroupMessageDoc[] = snapshot.docs.map((snap) => {
+        const d = snap.data() as Record<string, unknown>;
+        return {
+          id: typeof d.id === 'string' ? d.id : snap.id,
+          groupId: MOTOBOY_GROUP_CHAT_ID,
+          senderUid: typeof d.senderUid === 'string' ? d.senderUid : '',
+          senderRole: d.senderRole === 'admin' ? ('admin' as const) : ('motoboy' as const),
+          senderName: typeof d.senderName === 'string' ? d.senderName : 'Motoboy',
+          text: typeof d.text === 'string' ? d.text : '',
+          createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
+        };
+      });
+      onData(sortChatMessagesChronologically(list));
+    },
+    (error) => {
+      console.warn('Erro ao ouvir grupo dos motoboys:', error);
+      onData([]);
+      onError?.(error);
+    }
+  );
+}
+
+export function subscribeMotoboyGroupReadCursor(
+  userId: string,
+  onData: (cursor: MotoboyGroupReadDoc | null) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(userId, '');
+  if (!safeUid || !auth.currentUser) {
+    onData(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'motoboy_group_reads', safeUid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const d = snap.data() as Record<string, unknown>;
+      onData({
+        userId: typeof d.userId === 'string' ? d.userId : safeUid,
+        lastReadAt: typeof d.lastReadAt === 'string' ? d.lastReadAt : '',
+        updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+      });
+    },
+    (error) => {
+      console.warn('Erro ao ouvir leitura do grupo:', error);
+      onError?.(error);
+    }
+  );
+}
+
+export async function sendMotoboyGroupMessageFirestore(input: {
+  senderRole: 'admin' | 'motoboy';
+  senderName: string;
+  text: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) {
+    return { ok: false, error: 'Faça login para enviar mensagens.' };
+  }
+  if (input.senderRole === 'admin' && !isVerifiedAdminUser(user)) {
+    return { ok: false, error: 'Apenas o Admin Master pode enviar como Master.' };
+  }
+  const cleanText = clampStr(input.text.trim(), '', 0, 1000);
+  if (!cleanText) {
+    return { ok: false, error: 'Digite uma mensagem antes de enviar.' };
+  }
+  const cleanSenderName = clampStr(
+    input.senderName.trim(),
+    input.senderRole === 'admin' ? 'Admin Master' : 'Motoboy',
+    1,
+    120
+  );
+  const nowIso = new Date().toISOString();
+  const preview = cleanText.length > 220 ? `${cleanText.slice(0, 217)}...` : cleanText;
+  const msgId = makeChatMsgId();
+  const groupRef = doc(db, 'motoboy_group_chat', MOTOBOY_GROUP_CHAT_ID);
+  const msgRef = doc(db, 'motoboy_group_chat', MOTOBOY_GROUP_CHAT_ID, 'messages', msgId);
+  const readRef = doc(db, 'motoboy_group_reads', user.uid);
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(msgRef, {
+      id: msgId,
+      groupId: MOTOBOY_GROUP_CHAT_ID,
+      senderUid: user.uid,
+      senderRole: input.senderRole,
+      senderName: cleanSenderName,
+      text: cleanText,
+      createdAt: nowIso,
+    });
+    batch.set(groupRef, {
+      id: MOTOBOY_GROUP_CHAT_ID,
+      title: 'Grupo dos motoboys',
+      lastMessageText: preview,
+      lastMessageAt: nowIso,
+      lastSenderUid: user.uid,
+      lastSenderName: cleanSenderName,
+      lastSenderRole: input.senderRole,
+      updatedAt: nowIso,
+    });
+    batch.set(readRef, {
+      userId: user.uid,
+      lastReadAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await batch.commit();
+    return { ok: true };
+  } catch (error) {
+    console.warn('Erro ao enviar mensagem no grupo dos motoboys:', error);
+    return {
+      ok: false,
+      error: isFirestoreQuotaError(error)
+        ? getFirestoreQuotaMessage()
+        : 'Não foi possível enviar no grupo. Verifique se sua conta está ativa.',
+    };
+  }
+}
+
+export async function markMotoboyGroupReadFirestore(input: {
+  latestMessageAt?: string;
+}): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const nowIso = new Date().toISOString();
+  const readAt =
+    input.latestMessageAt && input.latestMessageAt > nowIso
+      ? input.latestMessageAt
+      : nowIso;
+  try {
+    await setDoc(doc(db, 'motoboy_group_reads', user.uid), {
+      userId: user.uid,
+      lastReadAt: readAt,
+      updatedAt: nowIso,
+    });
+    return true;
+  } catch (error) {
+    console.warn('Erro ao atualizar leitura do grupo:', error);
+    return false;
+  }
+}

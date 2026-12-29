@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
   AlertTriangle,
   Bike,
@@ -8,24 +9,41 @@ import {
   Clock,
   Copy,
   Eye,
+  MessageCircle,
   Pencil,
+  Phone,
   Plus,
   Search,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
+  auth,
   checkMotoboyDeleteWithServer,
   createMotoboyDeliveryFirestore,
   deleteMotoboyAdminFirestore,
   deleteMotoboyDeliveryFirestore,
   deleteMotoboyRequestFirestore,
   enterMotoboyMasterViewWithAudit,
+  formatMotoboyChatError,
+  markMotoboyDmReadFirestore,
+  markMotoboyGroupReadFirestore,
   saveMotoboyAdminFirestore,
+  sendMotoboyDmMessageFirestore,
+  sendMotoboyGroupMessageFirestore,
   subscribeAllMotoboyDeliveries,
+  subscribeAllMotoboyDmThreads,
   subscribeAllMotoboyRequests,
   subscribeAllMotoboys,
+  subscribeMotoboyDmMessages,
+  subscribeMotoboyGroupMessages,
+  subscribeMotoboyGroupReadCursor,
   type MotoboyDeliveryDoc,
+  type MotoboyDmMessageDoc,
+  type MotoboyDmThreadDoc,
+  type MotoboyGroupMessageDoc,
+  type MotoboyGroupReadDoc,
   type MotoboyProfileDoc,
   type MotoboyRequestDoc,
 } from '../firebase';
@@ -37,10 +55,17 @@ import {
   formatMotoboyPlate,
   normalizeMotoboySearch,
 } from '../utils/motoboyFormat';
+import {
+  countUnreadGroupMessages,
+  formatUnreadBadge,
+} from '../utils/motoboyChat';
+import { AdminMasterMotoboyPhoneListModal } from './AdminMasterMotoboyPhoneListModal';
+import { MotoboyChatPanel } from './MotoboyChatPanel';
 import { SaboroMotoboyApp } from './SaboroMotoboyApp';
 
 interface AdminMasterMotoboysSectionProps {
   stores: Restaurant[];
+  authUser?: FirebaseUser | null;
   onToast: (msg: string) => void;
 }
 
@@ -72,14 +97,33 @@ function formatBRL(value: number): string {
 
 export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProps> = ({
   stores,
+  authUser = null,
   onToast,
 }) => {
+  const adminUid = authUser?.uid || auth.currentUser?.uid || '';
+  const adminDisplayName =
+    authUser?.displayName || auth.currentUser?.displayName || 'Admin Master';
+
   const [motoboys, setMotoboys] = useState<MotoboyProfileDoc[]>([]);
   const [deliveries, setDeliveries] = useState<MotoboyDeliveryDoc[]>([]);
   const [requests, setRequests] = useState<MotoboyRequestDoc[]>([]);
   const [approvingUid, setApprovingUid] = useState<string | null>(null);
   const [rejectingUid, setRejectingUid] = useState<string | null>(null);
   const [listenerError, setListenerError] = useState<string | null>(null);
+
+  // Messaging state (individual DMs + single group chat)
+  const [dmThreads, setDmThreads] = useState<Record<string, MotoboyDmThreadDoc>>({});
+  const [openDmMotoboy, setOpenDmMotoboy] = useState<MotoboyProfileDoc | null>(null);
+  const [dmMessages, setDmMessages] = useState<MotoboyDmMessageDoc[]>([]);
+  const [dmError, setDmError] = useState<string | null>(null);
+  const [dmRetryNonce, setDmRetryNonce] = useState(0);
+
+  const [showGroupChat, setShowGroupChat] = useState(false);
+  const [groupMessages, setGroupMessages] = useState<MotoboyGroupMessageDoc[]>([]);
+  const [groupReadCursor, setGroupReadCursor] = useState<MotoboyGroupReadDoc | null>(null);
+  const [groupError, setGroupError] = useState<string | null>(null);
+  const [groupRetryNonce, setGroupRetryNonce] = useState(0);
+  const [showPhoneList, setShowPhoneList] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedDetailsUid, setExpandedDetailsUid] = useState<string | null>(null);
@@ -88,6 +132,7 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
   const [showAddMotoboy, setShowAddMotoboy] = useState(false);
   const [uidInput, setUidInput] = useState('');
   const [nameInput, setNameInput] = useState('');
+  const [emailInput, setEmailInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
   const [plateInput, setPlateInput] = useState('');
   const [pixInput, setPixInput] = useState('');
@@ -156,12 +201,98 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
         );
       }
     );
+    const unsub4 = adminUid
+      ? subscribeAllMotoboyDmThreads(setDmThreads)
+      : () => {};
+    const unsub5 = adminUid
+      ? subscribeMotoboyGroupMessages(
+          (list) => {
+            setGroupMessages(list);
+            setGroupError(null);
+          },
+          (err) => {
+            setGroupError(formatMotoboyChatError(err, 'group'));
+          }
+        )
+      : () => {};
+    const unsub6 = adminUid
+      ? subscribeMotoboyGroupReadCursor(adminUid, setGroupReadCursor)
+      : () => {};
     return () => {
       unsub1();
       unsub2();
       unsub3();
+      unsub4();
+      unsub5();
+      unsub6();
     };
-  }, []);
+  }, [adminUid, groupRetryNonce]);
+
+  // Listen to open DM conversation messages & mark read automatically
+  useEffect(() => {
+    if (!openDmMotoboy || !adminUid) {
+      setDmMessages([]);
+      setDmError(null);
+      return;
+    }
+    const targetUid = openDmMotoboy.uid;
+    const unsub = subscribeMotoboyDmMessages(
+      targetUid,
+      (list) => {
+        setDmMessages(list);
+        setDmError(null);
+      },
+      (err) => {
+        setDmError(formatMotoboyChatError(err, 'dm'));
+      }
+    );
+    return () => unsub();
+  }, [openDmMotoboy?.uid, adminUid, dmRetryNonce]);
+
+  useEffect(() => {
+    if (!openDmMotoboy) return;
+    const thread = dmThreads[openDmMotoboy.uid];
+    const latestMsgAt = dmMessages[dmMessages.length - 1]?.createdAt || thread?.lastMessageAt || '';
+    const hasUnread = Boolean(thread && thread.masterUnreadCount > 0);
+    const hasNewerFromMotoboy = Boolean(
+      latestMsgAt &&
+        (!thread?.masterLastReadAt || latestMsgAt > thread.masterLastReadAt) &&
+        dmMessages.some((m) => m.senderRole === 'motoboy' && m.createdAt === latestMsgAt)
+    );
+    if (hasUnread || hasNewerFromMotoboy) {
+      void markMotoboyDmReadFirestore({
+        motoboyUid: openDmMotoboy.uid,
+        viewerRole: 'admin',
+        latestMessageAt: latestMsgAt,
+      });
+    }
+  }, [
+    openDmMotoboy?.uid,
+    dmMessages.length,
+    dmThreads[openDmMotoboy?.uid || '']?.masterUnreadCount,
+  ]);
+
+  const groupUnreadCount = useMemo(
+    () =>
+      countUnreadGroupMessages(
+        groupMessages,
+        adminUid,
+        groupReadCursor?.lastReadAt || ''
+      ),
+    [groupMessages, adminUid, groupReadCursor?.lastReadAt]
+  );
+
+  // Mark group read when Admin Master opens the group chat modal
+  useEffect(() => {
+    if (!showGroupChat || groupUnreadCount <= 0) return;
+    const latestMsgAt = groupMessages[groupMessages.length - 1]?.createdAt || '';
+    void markMotoboyGroupReadFirestore({ latestMessageAt: latestMsgAt });
+  }, [showGroupChat, groupUnreadCount, groupMessages]);
+
+  const activeMotoboysCount = useMemo(
+    () => motoboys.filter((m) => m.ativo).length,
+    [motoboys]
+  );
 
   const realStores = stores.filter((s) => !s.isDemo);
 
@@ -182,7 +313,8 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
         (m.plate || '').toLowerCase().includes(q) ||
         (qPlate.length > 0 && plateNormalized.includes(qPlate));
       const uidMatch = m.uid.toLowerCase().includes(q);
-      return nameMatch || phoneMatch || plateMatch || uidMatch;
+      const emailMatch = (m.email || '').toLowerCase().includes(q);
+      return nameMatch || phoneMatch || plateMatch || uidMatch || emailMatch;
     });
   }, [motoboys, searchQuery]);
 
@@ -354,6 +486,7 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
     const res = await saveMotoboyAdminFirestore({
       uid: cleanUid,
       name: cleanName,
+      email: emailInput.trim().toLowerCase(),
       plate: formatMotoboyPlate(plateInput),
       phone: formatMotoboyPhone(phoneInput),
       pixKey: pixInput.trim(),
@@ -369,6 +502,7 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
     }
     setUidInput('');
     setNameInput('');
+    setEmailInput('');
     setPhoneInput('');
     setPlateInput('');
     setPixInput('');
@@ -620,17 +754,42 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
               Adicione e gerencie entregadores reais pelo UID Google.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setFormError(null);
-              setShowAddMotoboy((v) => !v);
-            }}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#D92027] hover:bg-[#B8141A] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {showAddMotoboy ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            <span>{showAddMotoboy ? 'Cancelar' : 'Adicionar motoboy'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPhoneList(true)}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-[#EADFCF] hover:border-[#D92027]/40 text-[#1F1713] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Phone className="w-4 h-4 shrink-0 text-[#D92027]" />
+              <span>Lista de números</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowGroupChat(true)}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1F1713] hover:bg-[#352923] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Users className="w-4 h-4 shrink-0" />
+              <span>Grupo dos motoboys</span>
+              {groupUnreadCount > 0 && (
+                <span className="ml-0.5 min-w-[20px] h-5 px-1.5 rounded-full bg-[#D92027] text-white text-[10px] font-black inline-flex items-center justify-center tabular-nums">
+                  {formatUnreadBadge(groupUnreadCount)}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFormError(null);
+                setShowAddMotoboy((v) => !v);
+              }}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#D92027] hover:bg-[#B8141A] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {showAddMotoboy ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              <span>{showAddMotoboy ? 'Cancelar' : 'Adicionar motoboy'}</span>
+            </button>
+          </div>
         </div>
 
         {showAddMotoboy && (
@@ -690,6 +849,16 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
                 onChange={(e) => setCityInput(e.target.value)}
                 className="h-10 px-3 rounded-xl bg-white border border-[#EADFCF] text-xs font-medium text-[#1F1713]"
               />
+              <input
+                type="email"
+                placeholder="E-mail Google (opcional)"
+                value={emailInput}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                onChange={(e) => setEmailInput(e.target.value)}
+                className="h-10 px-3 rounded-xl bg-white border border-[#EADFCF] text-xs font-medium text-[#1F1713] sm:col-span-2"
+              />
             </div>
 
             {formError && (
@@ -720,8 +889,8 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por nome, telefone ou placa..."
-              aria-label="Buscar motoboy por nome, telefone ou placa"
+              placeholder="Buscar por nome, telefone, placa ou e-mail..."
+              aria-label="Buscar motoboy por nome, telefone, placa ou e-mail"
               className="w-full h-10 pl-9 pr-9 rounded-xl bg-[#FFF8EE] border border-[#EADFCF] text-xs font-medium text-[#1F1713] placeholder:text-[#9A8577] focus:outline-none focus:border-[#D92027]"
             />
             {searchQuery && (
@@ -830,29 +999,47 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => openEditModal(m)}
-                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-[#EADFCF] hover:border-[#D92027]/40 text-[#1F1713] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        onClick={() => setOpenDmMotoboy(m)}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                          (dmThreads[m.uid]?.masterUnreadCount || 0) > 0
+                            ? 'bg-[#FFF0F0] border border-[#D92027]/45 text-[#B8141A]'
+                            : 'bg-white border border-[#EADFCF] hover:border-[#D92027]/40 text-[#1F1713]'
+                        }`}
                       >
-                        <Pencil className="w-3.5 h-3.5 shrink-0" />
-                        <span>Editar</span>
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>Mensagem</span>
+                        {(dmThreads[m.uid]?.masterUnreadCount || 0) > 0 && (
+                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#D92027] text-white text-[10px] font-black inline-flex items-center justify-center tabular-nums">
+                            {formatUnreadBadge(dmThreads[m.uid]?.masterUnreadCount || 0)}
+                          </span>
+                        )}
                       </button>
 
                       <button
                         type="button"
-                        aria-expanded={isExpanded}
-                        onClick={() =>
-                          setExpandedDetailsUid((prev) => (prev === m.uid ? null : m.uid))
-                        }
-                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#FFF8EE] border border-[#EADFCF] text-[#7A6658] hover:text-[#1F1713] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                        onClick={() => openEditModal(m)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#EADFCF] hover:border-[#D92027]/40 text-[#1F1713] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <span>Detalhes</span>
-                        {isExpanded ? (
-                          <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                        )}
+                        <Pencil className="w-3.5 h-3.5 shrink-0" />
+                        <span>Editar</span>
                       </button>
                     </div>
+
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() =>
+                        setExpandedDetailsUid((prev) => (prev === m.uid ? null : m.uid))
+                      }
+                      className="w-full min-h-[32px] px-3 py-1 rounded-xl bg-[#FFF8EE] border border-[#EADFCF] text-[#7A6658] hover:text-[#1F1713] text-[11px] font-bold inline-flex items-center justify-between gap-1 cursor-pointer"
+                    >
+                      <span>Detalhes (UID, PIX e e-mail)</span>
+                      {isExpanded ? (
+                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                    </button>
                   </div>
 
                   {/* Detalhes recolhidos (UID + Copiar + PIX) */}
@@ -1343,6 +1530,85 @@ export const AdminMasterMotoboysSection: React.FC<AdminMasterMotoboysSectionProp
             )}
           </div>
         </div>
+      )}
+
+      {/* Modal: Conversa individual com motoboy */}
+      {openDmMotoboy && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Conversa com ${formatMotoboyName(openDmMotoboy.name)}`}
+          className="fixed inset-0 z-[95] bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+        >
+          <MotoboyChatPanel
+            mode="dm"
+            variant="modal"
+            title={formatMotoboyName(openDmMotoboy.name)}
+            subtitle={
+              openDmMotoboy.ativo
+                ? 'Motoboy ativo · conversa individual'
+                : 'Motoboy inativo · conversa individual'
+            }
+            messages={dmMessages}
+            viewerUid={adminUid}
+            otherLastReadAt={dmThreads[openDmMotoboy.uid]?.motoboyLastReadAt || ''}
+            errorMessage={dmError}
+            onRetry={() => {
+              setDmError(null);
+              setDmRetryNonce((n) => n + 1);
+            }}
+            onClose={() => setOpenDmMotoboy(null)}
+            onSend={(text) =>
+              sendMotoboyDmMessageFirestore({
+                motoboyUid: openDmMotoboy.uid,
+                motoboyName: formatMotoboyName(openDmMotoboy.name),
+                senderRole: 'admin',
+                senderName: adminDisplayName,
+                text,
+              })
+            }
+          />
+        </div>
+      )}
+
+      {/* Modal: Grupo único dos motoboys */}
+      {showGroupChat && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Grupo dos motoboys"
+          className="fixed inset-0 z-[95] bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+        >
+          <MotoboyChatPanel
+            mode="group"
+            variant="modal"
+            title="Grupo dos motoboys"
+            subtitle={`Master + ${activeMotoboysCount} motoboy(s) ativo(s)`}
+            messages={groupMessages}
+            viewerUid={adminUid}
+            errorMessage={groupError}
+            onRetry={() => {
+              setGroupError(null);
+              setGroupRetryNonce((n) => n + 1);
+            }}
+            onClose={() => setShowGroupChat(false)}
+            onSend={(text) =>
+              sendMotoboyGroupMessageFirestore({
+                senderRole: 'admin',
+                senderName: adminDisplayName,
+                text,
+              })
+            }
+          />
+        </div>
+      )}
+
+      {/* Modal: Lista de números (todos os motoboys, exclusivo Master) */}
+      {showPhoneList && (
+        <AdminMasterMotoboyPhoneListModal
+          onClose={() => setShowPhoneList(false)}
+          onToast={onToast}
+        />
       )}
 
       {/* Overlay: Modo Master (somente visualização) */}

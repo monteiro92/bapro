@@ -3188,6 +3188,56 @@ app.post('/api/admin/motoboys/:uid/impersonate', requireUser, requireAdmin, asyn
   }
 });
 
+// Lista completa de nomes e telefones de motoboys (exclusivo Admin Master)
+app.get('/api/admin/motoboys/phone-list', requireUser, requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    if (!adminDb) {
+      return res.json({
+        ok: true,
+        authorized: true,
+        source: 'client_fallback',
+        items: null,
+      });
+    }
+    try {
+      const snap = await adminDb.collection('motoboys').get();
+      const items = snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data() || {};
+          const rawName = String(d.name || 'Motoboy').trim().replace(/\s+/g, ' ').slice(0, 120) || 'Motoboy';
+          const rawPhone = String(d.phone || '').trim().slice(0, 30);
+          return {
+            uid: docSnap.id,
+            name: rawName,
+            phone: rawPhone,
+            ativo: d.ativo !== false,
+          };
+        })
+        .sort((a, b) =>
+          a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' })
+        );
+      return res.json({
+        ok: true,
+        authorized: true,
+        source: 'server',
+        items,
+      });
+    } catch (err) {
+      console.warn('[admin-motoboys] phone_list_server_fallback', err?.message || err);
+      return res.json({
+        ok: true,
+        authorized: true,
+        source: 'client_fallback',
+        items: null,
+      });
+    }
+  } catch (error) {
+    console.error('[admin-motoboys] phone_list_error', error?.message || error);
+    return res.status(500).json({ error: 'Não foi possível validar o acesso à lista de números.' });
+  }
+});
+
 // Bloqueio server-side de exclusão de motoboy caso exista entrega em andamento ou valor a pagar
 app.post('/api/admin/motoboys/:uid/check-delete', requireUser, requireAdmin, async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');

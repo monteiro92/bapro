@@ -1880,6 +1880,214 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // 3e. Motoboy Messaging: Individual DM threads (Master <-> specific motoboy)
+    match /motoboy_dm_threads/{motoboyUid} {
+      function isValidDmThread(data) {
+        return isValidId(motoboyUid) &&
+          data.keys().hasAll([
+            'motoboyUid', 'motoboyName', 'lastMessageText', 'lastMessageAt',
+            'lastSenderUid', 'lastSenderRole', 'lastSenderName',
+            'masterUnreadCount', 'motoboyUnreadCount',
+            'masterLastReadAt', 'motoboyLastReadAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'motoboyUid', 'motoboyName', 'lastMessageText', 'lastMessageAt',
+            'lastSenderUid', 'lastSenderRole', 'lastSenderName',
+            'masterUnreadCount', 'motoboyUnreadCount',
+            'masterLastReadAt', 'motoboyLastReadAt', 'updatedAt'
+          ]) &&
+          data.motoboyUid == motoboyUid &&
+          isNonEmptyString(data.motoboyName, 120) &&
+          data.lastMessageText is string &&
+          data.lastMessageText.size() <= 240 &&
+          data.lastMessageAt is string &&
+          data.lastMessageAt.size() <= 64 &&
+          data.lastSenderUid is string &&
+          data.lastSenderUid.size() <= 128 &&
+          data.lastSenderRole in ['admin', 'motoboy', ''] &&
+          data.lastSenderName is string &&
+          data.lastSenderName.size() <= 120 &&
+          data.masterUnreadCount is int &&
+          data.masterUnreadCount >= 0 &&
+          data.masterUnreadCount <= 100000 &&
+          data.motoboyUnreadCount is int &&
+          data.motoboyUnreadCount >= 0 &&
+          data.motoboyUnreadCount <= 100000 &&
+          data.masterLastReadAt is string &&
+          data.masterLastReadAt.size() <= 64 &&
+          data.motoboyLastReadAt is string &&
+          data.motoboyLastReadAt.size() <= 64 &&
+          isNonEmptyString(data.updatedAt, 64);
+      }
+
+      allow get: if isSignedIn() && isValidId(motoboyUid) && (
+        isAdmin() ||
+        request.auth.uid == motoboyUid
+      );
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(motoboyUid) && isValidDmThread(request.resource.data) && (
+        isAdmin() ||
+        (
+          request.auth.uid == motoboyUid &&
+          request.resource.data.lastSenderUid == request.auth.uid &&
+          request.resource.data.lastSenderRole == 'motoboy' &&
+          request.resource.data.motoboyUnreadCount == 0 &&
+          request.resource.data.masterUnreadCount == 1 &&
+          request.resource.data.masterLastReadAt == ''
+        )
+      );
+      allow update: if isSignedIn() && isValidId(motoboyUid) &&
+        isValidDmThread(request.resource.data) &&
+        request.resource.data.motoboyUid == resource.data.motoboyUid && (
+          isAdmin() ||
+          (
+            request.auth.uid == motoboyUid && (
+              (
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'motoboyUnreadCount', 'motoboyLastReadAt', 'updatedAt'
+                ]) &&
+                request.resource.data.motoboyUnreadCount == 0
+              ) ||
+              (
+                request.resource.data.lastSenderUid == request.auth.uid &&
+                request.resource.data.lastSenderRole == 'motoboy' &&
+                request.resource.data.motoboyUnreadCount == resource.data.motoboyUnreadCount &&
+                request.resource.data.masterUnreadCount == resource.data.masterUnreadCount + 1 &&
+                request.resource.data.masterLastReadAt == resource.data.masterLastReadAt
+              )
+            )
+          )
+        );
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        function isValidDmMessage(data) {
+          return isValidId(motoboyUid) &&
+            isValidId(msgId) &&
+            data.keys().hasAll([
+              'id', 'motoboyUid', 'senderUid', 'senderRole', 'senderName', 'text', 'createdAt'
+            ]) &&
+            data.keys().hasOnly([
+              'id', 'motoboyUid', 'senderUid', 'senderRole', 'senderName', 'text', 'createdAt'
+            ]) &&
+            data.id == msgId &&
+            data.motoboyUid == motoboyUid &&
+            data.senderUid == request.auth.uid &&
+            data.senderRole in ['admin', 'motoboy'] &&
+            isNonEmptyString(data.senderName, 120) &&
+            isNonEmptyString(data.text, 1000) &&
+            isNonEmptyString(data.createdAt, 64);
+        }
+
+        allow get: if isSignedIn() && isValidId(motoboyUid) && isValidId(msgId) && (
+          isAdmin() ||
+          request.auth.uid == motoboyUid
+        );
+        allow list: if isSignedIn() && isValidId(motoboyUid) && (
+          isAdmin() ||
+          request.auth.uid == motoboyUid
+        );
+        allow create: if isSignedIn() && isValidId(motoboyUid) && isValidId(msgId) &&
+          isValidDmMessage(request.resource.data) && (
+            (isAdmin() && request.resource.data.senderRole == 'admin') ||
+            (request.auth.uid == motoboyUid && request.resource.data.senderRole == 'motoboy')
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // 3f. Motoboy Single Group Chat ("Grupo dos motoboys"): Master + active motoboys only
+    match /motoboy_group_chat/{groupId} {
+      function isValidGroupMeta(data) {
+        return groupId == 'main' &&
+          data.keys().hasAll([
+            'id', 'title', 'lastMessageText', 'lastMessageAt',
+            'lastSenderUid', 'lastSenderName', 'lastSenderRole', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'title', 'lastMessageText', 'lastMessageAt',
+            'lastSenderUid', 'lastSenderName', 'lastSenderRole', 'updatedAt'
+          ]) &&
+          data.id == 'main' &&
+          isNonEmptyString(data.title, 80) &&
+          data.lastMessageText is string &&
+          data.lastMessageText.size() <= 240 &&
+          data.lastMessageAt is string &&
+          data.lastMessageAt.size() <= 64 &&
+          data.lastSenderUid == request.auth.uid &&
+          isNonEmptyString(data.lastSenderName, 120) &&
+          data.lastSenderRole in ['admin', 'motoboy'] &&
+          isNonEmptyString(data.updatedAt, 64);
+      }
+
+      allow get: if isSignedIn() && groupId == 'main' && (isAdmin() || isActiveMotoboy());
+      allow list: if false;
+      allow create, update: if isSignedIn() && groupId == 'main' &&
+        isValidGroupMeta(request.resource.data) && (
+          (isAdmin() && request.resource.data.lastSenderRole == 'admin') ||
+          (isActiveMotoboy() && request.resource.data.lastSenderRole == 'motoboy')
+        );
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        function isValidGroupMessage(data) {
+          return groupId == 'main' &&
+            isValidId(msgId) &&
+            data.keys().hasAll([
+              'id', 'groupId', 'senderUid', 'senderRole', 'senderName', 'text', 'createdAt'
+            ]) &&
+            data.keys().hasOnly([
+              'id', 'groupId', 'senderUid', 'senderRole', 'senderName', 'text', 'createdAt'
+            ]) &&
+            data.id == msgId &&
+            data.groupId == 'main' &&
+            data.senderUid == request.auth.uid &&
+            data.senderRole in ['admin', 'motoboy'] &&
+            isNonEmptyString(data.senderName, 120) &&
+            isNonEmptyString(data.text, 1000) &&
+            isNonEmptyString(data.createdAt, 64);
+        }
+
+        allow get: if isSignedIn() && groupId == 'main' && isValidId(msgId) && (
+          isAdmin() || isActiveMotoboy()
+        );
+        allow list: if isSignedIn() && groupId == 'main' && (
+          isAdmin() || isActiveMotoboy()
+        );
+        allow create: if isSignedIn() && groupId == 'main' && isValidId(msgId) &&
+          isValidGroupMessage(request.resource.data) && (
+            (isAdmin() && request.resource.data.senderRole == 'admin') ||
+            (isActiveMotoboy() && request.resource.data.senderRole == 'motoboy')
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // 3g. Per-user read cursor for the single Motoboy group chat
+    match /motoboy_group_reads/{userId} {
+      function isValidGroupRead(data) {
+        return isValidId(userId) &&
+          data.keys().hasAll(['userId', 'lastReadAt', 'updatedAt']) &&
+          data.keys().hasOnly(['userId', 'lastReadAt', 'updatedAt']) &&
+          data.userId == userId &&
+          isNonEmptyString(data.lastReadAt, 64) &&
+          isNonEmptyString(data.updatedAt, 64);
+      }
+
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId || isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn() && isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidGroupRead(request.resource.data) && (
+          isAdmin() || isActiveMotoboy()
+        );
+      allow delete: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId || isAdmin()
+      );
+    }
+
     // Web Push subscriptions metadata (strictly server-managed; never readable/writable by clients)
     match /push_subscriptions/{subId} {
       allow read, write: if false;
